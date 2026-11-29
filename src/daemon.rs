@@ -1170,10 +1170,10 @@ async fn daemon_cache_identity(
         bail!("Not logged in. Run 'onenote login' first.");
     }
     let graph = GraphClient::new(cfg.clone(), auth.clone())?;
-    let (user_id, _source) = crate::cli::resolve_cache_user_id(
+    let (user_id, _source) = crate::graph::resolve_cache_user_id(
         &auth,
         &graph,
-        crate::cli::IdentityMode::AllowNetwork,
+        crate::graph::IdentityMode::AllowNetwork,
     )
     .await?;
     let graph = match &user_id {
@@ -2133,10 +2133,10 @@ mod tests {
         // 2. The CLI/TUI resolution for the same token picks the same database file,
         //    now from the recorded identity without another request.
         let cli_graph = GraphClient::new(cfg.clone(), auth.clone()).unwrap();
-        let (cli_user, _) = crate::cli::resolve_cache_user_id(
+        let (cli_user, _) = crate::graph::resolve_cache_user_id(
             &auth,
             &cli_graph,
-            crate::cli::IdentityMode::LocalOnly,
+            crate::graph::IdentityMode::LocalOnly,
         )
         .await
         .unwrap();

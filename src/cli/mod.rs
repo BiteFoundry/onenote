@@ -48,8 +48,7 @@ pub use parse::try_fast_help_or_version;
 pub use runtime::{build_onenote_scope_from_args, open_runtime};
 pub(crate) use runtime::{
     next_cursor, notebooks_cache_synced_at, nudge_live_daemon, open_mcp_runtime, page_slice,
-    pages_cache_synced_at, parse_mcp_cursor, resolve_cache_user_id, sections_cache_synced_at,
-    IdentityMode,
+    pages_cache_synced_at, parse_mcp_cursor, sections_cache_synced_at, IdentityMode,
 };
 
 use auth_cmds::{cmd_doctor, cmd_login, cmd_logout, cmd_tui, cmd_whoami};

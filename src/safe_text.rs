@@ -13,6 +13,21 @@
 
 use std::borrow::Cow;
 
+/// Escapes `%`, `_`, and `\` for `LIKE ... ESCAPE '\'`.
+pub fn escape_like(input: &str) -> String {
+    let mut out = String::with_capacity(input.len() + 8);
+    for ch in input.chars() {
+        match ch {
+            '\\' | '%' | '_' => {
+                out.push('\\');
+                out.push(ch);
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
 /// Returns `true` if `ch` is a Unicode Bidi override/isolate control character.
 #[inline]
 fn is_bidi_control(ch: char) -> bool {

@@ -5,19 +5,11 @@
 use std::{ops::Range, process::Command};
 
 use image::{codecs::png::PngEncoder, ExtendedColorType, ImageBuffer, ImageEncoder, Rgba};
-use ratatui::{
-    layout::Rect,
-    style::{Modifier, Style},
-    text::{Line, Span},
-    widgets::Paragraph,
-    Frame,
-};
 use unicode_width::UnicodeWidthChar;
 
 use crate::{
     img_preview::{self, RenderedTerminalImage},
     models::InlineImageUpload,
-    ui::theme::Theme,
 };
 
 const MAX_UNDO: usize = 200;
@@ -154,41 +146,6 @@ impl ComposerState {
         }
         if let Some(next) = next_boundary(&self.text, self.cursor) {
             self.delete_range(self.cursor..next);
-        }
-    }
-
-    pub fn delete_word_backward(&mut self) {
-        if self.delete_selection() {
-            return;
-        }
-        let pos = self.cursor.min(self.text.len());
-        if pos == 0 {
-            return;
-        }
-        let head = &self.text[..pos];
-        let mut idx = head.len();
-        while let Some((p, ch)) = head[..idx].char_indices().next_back() {
-            if ch.is_whitespace() && ch != '\n' {
-                idx = p;
-            } else {
-                break;
-            }
-        }
-        if idx == head.len() {
-            if let Some((p, '\n')) = head.char_indices().next_back() {
-                self.delete_range(p..pos);
-                return;
-            }
-        }
-        while let Some((p, ch)) = head[..idx].char_indices().next_back() {
-            if !ch.is_whitespace() {
-                idx = p;
-            } else {
-                break;
-            }
-        }
-        if idx < pos {
-            self.delete_range(idx..pos);
         }
     }
 
@@ -469,67 +426,6 @@ impl ComposerState {
     pub fn line_count(&self) -> usize {
         self.text.split('\n').count().max(1)
     }
-
-    /// Renders the multiline soft-wrapped editor into `area`, returning the terminal cursor `(x, y)` when `focused`.
-    pub fn draw_editor(
-        &mut self,
-        frame: &mut Frame,
-        area: Rect,
-        theme: &Theme,
-        focused: bool,
-        placeholder: &str,
-        surface_style: Style,
-    ) -> Option<(u16, u16)> {
-        if area.width == 0 || area.height == 0 {
-            return None;
-        }
-        let body_width = (area.width as usize).max(1);
-        self.last_inner_width = body_width.min(u16::MAX as usize) as u16;
-        let selection = self.selection_range();
-        let (visual, cursor_row, cursor_col) = text_layout(&self.text, body_width, self.cursor);
-
-        let height = area.height as usize;
-        let mut offset = if cursor_row >= height {
-            cursor_row + 1 - height
-        } else {
-            0
-        };
-        offset = offset.min(visual.len().saturating_sub(height));
-
-        let mut lines: Vec<Line> = Vec::with_capacity(height);
-        if self.text.is_empty() {
-            lines.push(Line::from(Span::styled(
-                truncate_display(placeholder, body_width),
-                theme.muted_style().add_modifier(Modifier::ITALIC),
-            )));
-        } else {
-            for &(start, end) in visual.iter().skip(offset).take(height) {
-                push_line_spans(
-                    &mut lines,
-                    &self.text,
-                    start,
-                    end,
-                    selection,
-                    theme.selection(),
-                );
-            }
-        }
-
-        frame.render_widget(Paragraph::new(lines).style(surface_style), area);
-
-        if !focused {
-            return None;
-        }
-        let cursor_y = area
-            .y
-            .saturating_add(cursor_row.saturating_sub(offset) as u16)
-            .min(area.bottom().saturating_sub(1));
-        let cursor_x = area
-            .x
-            .saturating_add(cursor_col as u16)
-            .min(area.right().saturating_sub(1));
-        Some((cursor_x, cursor_y))
-    }
 }
 
 /// Encodes raw RGBA8 pixel buffer into PNG bytes.
@@ -560,54 +456,6 @@ pub fn save_clipboard_rgba_to_temp_png(
     std::fs::write(&path, &png_bytes)
         .map_err(|err| format!("Failed to save clipboard image to {}: {err}", path.display()))?;
     Ok((path, png_bytes))
-}
-
-fn push_line_spans(
-    lines: &mut Vec<Line<'static>>,
-    text: &str,
-    start: usize,
-    end: usize,
-    selection: Option<(usize, usize)>,
-    selection_style: Style,
-) {
-    let mut spans: Vec<Span> = Vec::new();
-    let mut run = String::new();
-    let mut run_selected = false;
-
-    let slice = text.get(start..end).unwrap_or("");
-    for (offset, ch) in slice.char_indices() {
-        let pos = start + offset;
-        let selected = selection
-            .map(|(from, to)| pos >= from && pos < to)
-            .unwrap_or(false);
-        if !run.is_empty() && selected != run_selected {
-            let style = if run_selected {
-                selection_style
-            } else {
-                Style::default()
-            };
-            spans.push(Span::styled(std::mem::take(&mut run), style));
-        }
-        run_selected = selected;
-        if ch == '\t' {
-            run.push_str("    ");
-        } else {
-            run.push(ch);
-        }
-    }
-    if !run.is_empty() {
-        let style = if run_selected {
-            selection_style
-        } else {
-            Style::default()
-        };
-        spans.push(Span::styled(run, style));
-    }
-    if spans.is_empty() {
-        lines.push(Line::from(""));
-    } else {
-        lines.push(Line::from(spans));
-    }
 }
 
 // ---------------------------------------------------------------------------

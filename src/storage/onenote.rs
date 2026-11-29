@@ -10,7 +10,7 @@ use crate::{
         OnenoteNotebook, OnenotePageDetail, OnenotePageSummary, OnenoteScope, OnenoteSearchHit,
         OnenoteSection, OnenoteSectionGroup,
     },
-    storage::escape_like,
+    safe_text::escape_like,
 };
 
 fn normalized_notebook_key(nb: &OnenoteNotebook) -> String {

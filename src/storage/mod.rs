@@ -22,20 +22,7 @@ use crate::models::{
 
 const MAX_READER_POOL_SIZE: usize = 4;
 
-/// Escapes `%`, `_`, and `\` for `LIKE ... ESCAPE '\'`.
-pub fn escape_like(input: &str) -> String {
-    let mut out = String::with_capacity(input.len() + 8);
-    for ch in input.chars() {
-        match ch {
-            '\\' | '%' | '_' => {
-                out.push('\\');
-                out.push(ch);
-            }
-            other => out.push(other),
-        }
-    }
-    out
-}
+pub use crate::safe_text::escape_like;
 
 #[derive(Debug, Default)]
 struct MutationEpochs {
@@ -597,49 +584,6 @@ impl Storage {
     pub fn list_onenote_pages(&self, section_key: &str) -> Result<Vec<OnenotePageSummary>> {
         let conn = self.read_conn()?;
         onenote::list_onenote_pages(&conn, section_key)
-    }
-
-    pub fn list_all_onenote_pages(&self, limit: usize) -> Result<Vec<OnenotePageSummary>> {
-        let conn = self.read_conn()?;
-        let mut stmt = conn.prepare_cached(
-            "
-            SELECT
-                page_key, id, scope_json, scope_key, section_id, section_name,
-                notebook_id, notebook_name, title, level, page_order,
-                created_at, last_modified_at, content_url, web_url, preview_text, has_todo
-            FROM onenote_pages
-            ORDER BY last_modified_at DESC, page_order ASC, title COLLATE NOCASE ASC
-            LIMIT ?1
-            ",
-        )?;
-        let rows = stmt.query_map([limit as i64], |row| {
-            let scope_json: String = row.get(2)?;
-            let scope_key: String = row.get(3)?;
-            let scope = serde_json::from_str(&scope_json)
-                .ok()
-                .or_else(|| crate::models::OnenoteScope::from_scope_key(&scope_key, None))
-                .unwrap_or_default();
-            Ok(OnenotePageSummary {
-                page_key: row.get(0)?,
-                id: row.get(1)?,
-                scope,
-                section_id: row.get(4)?,
-                section_name: row.get(5)?,
-                notebook_id: row.get(6)?,
-                notebook_name: row.get(7)?,
-                title: row.get(8)?,
-                level: row.get(9)?,
-                order: row.get(10)?,
-                created_at: row.get(11)?,
-                last_modified_at: row.get(12)?,
-                content_url: row.get(13)?,
-                web_url: row.get(14)?,
-                preview_text: row.get(15)?,
-                has_todo: row.get::<_, i32>(16)? != 0,
-            })
-        })?;
-        rows.collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(Into::into)
     }
 
     pub fn upsert_onenote_page_detail(&self, detail: &OnenotePageDetail) -> Result<()> {
