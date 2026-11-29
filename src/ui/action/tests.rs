@@ -379,9 +379,9 @@ async fn test_html_preview_pill_shortcut_native_serving_and_click_outside() {
     assert!(ui.overlays.is_empty());
 
     // 5. Key shortcut 'H' reopens HtmlPreview
-    let key_h = crossterm::event::KeyEvent::new(
-        crossterm::event::KeyCode::Char('H'),
-        crossterm::event::KeyModifiers::SHIFT,
+    let key_h = ratatui::crossterm::event::KeyEvent::new(
+        ratatui::crossterm::event::KeyCode::Char('H'),
+        ratatui::crossterm::event::KeyModifiers::SHIFT,
     );
     let act = crate::ui::event::key_to_action(key_h, Focus::Canvas, &ui.keymap, false);
     assert_eq!(act, Some(Action::OpenHtmlPreview));
@@ -715,11 +715,13 @@ fn test_stacked_confirm_backdrop_click_does_not_quit_or_lose_form_draft() {
         .unwrap();
 
     // Right-click while modal is open must be blocked (no ContextMenu pushed)
-    let rclick = crossterm::event::MouseEvent {
-        kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Right),
+    let rclick = ratatui::crossterm::event::MouseEvent {
+        kind: ratatui::crossterm::event::MouseEventKind::Down(
+            ratatui::crossterm::event::MouseButton::Right,
+        ),
         column: 5,
         row: 5,
-        modifiers: crossterm::event::KeyModifiers::NONE,
+        modifiers: ratatui::crossterm::event::KeyModifiers::NONE,
     };
     if let Some(act) = crate::ui::event::mouse_to_action(rclick, &ui.hitmap) {
         assert!(!dispatch(act, &mut app, &mut ui));
@@ -929,11 +931,13 @@ fn test_right_click_selects_clicked_page_before_opening_context_menu() {
         .hitmap
         .region_of(HitTarget::OnenotePageItem(1))
         .expect("second page row must be registered");
-    let rclick = crossterm::event::MouseEvent {
-        kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Right),
+    let rclick = ratatui::crossterm::event::MouseEvent {
+        kind: ratatui::crossterm::event::MouseEventKind::Down(
+            ratatui::crossterm::event::MouseButton::Right,
+        ),
         column: p2_rect.x + 1,
         row: p2_rect.y,
-        modifiers: crossterm::event::KeyModifiers::NONE,
+        modifiers: ratatui::crossterm::event::KeyModifiers::NONE,
     };
     let act = crate::ui::event::mouse_to_action(rclick, &ui.hitmap).unwrap();
     dispatch(act, &mut app, &mut ui);
@@ -961,11 +965,13 @@ fn test_right_click_selects_clicked_page_before_opening_context_menu() {
         .hitmap
         .region_of(HitTarget::NavRow(0))
         .expect("nav row must remain underneath backdrop");
-    let rclick_nav = crossterm::event::MouseEvent {
-        kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Right),
+    let rclick_nav = ratatui::crossterm::event::MouseEvent {
+        kind: ratatui::crossterm::event::MouseEventKind::Down(
+            ratatui::crossterm::event::MouseButton::Right,
+        ),
         column: nav_rect.x + 1,
         row: nav_rect.y,
-        modifiers: crossterm::event::KeyModifiers::NONE,
+        modifiers: ratatui::crossterm::event::KeyModifiers::NONE,
     };
     let act_nav = crate::ui::event::mouse_to_action(rclick_nav, &ui.hitmap).unwrap();
     dispatch(act_nav, &mut app, &mut ui);
@@ -2148,9 +2154,9 @@ fn test_pane_divider_drag_scrollbar_and_alt_m_mouse_capture_toggle() {
     assert!(!ui.scrollbar_drag.is_dragging());
 
     // 4. Alt+M toggles mouse capture & requests terminal sync
-    let alt_m = crossterm::event::KeyEvent::new(
-        crossterm::event::KeyCode::Char('m'),
-        crossterm::event::KeyModifiers::ALT,
+    let alt_m = ratatui::crossterm::event::KeyEvent::new(
+        ratatui::crossterm::event::KeyCode::Char('m'),
+        ratatui::crossterm::event::KeyModifiers::ALT,
     );
     assert_eq!(
         crate::ui::event::key_to_action(alt_m, Focus::Canvas, &ui.keymap, true),

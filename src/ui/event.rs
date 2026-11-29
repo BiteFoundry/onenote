@@ -1,7 +1,8 @@
 //! Terminal keyboard & mouse event -> `Action` translation.
 
-use crossterm::event::{
-    KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+use bitefoundry_tui_chrome::{is_actionable_key, normalize_ime_key, printable_text_char};
+use ratatui::crossterm::event::{
+    KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 
 use crate::ui::{
@@ -18,11 +19,21 @@ pub fn key_to_action(
     keymap: &KeyMap,
     text_input: bool,
 ) -> Option<Action> {
-    if key.kind == KeyEventKind::Release {
+    if !is_actionable_key(key) {
         return None;
     }
 
-    if let Some(cmd) = keymap.resolve_global(&key, text_input) {
+    let raw_ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    let raw_alt = key.modifiers.contains(KeyModifiers::ALT);
+    // Normalize Korean 2-beolsik Hangul jamo in command mode and for single-modifier shortcuts
+    // (`Ctrl+...` / `Alt+...`), while keeping plain text typing and Windows AltGr (`Ctrl+Alt+sym`) raw.
+    let command_key = if !text_input || (raw_ctrl != raw_alt) {
+        normalize_ime_key(key)
+    } else {
+        key
+    };
+
+    if let Some(cmd) = keymap.resolve_global(&command_key, text_input) {
         return Some(match cmd {
             KeyCommand::Quit => Action::QuitConfirm,
             KeyCommand::CommandPalette => Action::OpenOverlay(OverlayKind::CommandPalette),
@@ -57,21 +68,21 @@ pub fn key_to_action(
         });
     }
 
-    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-    let alt = key.modifiers.contains(KeyModifiers::ALT);
+    let ctrl_only = raw_ctrl && !raw_alt;
+    let alt_only = raw_alt && !raw_ctrl;
     let shift = key.modifiers.contains(KeyModifiers::SHIFT);
 
     if focus == Focus::Canvas && text_input {
-        if ctrl && matches!(key.code, KeyCode::Char('s') | KeyCode::Char('S')) {
+        if ctrl_only && matches!(command_key.code, KeyCode::Char('s') | KeyCode::Char('S')) {
             return Some(Action::InlineSave);
         }
-        if ctrl && matches!(key.code, KeyCode::Char('m') | KeyCode::Char('M')) {
+        if ctrl_only && matches!(command_key.code, KeyCode::Char('m') | KeyCode::Char('M')) {
             return Some(Action::InlineToggleMode);
         }
-        if ctrl && matches!(key.code, KeyCode::Char('z') | KeyCode::Char('Z')) {
+        if ctrl_only && matches!(command_key.code, KeyCode::Char('z') | KeyCode::Char('Z')) {
             return Some(Action::Undo);
         }
-        if ctrl && matches!(key.code, KeyCode::Char('y') | KeyCode::Char('Y')) {
+        if ctrl_only && matches!(command_key.code, KeyCode::Char('y') | KeyCode::Char('Y')) {
             return Some(Action::Redo);
         }
         return match key.code {
@@ -89,19 +100,18 @@ pub fn key_to_action(
             KeyCode::End => Some(Action::CursorEnd),
             KeyCode::PageUp => Some(Action::PageUp),
             KeyCode::PageDown => Some(Action::PageDown),
-            KeyCode::Char(ch) if !ctrl && !alt => Some(Action::Input(ch)),
-            _ => None,
+            _ => printable_text_char(key).map(Action::Input),
         };
     }
 
     if focus == Focus::Overlay {
-        if ctrl && key.code == KeyCode::Enter || alt && key.code == KeyCode::Enter {
+        if (ctrl_only || alt_only) && command_key.code == KeyCode::Enter {
             return Some(Action::OverlaySubmit);
         }
-        if ctrl && matches!(key.code, KeyCode::Char('s') | KeyCode::Char('S')) {
+        if ctrl_only && matches!(command_key.code, KeyCode::Char('s') | KeyCode::Char('S')) {
             return Some(Action::OverlaySubmit);
         }
-        return match key.code {
+        return match command_key.code {
             KeyCode::Esc => Some(Action::CloseOverlay),
             KeyCode::Enter if shift => Some(Action::Newline),
             KeyCode::Enter => Some(Action::Activate),
@@ -117,12 +127,11 @@ pub fn key_to_action(
             KeyCode::End => Some(Action::CursorEnd),
             KeyCode::PageUp => Some(Action::PageUp),
             KeyCode::PageDown => Some(Action::PageDown),
-            KeyCode::Char(ch) if !ctrl && !alt => Some(Action::Input(ch)),
-            _ => None,
+            _ => printable_text_char(command_key).map(Action::Input),
         };
     }
 
-    match key.code {
+    match command_key.code {
         KeyCode::Esc => Some(Action::CloseOverlay),
         KeyCode::Tab => Some(Action::NextFocus),
         KeyCode::BackTab => Some(Action::PrevFocus),
@@ -174,5 +183,129 @@ pub fn mouse_to_action(mouse: MouseEvent, hitmap: &HitMap) -> Option<Action> {
             row: mouse.row,
         }),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ratatui::crossterm::event::KeyEventKind;
+
+    use super::*;
+
+    #[test]
+    fn key_to_action_filters_release_and_accepts_repeat() {
+        let km = KeyMap;
+        let release = KeyEvent::new_with_kind(
+            KeyCode::Char('j'),
+            KeyModifiers::NONE,
+            KeyEventKind::Release,
+        );
+        let repeat =
+            KeyEvent::new_with_kind(KeyCode::Char('j'), KeyModifiers::NONE, KeyEventKind::Repeat);
+        assert_eq!(key_to_action(release, Focus::Canvas, &km, false), None);
+        assert_eq!(
+            key_to_action(repeat, Focus::Canvas, &km, false),
+            Some(Action::MoveDown)
+        );
+    }
+
+    #[test]
+    fn key_to_action_accepts_windows_altgr_symbols_in_text_input() {
+        let km = KeyMap;
+        let altgr = KeyModifiers::CONTROL | KeyModifiers::ALT;
+        for ch in ['@', '€', '{', '}', '[', ']', '\\', ','] {
+            let ev = KeyEvent::new(KeyCode::Char(ch), altgr);
+            assert_eq!(
+                key_to_action(ev, Focus::Canvas, &km, true),
+                Some(Action::Input(ch)),
+                "AltGr `{ch}` must insert in inline editor"
+            );
+            assert_eq!(
+                key_to_action(ev, Focus::Overlay, &km, true),
+                Some(Action::Input(ch)),
+                "AltGr `{ch}` must insert in overlay text input"
+            );
+        }
+    }
+
+    #[test]
+    fn key_to_action_normalizes_korean_2beolsik_in_command_mode_only() {
+        let km = KeyMap;
+        // Command mode: 2-beolsik Hangul jamo normalize to QWERTY commands
+        assert_eq!(
+            key_to_action(
+                KeyEvent::new(KeyCode::Char('ㅂ'), KeyModifiers::NONE),
+                Focus::Canvas,
+                &km,
+                false
+            ),
+            Some(Action::QuitConfirm)
+        );
+        assert_eq!(
+            key_to_action(
+                KeyEvent::new(KeyCode::Char('ㅓ'), KeyModifiers::NONE),
+                Focus::Canvas,
+                &km,
+                false
+            ),
+            Some(Action::MoveDown)
+        );
+        assert_eq!(
+            key_to_action(
+                KeyEvent::new(KeyCode::Char('ㅏ'), KeyModifiers::NONE),
+                Focus::Canvas,
+                &km,
+                false
+            ),
+            Some(Action::MoveUp)
+        );
+        assert_eq!(
+            key_to_action(
+                KeyEvent::new(KeyCode::Char('ㅅ'), KeyModifiers::CONTROL),
+                Focus::Canvas,
+                &km,
+                false
+            ),
+            Some(Action::OpenThemePicker)
+        );
+        assert_eq!(
+            key_to_action(
+                KeyEvent::new(KeyCode::Char('ㅡ'), KeyModifiers::ALT),
+                Focus::Canvas,
+                &km,
+                false
+            ),
+            Some(Action::ToggleMouseCapture)
+        );
+
+        // Text input mode: plain Hangul jamo & composed syllables are NOT normalized
+        assert_eq!(
+            key_to_action(
+                KeyEvent::new(KeyCode::Char('ㅂ'), KeyModifiers::NONE),
+                Focus::Canvas,
+                &km,
+                true
+            ),
+            Some(Action::Input('ㅂ'))
+        );
+        assert_eq!(
+            key_to_action(
+                KeyEvent::new(KeyCode::Char('한'), KeyModifiers::NONE),
+                Focus::Overlay,
+                &km,
+                true
+            ),
+            Some(Action::Input('한'))
+        );
+        // Single-modifier Ctrl+s (Ctrl+ㄴ) still works in Korean IME during editing
+        assert_eq!(
+            key_to_action(
+                KeyEvent::new(KeyCode::Char('ㄴ'), KeyModifiers::CONTROL),
+                Focus::Canvas,
+                &km,
+                true
+            ),
+            Some(Action::InlineSave)
+        );
     }
 }

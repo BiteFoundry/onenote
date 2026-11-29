@@ -6,10 +6,38 @@
 
 use std::{ops::Deref, path::Path};
 
-use bitefoundry_theme::{NamedThemeResolution, SemanticStyles, TerminalColorTier, ThemeTokens};
+use bitefoundry_theme::{
+    BrandAccent, NamedThemeResolution, SemanticStyles, TerminalColorTier, ThemeTokens,
+};
 use ratatui::style::{Color, Style};
 
 use crate::config::ThemePreset;
+
+/// Native Microsoft OneNote Purple brand DNA overlay (`#7719AA` light / `#B565E8` dark).
+///
+/// Overlaid onto neutral transparent-canvas presets (`editorial-light`, `editorial-dark`,
+/// `default`) via [`SemanticStyles::with_brand_accent`] while preserving full colored
+/// themes (`midnight-dark`, `tokyo-night`, `catppuccin`, `nord`, etc.) verbatim.
+pub const ONENOTE_BRAND: BrandAccent = BrandAccent {
+    primary_light: Color::Rgb(0x77, 0x19, 0xAA),
+    primary_dark: Color::Rgb(0xB5, 0x65, 0xE8),
+    secondary_light: Color::Rgb(0x5B, 0x21, 0xB6),
+    secondary_dark: Color::Rgb(0xD8, 0xB4, 0xFE),
+    tertiary_light: Color::Rgb(0x86, 0x19, 0x8F),
+    tertiary_dark: Color::Rgb(0xE8, 0x79, 0xF9),
+    pill_fg_light: Color::Rgb(0x77, 0x19, 0xAA),
+    pill_bg_light: Color::Rgb(0xF3, 0xE8, 0xFF),
+    pill_fg_dark: Color::Rgb(0xD8, 0xB4, 0xFE),
+    pill_bg_dark: Color::Rgb(0x3B, 0x1D, 0x54),
+    pill_hover_fg_light: Color::Rgb(0xFF, 0xFF, 0xFF),
+    pill_hover_bg_light: Color::Rgb(0x77, 0x19, 0xAA),
+    pill_hover_fg_dark: Color::Rgb(0x1B, 0x10, 0x26),
+    pill_hover_bg_dark: Color::Rgb(0xB5, 0x65, 0xE8),
+    selected_fg_light: Color::Rgb(0x58, 0x1C, 0x87),
+    selected_bg_light: Color::Rgb(0xF3, 0xE8, 0xFF),
+    selected_fg_dark: Color::Rgb(0xF3, 0xE8, 0xFF),
+    selected_bg_dark: Color::Rgb(0x3B, 0x1D, 0x54),
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Theme {
@@ -46,8 +74,11 @@ impl Default for Theme {
 }
 
 impl Theme {
-    /// Builds a OneNote TUI `Theme` from shared `bitefoundry_theme::ThemeTokens`.
+    /// Builds a OneNote TUI `Theme` from shared `bitefoundry_theme::ThemeTokens` with
+    /// [`ONENOTE_BRAND`] DNA attached via [`SemanticStyles::with_brand_accent`].
     pub fn from_tokens(t: &ThemeTokens) -> Self {
+        let styles = SemanticStyles::with_brand_accent(t.clone(), ONENOTE_BRAND);
+        let t = styles.tokens();
         let (fg_mention_me, bg_mention_me) = t.mention_colors();
         let bg_reaction_me = if t.no_color {
             Color::Reset
@@ -61,7 +92,6 @@ impl Theme {
             Color::Rgb(36, 52, 77)
         };
         Self {
-            styles: SemanticStyles::from_tokens(t),
             bg_mention_me,
             bg_reaction_me,
             fg_mention_me,
@@ -75,6 +105,7 @@ impl Theme {
             muted: t.fg_muted,
             code_bg: t.bg_code,
             subject: t.accent_soft,
+            styles,
         }
     }
 
@@ -406,5 +437,37 @@ mod tests {
             Theme::theme_display_label(ThemePreset::Auto, Some("custom-sunset"), None),
             "custom-sunset"
         );
+    }
+
+    #[test]
+    fn onenote_brand_accent_overlays_neutral_presets_and_preserves_colored_palettes() {
+        let ed_light = Theme::from_tokens(&bitefoundry_theme::editorial_light());
+        assert_eq!(ed_light.brand_accent(), Some(&ONENOTE_BRAND));
+        assert_eq!(ed_light.accent, Color::Rgb(0x77, 0x19, 0xAA));
+        assert_eq!(ed_light.border_focus, Color::Rgb(0x77, 0x19, 0xAA));
+        assert_eq!(
+            ed_light.brand_pill_style(false).fg,
+            Some(ONENOTE_BRAND.pill_fg_light)
+        );
+
+        let ed_dark = Theme::from_tokens(&bitefoundry_theme::editorial_dark());
+        assert_eq!(ed_dark.brand_accent(), Some(&ONENOTE_BRAND));
+        assert_eq!(ed_dark.accent, Color::Rgb(0xB5, 0x65, 0xE8));
+        assert_eq!(ed_dark.border_focus, Color::Rgb(0xB5, 0x65, 0xE8));
+        assert_eq!(
+            ed_dark.brand_pill_style(false).fg,
+            Some(ONENOTE_BRAND.pill_fg_dark)
+        );
+
+        // Colored palette keeps its own accent while carrying OneNote brand DNA
+        let nord_raw = bitefoundry_theme::nord();
+        let nord = Theme::from_tokens(&nord_raw);
+        assert_eq!(nord.brand_accent(), Some(&ONENOTE_BRAND));
+        assert_eq!(nord.accent, nord_raw.accent);
+
+        // NO_COLOR remains completely uncolored
+        let mono = Theme::no_color();
+        assert!(mono.no_color);
+        assert_eq!(mono.accent, Color::Reset);
     }
 }

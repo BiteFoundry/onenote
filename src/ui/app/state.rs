@@ -283,7 +283,7 @@ impl UiState {
         cfg: &AppConfig,
         cli_theme_override: Option<&str>,
     ) -> Self {
-        let (w, h) = crossterm::terminal::size().unwrap_or((120, 36));
+        let (w, h) = ratatui::crossterm::terminal::size().unwrap_or((120, 36));
         let cli_override = cli_theme_override
             .map(str::trim)
             .filter(|s| !s.is_empty())

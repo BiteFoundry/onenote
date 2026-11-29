@@ -2243,7 +2243,7 @@ fn expand_orphan_inline_delimiters(
 mod tests {
     use super::*;
     use crate::models::{OnenotePageSummary, OnenoteScope};
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use ratatui::{backend::TestBackend, Terminal};
 
     fn sample_detail(xhtml: &str) -> OnenotePageDetail {

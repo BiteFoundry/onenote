@@ -152,7 +152,7 @@ pub(super) fn resolve_markdown_input(inline: Option<&str>, file: Option<&Path>) 
 }
 
 pub(super) fn default_preview_dimensions(cols: Option<u16>, rows: Option<u16>) -> (u16, u16) {
-    let (tw, th) = crossterm::terminal::size().unwrap_or((100, 32));
+    let (tw, th) = ratatui::crossterm::terminal::size().unwrap_or((100, 32));
     let c = cols.unwrap_or_else(|| tw.saturating_sub(4).clamp(24, 96));
     let r = rows.unwrap_or_else(|| th.saturating_sub(6).clamp(10, 32));
     (c, r)

@@ -1,6 +1,6 @@
 //! Configurable keyboard shortcuts for the Microsoft OneNote TUI (`KeyMap`).
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 /// Logical command bound to a key combo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,7 +46,7 @@ impl KeyMap {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
 
-        if ctrl {
+        if ctrl && !alt {
             return match key.code {
                 KeyCode::Char('q') | KeyCode::Char('Q') => Some(KeyCommand::Quit),
                 KeyCode::Char('p')
@@ -65,7 +65,7 @@ impl KeyMap {
             };
         }
 
-        if alt {
+        if alt && !ctrl {
             return match key.code {
                 KeyCode::Char('v') | KeyCode::Char('V') => Some(KeyCommand::OpenImagePreview),
                 KeyCode::Char('m') | KeyCode::Char('M') => Some(KeyCommand::ToggleMouseCapture),

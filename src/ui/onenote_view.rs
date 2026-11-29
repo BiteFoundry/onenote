@@ -22,7 +22,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState},
+    widgets::{Block, Borders, Paragraph},
     Frame,
 };
 use unicode_width::UnicodeWidthStr;
@@ -636,11 +636,13 @@ fn draw_page_list_column(
         if ui.scrollbar_drag.active_id() == Some(ScrollbarId::PageList)
             || ui.hover.is_hovered(track)
         {
-            let mut sb_state = ScrollbarState::new(max_off.saturating_add(1)).position(offset);
-            let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
-                .thumb_style(Style::default().fg(theme.accent))
-                .track_style(theme.muted_style());
-            frame.render_stateful_widget(scrollbar, track, &mut sb_state);
+            bitefoundry_tui_mouse::render_scrollbar(
+                frame.buffer_mut(),
+                geom,
+                theme.muted_style(),
+                Style::default().fg(theme.accent),
+                bitefoundry_tui_mouse::ScrollbarStyle::BareHairline,
+            );
         }
         hitmap.add(
             track,
@@ -913,11 +915,13 @@ fn draw_note_canvas(
         let geom = bitefoundry_tui_mouse::ScrollbarGeom::new(track, total_lines, height, offset);
         if ui.scrollbar_drag.active_id() == Some(ScrollbarId::Canvas) || ui.hover.is_hovered(track)
         {
-            let mut sb_state = ScrollbarState::new(max_off.saturating_add(1)).position(offset);
-            let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
-                .thumb_style(Style::default().fg(theme.accent))
-                .track_style(theme.muted_style());
-            frame.render_stateful_widget(scrollbar, track, &mut sb_state);
+            bitefoundry_tui_mouse::render_scrollbar(
+                frame.buffer_mut(),
+                geom,
+                theme.muted_style(),
+                Style::default().fg(theme.accent),
+                bitefoundry_tui_mouse::ScrollbarStyle::BareHairline,
+            );
         }
         hitmap.add(
             track,
