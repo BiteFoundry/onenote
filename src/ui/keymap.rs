@@ -13,6 +13,7 @@ pub enum KeyCommand {
     Refresh,
     ToggleNavRail,
     ToggleDensity,
+    OpenThemePicker,
     OpenFilePicker,
     OpenContextMenu,
     OpenLinkExtractor,
@@ -54,6 +55,7 @@ impl KeyMap {
                 KeyCode::Char(',') => Some(KeyCommand::Settings),
                 KeyCode::Char('b') | KeyCode::Char('B') => Some(KeyCommand::ToggleNavRail),
                 KeyCode::Char('d') | KeyCode::Char('D') => Some(KeyCommand::ToggleDensity),
+                KeyCode::Char('t') | KeyCode::Char('T') => Some(KeyCommand::OpenThemePicker),
                 KeyCode::Char('r') | KeyCode::Char('R') => Some(KeyCommand::Refresh),
                 KeyCode::Char('f') | KeyCode::Char('F') => Some(KeyCommand::OpenFilePicker),
                 KeyCode::Char('v') | KeyCode::Char('V') => Some(KeyCommand::PasteClipboard),
@@ -98,6 +100,7 @@ impl KeyMap {
             KeyCode::Char(']') => Some(KeyCommand::NextSection),
             KeyCode::Char('[') => Some(KeyCommand::PrevSection),
             KeyCode::Char('y') => Some(KeyCommand::CopySelection),
+            KeyCode::Char('T') => Some(KeyCommand::OpenThemePicker),
             _ => None,
         }
     }
@@ -129,5 +132,26 @@ mod tests {
         // Ctrl+R and F5 continue to work even during text input
         assert_eq!(km.resolve_global(&ctrl_r, true), Some(KeyCommand::Refresh));
         assert_eq!(km.resolve_global(&f5, true), Some(KeyCommand::Refresh));
+    }
+
+    #[test]
+    fn test_ctrl_t_and_shift_t_open_theme_picker() {
+        let km = KeyMap;
+        let ctrl_t = KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL);
+        let shift_t = KeyEvent::new(KeyCode::Char('T'), KeyModifiers::SHIFT);
+
+        assert_eq!(
+            km.resolve_global(&ctrl_t, false),
+            Some(KeyCommand::OpenThemePicker)
+        );
+        assert_eq!(
+            km.resolve_global(&ctrl_t, true),
+            Some(KeyCommand::OpenThemePicker)
+        );
+        assert_eq!(
+            km.resolve_global(&shift_t, false),
+            Some(KeyCommand::OpenThemePicker)
+        );
+        assert_eq!(km.resolve_global(&shift_t, true), None);
     }
 }

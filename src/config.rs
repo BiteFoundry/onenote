@@ -157,6 +157,10 @@ pub struct AppConfig {
     pub density: DensityMode,
     /// TUI color theme preset (`auto`, `dark`, `light`, `ansi256`, `ansi16`, `nocolor`).
     pub theme: ThemePreset,
+    /// Named TUI color theme ID (`default`, `midnight-dark`, `catppuccin-mocha`, `tokyo-night`,
+    /// `nord`, `dracula`, or any user `.toml` theme stem). Takes precedence over `theme` when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme_name: Option<String>,
     /// User-pinned notebook keys shown at the top of the Notebooks sidebar.
     pub pinned_notebooks: Vec<String>,
 }
@@ -178,6 +182,7 @@ pub(crate) struct EnvOverrides {
     cli_cache_ttl_secs: Option<u64>,
     auto_daemon: Option<bool>,
     image_protocol: Option<ImageProtocolPreference>,
+    theme_name: Option<String>,
 }
 
 impl EnvOverrides {
@@ -203,6 +208,9 @@ impl EnvOverrides {
             auto_daemon,
             image_protocol,
         );
+        if let Some(value) = &self.theme_name {
+            cfg.theme_name = Some(value.clone());
+        }
     }
 }
 
@@ -246,6 +254,7 @@ pub(crate) fn env_overrides(lookup: impl Fn(&str) -> Option<String>) -> EnvOverr
             &["ONENOTE_IMAGE_PROTOCOL", "TEAMS_IMAGE_PROTOCOL"],
         )
         .and_then(|s| ImageProtocolPreference::parse_str(&s)),
+        theme_name: first_non_empty(&lookup, &["ONENOTE_THEME", "BITEFOUNDRY_THEME"]),
     }
 }
 
@@ -283,6 +292,7 @@ impl AppConfig {
             auto_daemon: false,
             density: DensityMode::default(),
             theme: ThemePreset::default(),
+            theme_name: None,
             pinned_notebooks: Vec::new(),
         }
     }
@@ -352,6 +362,15 @@ impl AppConfig {
             auto_daemon,
             image_protocol,
         );
+        if env.theme_name.is_some() && env.theme_name == self.theme_name {
+            let in_file = stored_keys
+                .as_ref()
+                .is_some_and(|keys| keys.contains_key("theme_name"));
+            out.theme_name = match &stored {
+                Some(file_cfg) if in_file => file_cfg.theme_name.clone(),
+                _ => builtin.theme_name.clone(),
+            };
+        }
         out
     }
 
@@ -1306,6 +1325,15 @@ mod tests {
         assert_eq!(env.auto_daemon, Some(true));
         assert_eq!(env.share_m365_auth, None);
         assert_eq!(env.image_protocol, Some(ImageProtocolPreference::Sixel));
+        assert_eq!(env.theme_name, None);
+
+        let theme_env = fake_env(&[("ONENOTE_THEME", "nord"), ("BITEFOUNDRY_THEME", "dracula")]);
+        assert_eq!(theme_env.theme_name.as_deref(), Some("nord"));
+        let fallback_theme_env = fake_env(&[("BITEFOUNDRY_THEME", "tokyo-night")]);
+        assert_eq!(
+            fallback_theme_env.theme_name.as_deref(),
+            Some("tokyo-night")
+        );
 
         let mut cfg = AppConfig::builtin_defaults();
         env.apply_to(&mut cfg);
@@ -1376,6 +1404,28 @@ mod tests {
             running.for_saving(&env, &missing),
             AppConfig::builtin_defaults()
         );
+
+        // Legacy config without theme_name parses cleanly and omits theme_name when None
+        let legacy_path = dir.path().join("legacy.toml");
+        fs::write(&legacy_path, "theme = \"dark\"\n").unwrap();
+        let legacy_cfg = AppConfig::load_from(&legacy_path).unwrap();
+        assert_eq!(legacy_cfg.theme, ThemePreset::Dark);
+        assert_eq!(legacy_cfg.theme_name, None);
+        let serialized_legacy = toml::to_string_pretty(&legacy_cfg).unwrap();
+        assert!(!serialized_legacy.contains("theme_name"));
+
+        // Explicit theme_name round-trips and env ONENOTE_THEME does not overwrite stored theme_name
+        let named_path = dir.path().join("named.toml");
+        let mut named_cfg = AppConfig::builtin_defaults();
+        named_cfg.theme_name = Some("nord".to_string());
+        named_cfg.save_to(&named_path).unwrap();
+        let mut loaded_named = AppConfig::load_from(&named_path).unwrap();
+        assert_eq!(loaded_named.theme_name.as_deref(), Some("nord"));
+        let theme_env = fake_env(&[("ONENOTE_THEME", "dracula")]);
+        theme_env.apply_to(&mut loaded_named);
+        assert_eq!(loaded_named.theme_name.as_deref(), Some("dracula"));
+        let saved_named = loaded_named.for_saving(&theme_env, &named_path);
+        assert_eq!(saved_named.theme_name.as_deref(), Some("nord"));
 
         // No env override active: the struct is written unchanged.
         running.download_dir = "D:/notes".to_string();

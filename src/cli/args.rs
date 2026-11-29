@@ -17,6 +17,10 @@ use crate::{
     long_about = "Microsoft Graph v1.0 standalone OneNote terminal client.\nRun without arguments to open the interactive OneNote TUI."
 )]
 pub struct Cli {
+    /// Override TUI color theme for this session without saving to config.toml
+    /// (e.g. default, midnight-dark, catppuccin-mocha, tokyo-night, nord, dracula, warm-paper, or custom .toml stem)
+    #[arg(long, global = true, value_name = "THEME")]
+    pub theme: Option<String>,
     #[command(subcommand)]
     pub command: Option<Command>,
 }

@@ -32,6 +32,7 @@ pub fn key_to_action(
             KeyCommand::Refresh => Action::RefreshAll,
             KeyCommand::ToggleNavRail => Action::ToggleNavRail,
             KeyCommand::ToggleDensity => Action::ToggleDensity,
+            KeyCommand::OpenThemePicker => Action::OpenThemePicker,
             KeyCommand::OpenFilePicker => Action::OpenFilePicker,
             KeyCommand::OpenContextMenu => Action::OpenContextMenu { col: 12, row: 5 },
             KeyCommand::OpenLinkExtractor => Action::OpenLinkExtractor,

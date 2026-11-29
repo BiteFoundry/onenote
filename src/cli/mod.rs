@@ -140,7 +140,7 @@ pub async fn run_from_env() -> Result<()> {
     let mut cfg = AppConfig::load();
     let cli = Cli::parse();
     let wants_json = cli.command.as_ref().is_some_and(Command::wants_json);
-    let res = dispatch_command(&mut cfg, cli.command).await;
+    let res = dispatch_command_with_theme(&mut cfg, cli.command, cli.theme.as_deref()).await;
     if let Err(ref err) = res {
         if wants_json {
             if let Ok(rendered) = serde_json::to_string_pretty(&cli_error_json(err)) {
@@ -152,8 +152,16 @@ pub async fn run_from_env() -> Result<()> {
 }
 
 pub async fn dispatch_command(cfg: &mut AppConfig, cmd: Option<Command>) -> Result<()> {
+    dispatch_command_with_theme(cfg, cmd, None).await
+}
+
+pub async fn dispatch_command_with_theme(
+    cfg: &mut AppConfig,
+    cmd: Option<Command>,
+    theme_override: Option<&str>,
+) -> Result<()> {
     match cmd {
-        None | Some(Command::Tui) => Box::pin(cmd_tui(cfg)).await,
+        None | Some(Command::Tui) => Box::pin(cmd_tui(cfg, theme_override)).await,
         Some(Command::Login {
             client_id,
             tenant_id,

@@ -86,6 +86,11 @@ fn palette_commands() -> Vec<PaletteItem> {
             "Ctrl+D",
             Action::ToggleDensity,
         ),
+        (
+            "Theme: Switch Theme / Picker",
+            "Ctrl+T / T",
+            Action::OpenThemePicker,
+        ),
         ("Cycle Color Theme", "", Action::CycleTheme),
         ("Cycle Image Protocol", "", Action::CycleImageProtocol),
         (

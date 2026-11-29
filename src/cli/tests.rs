@@ -829,3 +829,22 @@ fn delete_prompt_names_the_resolved_page_or_flags_a_raw_id() {
     assert!(raw.contains("Delete OneNote page ID '0-abc!1-def'?"));
     assert!(raw.ends_with("[y/N]: "));
 }
+
+#[test]
+fn parses_global_theme_flag() {
+    let cli = Cli::try_parse_from(["onenote", "--theme", "nord"]).unwrap();
+    assert_eq!(cli.theme.as_deref(), Some("nord"));
+    assert!(cli.command.is_none());
+
+    let cli = Cli::try_parse_from(["onenote", "--theme=default", "tui"]).unwrap();
+    assert_eq!(cli.theme.as_deref(), Some("default"));
+    assert!(matches!(cli.command, Some(Command::Tui)));
+
+    let cli = Cli::try_parse_from(["onenote", "tui", "--theme", "catppuccin-mocha"]).unwrap();
+    assert_eq!(cli.theme.as_deref(), Some("catppuccin-mocha"));
+    assert!(matches!(cli.command, Some(Command::Tui)));
+
+    let cli = Cli::try_parse_from(["onenote", "notebooks", "--theme", "dracula"]).unwrap();
+    assert_eq!(cli.theme.as_deref(), Some("dracula"));
+    assert!(matches!(cli.command, Some(Command::Notebooks { .. })));
+}

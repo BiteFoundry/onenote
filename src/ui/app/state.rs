@@ -8,7 +8,6 @@ use std::{
 };
 
 use ratatui::layout::Rect;
-use ratatui::style::Color;
 use tokio::sync::mpsc;
 
 use crate::{
@@ -207,6 +206,9 @@ pub struct UiState {
     pub show_inline_hrefs: bool,
     pub density: DensityMode,
     pub theme_preset: ThemePreset,
+    pub theme_name: Option<String>,
+    pub cli_theme_override: Option<String>,
+    pub theme_before_picker: Option<Theme>,
     pub theme: Theme,
     pub graphics_caps: TerminalGraphicsCaps,
     /// The user picked an image protocol in this session (settings / shortcut).
@@ -243,7 +245,24 @@ impl UiState {
     }
 
     pub fn from_config(cfg: &AppConfig) -> Self {
+        Self::from_config_with_theme_override(cfg, None)
+    }
+
+    pub fn from_config_with_theme_override(
+        cfg: &AppConfig,
+        cli_theme_override: Option<&str>,
+    ) -> Self {
         let (w, h) = crossterm::terminal::size().unwrap_or((120, 36));
+        let cli_override = cli_theme_override
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let theme = Theme::resolve_theme(
+            cfg.theme,
+            cfg.theme_name.as_deref(),
+            cli_override.as_deref(),
+            &crate::config::config_dir(),
+        );
         Self {
             focus: Focus::Pages,
             narrow_pane: NarrowPane::Pages,
@@ -253,7 +272,10 @@ impl UiState {
             show_inline_hrefs: cfg.show_inline_hrefs,
             density: cfg.density,
             theme_preset: cfg.theme,
-            theme: Theme::detect(cfg.theme),
+            theme_name: cfg.theme_name.clone(),
+            cli_theme_override: cli_override,
+            theme_before_picker: None,
+            theme,
             graphics_caps: TerminalGraphicsCaps::default(),
             image_protocol_user_chosen: false,
             kitty_keyboard_supported: false,
@@ -262,7 +284,7 @@ impl UiState {
             hitmap: HitMap::new(),
             keymap: KeyMap,
             overlays: Vec::new(),
-            toasts: ToastQueue::default(),
+            toasts: ToastQueue::new(),
             tasks: TaskTracker::default(),
             spinner_tick: 0,
             poll_retrying: false,
@@ -275,6 +297,26 @@ impl UiState {
             pending_pixel_graphics: Vec::new(),
             active_pixel_graphic: None,
         }
+    }
+
+    /// Returns the active theme identifier for pre-selecting in the Theme Picker.
+    pub fn active_theme_id(&self) -> String {
+        self.cli_theme_override
+            .as_deref()
+            .or(self.theme_name.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| Theme::preset_to_theme_id(self.theme_preset).to_string())
+    }
+
+    /// Returns the human-readable active theme label for Settings.
+    pub fn theme_display_label(&self) -> String {
+        Theme::theme_display_label(
+            self.theme_preset,
+            self.theme_name.as_deref(),
+            self.cli_theme_override.as_deref(),
+        )
     }
 
     pub fn focus(&self) -> Focus {
@@ -311,8 +353,7 @@ impl UiState {
 
     /// Returns the concrete RGB background color for inline note-canvas image alpha blending.
     pub fn inline_image_bg_rgb(&self) -> (u8, u8, u8) {
-        let is_light = self.theme.bg_composer == Color::Rgb(255, 255, 255);
-        let fallback = if is_light {
+        let fallback = if self.theme.is_light {
             (245, 247, 250)
         } else {
             (20, 22, 26)
@@ -322,8 +363,7 @@ impl UiState {
 
     /// Returns the concrete RGB background color for fullscreen modal image alpha blending.
     pub fn modal_image_bg_rgb(&self) -> (u8, u8, u8) {
-        let is_light = self.theme.bg_composer == Color::Rgb(255, 255, 255);
-        let fallback = if is_light {
+        let fallback = if self.theme.is_light {
             (224, 229, 240)
         } else {
             (37, 42, 61)
@@ -486,6 +526,7 @@ pub(super) fn apply_ui_settings(config: &mut AppConfig, ui: &UiState) {
     config.show_inline_hrefs = ui.show_inline_hrefs;
     config.density = ui.density;
     config.theme = ui.theme_preset;
+    config.theme_name = ui.theme_name.clone();
     if ui.image_protocol_user_chosen || config.image_protocol != ImageProtocolPreference::Auto {
         config.image_protocol = match ui.graphics_caps.protocol {
             TerminalImageProtocol::Kitty => ImageProtocolPreference::Kitty,

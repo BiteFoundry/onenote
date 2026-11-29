@@ -1342,10 +1342,21 @@ pub async fn run(
 
 pub async fn run_with_persona(
     config: AppConfig,
+    persona: Persona,
+    auth: AuthManager,
+    graph: GraphClient,
+    storage: Storage,
+) -> Result<()> {
+    run_with_persona_and_theme(config, persona, auth, graph, storage, None).await
+}
+
+pub async fn run_with_persona_and_theme(
+    config: AppConfig,
     _persona: Persona,
     auth: AuthManager,
     graph: GraphClient,
     storage: Storage,
+    theme_override: Option<&str>,
 ) -> Result<()> {
     // Enter raw mode, probe graphics caps BEFORE alternate screen / mouse capture, then configure terminal.
     let (mut guard, mut terminal, graphics_caps) = TerminalGuard::enter(config.image_protocol)?;
@@ -1362,7 +1373,7 @@ pub async fn run_with_persona(
     let (proxy_nudge_tx, proxy_nudge_rx) = mpsc::unbounded_channel::<SyncCommand>();
     let sync_ctrl = SyncController::from_channels(proxy_focus_tx, proxy_nudge_tx);
 
-    let mut ui = UiState::from_config(&config);
+    let mut ui = UiState::from_config_with_theme_override(&config, theme_override);
     if let Ok(sz) = terminal.size() {
         ui.term_width = sz.width;
         ui.term_height = sz.height;

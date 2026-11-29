@@ -9,17 +9,27 @@ where
 {
     let mut iter = args.into_iter();
     let _bin = iter.next();
-    match iter.next() {
-        None => true,
-        Some(arg) => match arg.as_ref().to_str() {
-            Some("tui" | "serve" | "api" | "mcp" | "mcp-server") => true,
-            Some("daemon") => matches!(
+    while let Some(arg) = iter.next() {
+        let Some(s) = arg.as_ref().to_str() else {
+            return false;
+        };
+        if s == "--theme" {
+            let _ = iter.next();
+            continue;
+        }
+        if s.starts_with("--theme=") {
+            continue;
+        }
+        return match s {
+            "tui" | "serve" | "api" | "mcp" | "mcp-server" => true,
+            "daemon" => matches!(
                 iter.next().as_ref().and_then(|s| s.as_ref().to_str()),
                 Some("run")
             ),
             _ => false,
-        },
+        };
     }
+    true
 }
 
 fn main() -> Result<()> {
@@ -66,6 +76,17 @@ mod tests {
     #[test]
     fn detects_multi_thread_commands_only_for_tui_serve_mcp_and_daemon_run() {
         assert!(needs_multi_thread_runtime(["onenote"]));
+        assert!(needs_multi_thread_runtime(["onenote", "--theme", "nord"]));
+        assert!(needs_multi_thread_runtime(["onenote", "--theme=default"]));
+        assert!(needs_multi_thread_runtime([
+            "onenote", "--theme", "dracula", "tui"
+        ]));
+        assert!(!needs_multi_thread_runtime([
+            "onenote",
+            "--theme",
+            "nord",
+            "notebooks"
+        ]));
         assert!(needs_multi_thread_runtime(["onenote", "tui"]));
         assert!(needs_multi_thread_runtime(["onenote", "serve"]));
         assert!(needs_multi_thread_runtime(["onenote", "api"]));

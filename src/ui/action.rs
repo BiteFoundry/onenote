@@ -141,6 +141,14 @@ pub enum Action {
     ToggleInlineImages,
     ToggleShowLinkUrls,
     ToggleDensity,
+    OpenThemePicker,
+    PreviewThemeTokens(Box<bitefoundry_theme::ThemeTokens>),
+    ApplyTheme {
+        id: String,
+        label: String,
+        tokens: Box<bitefoundry_theme::ThemeTokens>,
+    },
+    RevertThemePreview(Option<Box<bitefoundry_theme::ThemeTokens>>),
     CycleTheme,
     CycleImageProtocol,
     ShowDownloadDir,
@@ -586,6 +594,7 @@ fn dispatch_inner(action: Action, app: &mut AppState, ui: &mut UiState) -> bool 
                 OverlayKind::Links => return dispatch(Action::OpenLinkExtractor, app, ui),
                 OverlayKind::ImagePreview => return dispatch(Action::OpenImagePreview, app, ui),
                 OverlayKind::HtmlPreview => return dispatch(Action::OpenHtmlPreview, app, ui),
+                OverlayKind::ThemePicker => return dispatch(Action::OpenThemePicker, app, ui),
                 _ => {}
             }
             false
@@ -1162,6 +1171,38 @@ fn dispatch_inner(action: Action, app: &mut AppState, ui: &mut UiState) -> bool 
             ui.info(format!("List density: {}", ui.density.label()));
             false
         }
+        Action::OpenThemePicker => {
+            let dirs = bitefoundry_theme::default_theme_dirs(&crate::config::config_dir());
+            let dir_refs: Vec<&std::path::Path> = dirs.iter().map(PathBuf::as_path).collect();
+            let catalog = bitefoundry_theme::discover_themes(&dir_refs);
+            let current_id = ui.active_theme_id();
+            let picker = bitefoundry_theme::ThemePickerState::new(catalog, &current_id);
+            ui.theme_before_picker = Some(ui.theme.clone());
+            ui.overlays.push(Overlay::theme_picker(picker));
+            false
+        }
+        Action::PreviewThemeTokens(tokens) => {
+            ui.theme = Theme::from_tokens(&tokens);
+            false
+        }
+        Action::ApplyTheme { id, label, tokens } => {
+            ui.theme = Theme::from_tokens(&tokens);
+            ui.theme_name = Some(id);
+            ui.cli_theme_override = None;
+            ui.theme_before_picker = None;
+            app.image_cache.clear();
+            app.persist_config(ui);
+            ui.success(format!("Theme saved: {label}"));
+            false
+        }
+        Action::RevertThemePreview(fallback_tokens) => {
+            if let Some(prev) = ui.theme_before_picker.take() {
+                ui.theme = prev;
+            } else if let Some(tokens) = fallback_tokens {
+                ui.theme = Theme::from_tokens(&tokens);
+            }
+            false
+        }
         Action::CycleTheme => {
             ui.theme_preset = match ui.theme_preset {
                 ThemePreset::Auto => ThemePreset::Dark,
@@ -1171,6 +1212,8 @@ fn dispatch_inner(action: Action, app: &mut AppState, ui: &mut UiState) -> bool 
                 ThemePreset::Ansi16 => ThemePreset::NoColor,
                 ThemePreset::NoColor => ThemePreset::Auto,
             };
+            ui.theme_name = None;
+            ui.cli_theme_override = None;
             ui.theme = Theme::detect(ui.theme_preset);
             app.image_cache.clear();
             app.persist_config(ui);
@@ -3034,5 +3077,104 @@ mod tests {
         assert_eq!(ui.onenote_selected_block, 0);
         assert!(!app.image_cache.contains_key("thumb:me|p2:0:32:12"));
         assert!(app.drafts.get_note("append:me|p2").is_none());
+    }
+
+    #[test]
+    fn test_theme_picker_live_preview_filter_confirm_esc_revert_and_cli_override() {
+        let (mut app, mut ui, _nudge_rx) = make_ui_test_harness();
+        ui.theme_preset = ThemePreset::Dark;
+        ui.theme_name = None;
+        ui.cli_theme_override = None;
+        ui.theme = Theme::midnight_dark();
+        let original_theme = ui.theme.clone();
+
+        // Push deterministic builtin-only ThemePicker pre-selected to midnight-dark
+        let catalog = bitefoundry_theme::discover_themes(&[]);
+        ui.theme_before_picker = Some(original_theme.clone());
+        ui.overlays.push(Overlay::theme_picker(
+            bitefoundry_theme::ThemePickerState::new(catalog, "midnight-dark"),
+        ));
+        assert!(ui.accepts_text_input());
+
+        // Live preview on `j` (down -> obsidian-dark)
+        dispatch(Action::Input('j'), &mut app, &mut ui);
+        assert_eq!(
+            ui.theme.accent,
+            bitefoundry_theme::obsidian_dark().accent,
+            "j should live-preview obsidian-dark"
+        );
+        assert_eq!(ui.theme_name, None, "preview must not persist config");
+
+        // Live preview on `k` (up -> midnight-dark)
+        dispatch(Action::Input('k'), &mut app, &mut ui);
+        assert_eq!(ui.theme.accent, bitefoundry_theme::midnight_dark().accent);
+
+        // Live preview via `/` filter -> "nord", then Esc clears filter first without closing
+        dispatch(Action::Input('/'), &mut app, &mut ui);
+        for ch in "nord".chars() {
+            dispatch(Action::Input(ch), &mut app, &mut ui);
+        }
+        assert_eq!(ui.theme.accent, bitefoundry_theme::nord().accent);
+        assert!(matches!(ui.overlays.last(), Some(Overlay::ThemePicker(_))));
+
+        // First Esc clears filter, keeping picker open
+        dispatch(Action::CloseOverlay, &mut app, &mut ui);
+        assert!(matches!(ui.overlays.last(), Some(Overlay::ThemePicker(_))));
+
+        // Move down to preview another theme, then second Esc reverts cleanly without saving
+        dispatch(Action::MoveDown, &mut app, &mut ui);
+        assert_ne!(ui.theme, original_theme);
+        dispatch(Action::CloseOverlay, &mut app, &mut ui);
+        assert!(ui.overlays.is_empty());
+        assert_eq!(
+            ui.theme, original_theme,
+            "Esc must revert to exact original theme"
+        );
+        assert_eq!(ui.theme_name, None);
+        assert_eq!(app.config.theme_name, None);
+
+        // Re-open via Settings row 6 (`Color theme`) -> Enter opens ThemePicker on top of Settings
+        dispatch(
+            Action::OpenOverlay(OverlayKind::Settings),
+            &mut app,
+            &mut ui,
+        );
+        if let Some(Overlay::Settings(ref mut s)) = ui.overlays.last_mut() {
+            s.select(6);
+        }
+        dispatch(Action::Activate, &mut app, &mut ui);
+        assert!(matches!(ui.overlays.last(), Some(Overlay::ThemePicker(_))));
+
+        // Filter to "nord" and press Enter to confirm & persist
+        dispatch(Action::Input('/'), &mut app, &mut ui);
+        for ch in "nord".chars() {
+            dispatch(Action::Input(ch), &mut app, &mut ui);
+        }
+        dispatch(Action::Activate, &mut app, &mut ui);
+        assert!(matches!(ui.overlays.last(), Some(Overlay::Settings(_))));
+        assert_eq!(ui.theme_name.as_deref(), Some("nord"));
+        assert_eq!(app.config.theme_name.as_deref(), Some("nord"));
+        assert_eq!(ui.theme.accent, bitefoundry_theme::nord().accent);
+        assert_eq!(ui.theme_display_label(), "Nord");
+        assert!(
+            ui.toasts
+                .latest()
+                .is_some_and(|t| t.message == "Theme saved: Nord"),
+            "confirm should emit Theme saved toast"
+        );
+
+        // CLI `--theme` override applies in-session without persisting on unrelated config save
+        let cfg_with_saved = app.config.clone();
+        let mut session_ui =
+            UiState::from_config_with_theme_override(&cfg_with_saved, Some("dracula"));
+        assert_eq!(session_ui.theme.accent, bitefoundry_theme::dracula().accent);
+        assert_eq!(session_ui.theme_name.as_deref(), Some("nord"));
+        assert_eq!(session_ui.cli_theme_override.as_deref(), Some("dracula"));
+        dispatch(Action::ToggleDensity, &mut app, &mut session_ui);
+        assert_eq!(
+            app.config.theme_name.as_deref(),
+            Some("nord"),
+            "unrelated setting save must not overwrite config with CLI --theme override"
+        );
     }
 }
