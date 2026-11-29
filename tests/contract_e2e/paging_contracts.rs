@@ -28,7 +28,6 @@ use tokio::{
     process::Command,
 };
 
-
 use crate::harness::*;
 
 #[tokio::test]

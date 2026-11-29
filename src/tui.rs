@@ -15,11 +15,11 @@ use crossterm::event::{
     KeyboardEnhancementFlags, MouseEventKind, PopKeyboardEnhancementFlags,
     PushKeyboardEnhancementFlags,
 };
-use crossterm::{execute, queue};
 use crossterm::terminal::{
     disable_raw_mode, enable_raw_mode, supports_keyboard_enhancement, BeginSynchronizedUpdate,
     EndSynchronizedUpdate, EnterAlternateScreen, LeaveAlternateScreen,
 };
+use crossterm::{execute, queue};
 use ratatui::backend::CrosstermBackend;
 use ratatui::layout::Rect;
 use ratatui::Terminal;
@@ -28,9 +28,7 @@ use tokio::sync::{mpsc, watch};
 use crate::auth::AuthManager;
 use crate::config::{AppConfig, ImageProtocolPreference, Persona};
 use crate::graph::GraphClient;
-use crate::img_preview::{
-    self, ActivePixelGraphic, TerminalGraphicsCaps, TerminalImageProtocol,
-};
+use crate::img_preview::{self, ActivePixelGraphic, TerminalGraphicsCaps, TerminalImageProtocol};
 use crate::models::CoreEvent;
 use crate::storage::Storage;
 use crate::sync::{self, FocusTarget, SyncCommand, SyncController};
@@ -620,10 +618,7 @@ impl PasteBurstDetector {
             .keys
             .iter()
             .any(|k| k.code == KeyCode::Enter && k.modifiers == KeyModifiers::NONE);
-        let has_char = self
-            .keys
-            .iter()
-            .any(|k| matches!(k.code, KeyCode::Char(_)));
+        let has_char = self.keys.iter().any(|k| matches!(k.code, KeyCode::Char(_)));
         if self.keys.len() >= 2 && has_enter && has_char {
             let mut out = String::with_capacity(self.keys.len());
             for k in self.keys.drain(..) {
@@ -1072,7 +1067,11 @@ fn draw_frame(
 
         guard.pixel_tracker.commit(committed_graphics, term_size);
 
-        if plan.erase_and_redraw || plan.emit_desired || plan.erase_in_place_only || !cursor_set_in_draw {
+        if plan.erase_and_redraw
+            || plan.emit_desired
+            || plan.erase_in_place_only
+            || !cursor_set_in_draw
+        {
             if let Some((cx, cy)) = cursor_pos {
                 let _ = terminal.show_cursor();
                 let _ = terminal.set_cursor_position((cx, cy));
@@ -1097,17 +1096,12 @@ fn handle_terminal_event(
 ) -> LoopStep {
     match ev {
         CrosstermEvent::Key(key) => {
-            let act = event::key_to_action(
-                key,
-                ui.focus(),
-                &ui.keymap,
-                ui.accepts_text_input(),
-            )
-            .or_else(|| {
-                (key.kind == crossterm::event::KeyEventKind::Press
-                    && key.code == KeyCode::BackTab)
-                    .then_some(Action::PrevFocus)
-            });
+            let act = event::key_to_action(key, ui.focus(), &ui.keymap, ui.accepts_text_input())
+                .or_else(|| {
+                    (key.kind == crossterm::event::KeyEventKind::Press
+                        && key.code == KeyCode::BackTab)
+                        .then_some(Action::PrevFocus)
+                });
             if let Some(act) = act {
                 notify_activity_throttled(app, last_activity_sent);
                 *dirty = true;
@@ -1803,7 +1797,10 @@ mod tests {
         assert_eq!(kitty_close.erase_rects, vec![kitty_b.rect]);
 
         // Overlay Z-order guard: modal pixel graphic allowed ONLY when ImagePreview or HtmlPreview is top overlay
-        assert!(!pixel_graphics_allowed_for_overlays(&[], "hd:me|p1:0:80:100:Sixel"));
+        assert!(!pixel_graphics_allowed_for_overlays(
+            &[],
+            "hd:me|p1:0:80:100:Sixel"
+        ));
         assert!(!pixel_graphics_allowed_for_overlays(&[], "html:node1:w80"));
         assert!(!pixel_graphics_allowed_for_overlays(
             &[Overlay::command_palette()],
@@ -1812,11 +1809,18 @@ mod tests {
         let html_overlay = vec![Overlay::HtmlPreview(Box::new(
             crate::ui::overlays::html_preview::HtmlPreviewOverlay::new(None, "<p>x</p>".into()),
         ))];
-        assert!(pixel_graphics_allowed_for_overlays(&html_overlay, "html:node1:w80"));
-        assert!(!pixel_graphics_allowed_for_overlays(&html_overlay, "hd:me|p1:0:80:100:Sixel"));
-        let confirm_over_preview = vec![
-            Overlay::confirm("Quit Microsoft OneNote TUI?", Some(Action::Quit)),
-        ];
+        assert!(pixel_graphics_allowed_for_overlays(
+            &html_overlay,
+            "html:node1:w80"
+        ));
+        assert!(!pixel_graphics_allowed_for_overlays(
+            &html_overlay,
+            "hd:me|p1:0:80:100:Sixel"
+        ));
+        let confirm_over_preview = vec![Overlay::confirm(
+            "Quit Microsoft OneNote TUI?",
+            Some(Action::Quit),
+        )];
         assert!(!pixel_graphics_allowed_for_overlays(
             &confirm_over_preview,
             "hd:me|p1:0:80:100:Sixel"

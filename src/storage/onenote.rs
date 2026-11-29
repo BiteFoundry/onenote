@@ -45,10 +45,7 @@ fn normalized_page_key(item: &OnenotePageSummary) -> String {
     }
 }
 
-fn upsert_onenote_notebooks_in_tx(
-    tx: &Transaction<'_>,
-    items: &[OnenoteNotebook],
-) -> Result<()> {
+fn upsert_onenote_notebooks_in_tx(tx: &Transaction<'_>, items: &[OnenoteNotebook]) -> Result<()> {
     if items.is_empty() {
         return Ok(());
     }
@@ -128,7 +125,8 @@ pub fn list_onenote_notebooks(conn: &Connection) -> Result<Vec<OnenoteNotebook>>
         ",
     )?;
     let rows = stmt.query_map([], map_notebook_row)?;
-    rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+    rows.collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(Into::into)
 }
 
 fn upsert_onenote_section_groups_in_tx(
@@ -208,7 +206,8 @@ pub fn list_onenote_section_groups(conn: &Connection) -> Result<Vec<OnenoteSecti
         ",
     )?;
     let rows = stmt.query_map([], map_section_group_row)?;
-    rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+    rows.collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(Into::into)
 }
 
 fn upsert_onenote_sections_in_tx(
@@ -329,9 +328,7 @@ pub fn list_onenote_sections(
     conn: &Connection,
     notebook_key_filter: Option<&str>,
 ) -> Result<Vec<OnenoteSection>> {
-    let filter = notebook_key_filter
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
+    let filter = notebook_key_filter.map(str::trim).filter(|s| !s.is_empty());
 
     if let Some(nb_filter) = filter {
         let mut stmt = conn.prepare_cached(
@@ -352,7 +349,8 @@ pub fn list_onenote_sections(
             ",
         )?;
         let rows = stmt.query_map(params![nb_filter], map_section_row)?;
-        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Into::into)
     } else {
         let mut stmt = conn.prepare_cached(
             "
@@ -369,7 +367,8 @@ pub fn list_onenote_sections(
             ",
         )?;
         let rows = stmt.query_map([], map_section_row)?;
-        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Into::into)
     }
 }
 
@@ -548,7 +547,10 @@ fn upsert_onenote_pages_in_tx(
             .filter(|s| !s.is_empty());
 
         let preserve_detail = preserve_detail_key == Some(page_key.as_str());
-        let invalidating_mod = item.last_modified_at.as_deref().filter(|_| !preserve_detail);
+        let invalidating_mod = item
+            .last_modified_at
+            .as_deref()
+            .filter(|_| !preserve_detail);
         let existing = existing_stmt
             .query_row(params![page_key, invalidating_mod, preview_clean], |r| {
                 Ok((
@@ -596,8 +598,7 @@ fn upsert_onenote_pages_in_tx(
         )?;
 
         let was_indexed = existing.as_ref().is_some_and(|(_, _, _, indexed)| *indexed);
-        if !was_indexed
-            || existing.as_ref().map(|(fields, _, _, _)| fields) != Some(&search_fields)
+        if !was_indexed || existing.as_ref().map(|(fields, _, _, _)| fields) != Some(&search_fields)
         {
             if was_indexed {
                 fts_del_stmt.execute(params![page_rowid])?;
@@ -698,7 +699,8 @@ fn reconcile_onenote_hierarchy_inner(
         let stale_nbs: Vec<String> = {
             let mut stmt =
                 tx.prepare_cached("SELECT notebook_key, scope_key FROM onenote_notebooks")?;
-            let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            let rows =
+                stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
             rows.collect::<rusqlite::Result<Vec<_>>>()?
                 .into_iter()
                 .filter(|(k, scope)| scope_in_reconciled(scope) && !keep_nb_keys.contains(k))
@@ -718,7 +720,8 @@ fn reconcile_onenote_hierarchy_inner(
             let mut stmt = tx.prepare_cached(
                 "SELECT section_group_key, scope_key FROM onenote_section_groups",
             )?;
-            let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            let rows =
+                stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
             rows.collect::<rusqlite::Result<Vec<_>>>()?
                 .into_iter()
                 .filter(|(k, scope)| scope_in_reconciled(scope) && !keep_sg_keys.contains(k))
@@ -738,7 +741,8 @@ fn reconcile_onenote_hierarchy_inner(
         let stale_secs: Vec<String> = {
             let mut stmt =
                 tx.prepare_cached("SELECT section_key, scope_key FROM onenote_sections")?;
-            let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            let rows =
+                stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
             rows.collect::<rusqlite::Result<Vec<_>>>()?
                 .into_iter()
                 .filter(|(k, scope)| scope_in_reconciled(scope) && !keep_sec_keys.contains(k))
@@ -748,8 +752,7 @@ fn reconcile_onenote_hierarchy_inner(
         if !stale_secs.is_empty() {
             let mut del_sec =
                 tx.prepare_cached("DELETE FROM onenote_sections WHERE section_key = ?1")?;
-            let mut del_cur =
-                tx.prepare_cached("DELETE FROM sync_cursors WHERE scope_key = ?1")?;
+            let mut del_cur = tx.prepare_cached("DELETE FROM sync_cursors WHERE scope_key = ?1")?;
             for k in stale_secs {
                 del_sec.execute(params![k])?;
                 let cursor_key = format!("onenote:pages:{k}");
@@ -814,7 +817,9 @@ pub fn reconcile_onenote_notebooks_for_scopes(
             })?;
             rows.collect::<rusqlite::Result<Vec<_>>>()?
                 .into_iter()
-                .filter(|(k, _, scope)| complete_scopes.contains(scope) && !keep_nb_keys.contains(k))
+                .filter(|(k, _, scope)| {
+                    complete_scopes.contains(scope) && !keep_nb_keys.contains(k)
+                })
                 .collect()
         };
         if !stale_nbs.is_empty() {
@@ -825,8 +830,7 @@ pub fn reconcile_onenote_notebooks_for_scopes(
             )?;
             let mut del_sec =
                 tx.prepare_cached("DELETE FROM onenote_sections WHERE section_key = ?1")?;
-            let mut del_cur =
-                tx.prepare_cached("DELETE FROM sync_cursors WHERE scope_key = ?1")?;
+            let mut del_cur = tx.prepare_cached("DELETE FROM sync_cursors WHERE scope_key = ?1")?;
             let mut del_page = tx.prepare_cached("DELETE FROM onenote_pages WHERE rowid = ?1")?;
             let mut del_fts = tx.prepare_cached("DELETE FROM onenote_fts WHERE rowid = ?1")?;
 
@@ -898,7 +902,8 @@ pub fn reconcile_onenote_sections_for_scopes(
             let mut stmt = tx.prepare_cached(
                 "SELECT section_group_key, scope_key FROM onenote_section_groups",
             )?;
-            let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            let rows =
+                stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
             rows.collect::<rusqlite::Result<Vec<_>>>()?
                 .into_iter()
                 .filter(|(k, scope)| complete_scopes.contains(scope) && !keep_sg_keys.contains(k))
@@ -917,7 +922,8 @@ pub fn reconcile_onenote_sections_for_scopes(
         let stale_secs: Vec<String> = {
             let mut stmt =
                 tx.prepare_cached("SELECT section_key, scope_key FROM onenote_sections")?;
-            let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            let rows =
+                stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
             rows.collect::<rusqlite::Result<Vec<_>>>()?
                 .into_iter()
                 .filter(|(k, scope)| complete_scopes.contains(scope) && !keep_sec_keys.contains(k))
@@ -927,14 +933,13 @@ pub fn reconcile_onenote_sections_for_scopes(
         if !stale_secs.is_empty() {
             let mut del_sec =
                 tx.prepare_cached("DELETE FROM onenote_sections WHERE section_key = ?1")?;
-            let mut del_cur =
-                tx.prepare_cached("DELETE FROM sync_cursors WHERE scope_key = ?1")?;
+            let mut del_cur = tx.prepare_cached("DELETE FROM sync_cursors WHERE scope_key = ?1")?;
             let mut del_page = tx.prepare_cached("DELETE FROM onenote_pages WHERE rowid = ?1")?;
             let mut del_fts = tx.prepare_cached("DELETE FROM onenote_fts WHERE rowid = ?1")?;
             for k in stale_secs {
                 let page_rowids: Vec<i64> = {
-                    let mut stmt =
-                        tx.prepare_cached("SELECT rowid FROM onenote_pages WHERE section_key = ?1")?;
+                    let mut stmt = tx
+                        .prepare_cached("SELECT rowid FROM onenote_pages WHERE section_key = ?1")?;
                     let rows = stmt.query_map(params![&k], |r| r.get(0))?;
                     rows.collect::<rusqlite::Result<Vec<_>>>()?
                 };
@@ -983,14 +988,13 @@ pub fn reconcile_onenote_notebook_sections(
         if !stale_secs.is_empty() {
             let mut del_sec =
                 tx.prepare_cached("DELETE FROM onenote_sections WHERE section_key = ?1")?;
-            let mut del_cur =
-                tx.prepare_cached("DELETE FROM sync_cursors WHERE scope_key = ?1")?;
+            let mut del_cur = tx.prepare_cached("DELETE FROM sync_cursors WHERE scope_key = ?1")?;
             let mut del_page = tx.prepare_cached("DELETE FROM onenote_pages WHERE rowid = ?1")?;
             let mut del_fts = tx.prepare_cached("DELETE FROM onenote_fts WHERE rowid = ?1")?;
             for k in stale_secs {
                 let page_rowids: Vec<i64> = {
-                    let mut stmt =
-                        tx.prepare_cached("SELECT rowid FROM onenote_pages WHERE section_key = ?1")?;
+                    let mut stmt = tx
+                        .prepare_cached("SELECT rowid FROM onenote_pages WHERE section_key = ?1")?;
                     let rows = stmt.query_map(params![&k], |r| r.get(0))?;
                     rows.collect::<rusqlite::Result<Vec<_>>>()?
                 };
@@ -1174,7 +1178,10 @@ pub fn list_onenote_page_keys(conn: &Connection, section_key: &str) -> Result<Ve
     } else {
         (
             "SELECT page_key FROM onenote_pages WHERE section_key = ?1 OR section_id = ?2",
-            vec![OnenoteScope::Me.make_entity_key(trimmed), trimmed.to_owned()],
+            vec![
+                OnenoteScope::Me.make_entity_key(trimmed),
+                trimmed.to_owned(),
+            ],
         )
     };
     let mut stmt = conn.prepare_cached(sql)?;
@@ -1201,7 +1208,8 @@ pub fn list_onenote_pages(conn: &Connection, section_key: &str) -> Result<Vec<On
             ",
         )?;
         let rows = stmt.query_map(params![trimmed], map_page_summary_row)?;
-        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Into::into)
     } else {
         let me_key = OnenoteScope::Me.make_entity_key(trimmed);
         let mut stmt = conn.prepare_cached(
@@ -1216,7 +1224,8 @@ pub fn list_onenote_pages(conn: &Connection, section_key: &str) -> Result<Vec<On
             ",
         )?;
         let rows = stmt.query_map(params![me_key, trimmed], map_page_summary_row)?;
-        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Into::into)
     }
 }
 
@@ -1556,7 +1565,10 @@ pub fn get_onenote_page_summary(
             WHERE page_key = ?1
             ",
         )?;
-        if let Some(found) = stmt.query_row(params![key], map_page_summary_row).optional()? {
+        if let Some(found) = stmt
+            .query_row(params![key], map_page_summary_row)
+            .optional()?
+        {
             return Ok(Some(found));
         }
     }
@@ -1587,9 +1599,8 @@ pub fn delete_onenote_page(conn: &mut Connection, page_key_or_id: &str) -> Resul
     let tx = conn.transaction()?;
     {
         let rowids: Vec<i64> = {
-            let mut stmt = tx.prepare_cached(
-                "SELECT rowid FROM onenote_pages WHERE page_key = ?1 OR id = ?1",
-            )?;
+            let mut stmt = tx
+                .prepare_cached("SELECT rowid FROM onenote_pages WHERE page_key = ?1 OR id = ?1")?;
             let rows = stmt.query_map(params![key], |r| r.get(0))?;
             rows.collect::<rusqlite::Result<Vec<_>>>()?
         };
@@ -1712,7 +1723,8 @@ fn run_onenote_fts_search(
             let rows = stmt.query_map(params![fts_query, limit as i64], |row| {
                 map_onenote_search_hit_row(row, raw_query)
             })?;
-            rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+            rows.collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(Into::into)
         }
         SearchSectionFilter::KeyOrId(sec) => {
             let mut stmt = conn.prepare_cached(
@@ -1732,7 +1744,8 @@ fn run_onenote_fts_search(
             let rows = stmt.query_map(params![fts_query, sec, limit as i64], |row| {
                 map_onenote_search_hit_row(row, raw_query)
             })?;
-            rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+            rows.collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(Into::into)
         }
         SearchSectionFilter::Keys(keys) => {
             let keys_json = serde_json::to_string(keys)?;
@@ -1753,7 +1766,8 @@ fn run_onenote_fts_search(
             let rows = stmt.query_map(params![fts_query, keys_json, limit as i64], |row| {
                 map_onenote_search_hit_row(row, raw_query)
             })?;
-            rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+            rows.collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(Into::into)
         }
     }
 }
@@ -1788,7 +1802,8 @@ fn run_onenote_like_search(
             let rows = stmt.query_map(params![pattern, limit as i64], |row| {
                 map_onenote_search_hit_row(row, raw_query)
             })?;
-            rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+            rows.collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(Into::into)
         }
         SearchSectionFilter::KeyOrId(sec) => {
             let mut stmt = conn.prepare_cached(
@@ -1813,7 +1828,8 @@ fn run_onenote_like_search(
             let rows = stmt.query_map(params![pattern, sec, limit as i64], |row| {
                 map_onenote_search_hit_row(row, raw_query)
             })?;
-            rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+            rows.collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(Into::into)
         }
         SearchSectionFilter::Keys(keys) => {
             let keys_json = serde_json::to_string(keys)?;
@@ -1839,7 +1855,8 @@ fn run_onenote_like_search(
             let rows = stmt.query_map(params![pattern, keys_json, limit as i64], |row| {
                 map_onenote_search_hit_row(row, raw_query)
             })?;
-            rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+            rows.collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(Into::into)
         }
     }
 }
@@ -1871,8 +1888,7 @@ pub fn list_onenote_page_lookup_candidates(
         let page_key: String = row.get(0)?;
         let id: String = row.get(1)?;
         let title: String = row.get(8)?;
-        if id.starts_with(q) || page_key.starts_with(q) || title.to_lowercase().contains(&q_lower)
-        {
+        if id.starts_with(q) || page_key.starts_with(q) || title.to_lowercase().contains(&q_lower) {
             map_page_summary_row(row).map(Some)
         } else {
             Ok(None)
@@ -1895,7 +1911,8 @@ pub fn list_onenote_page_section_refs(
         "SELECT DISTINCT section_key, section_id, section_name FROM onenote_pages",
     )?;
     let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
-    rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+    rows.collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(Into::into)
 }
 
 fn build_fts_query(trimmed: &str) -> Option<String> {
@@ -2120,7 +2137,10 @@ fn derive_plain_preview(body_plain: &str, max_chars: usize) -> Option<String> {
     if single_line.chars().count() <= max_chars {
         Some(single_line)
     } else {
-        let truncated: String = single_line.chars().take(max_chars.saturating_sub(1)).collect();
+        let truncated: String = single_line
+            .chars()
+            .take(max_chars.saturating_sub(1))
+            .collect();
         Some(format!("{truncated}…"))
     }
 }
@@ -2315,7 +2335,8 @@ mod tests {
 
         // Cache full XHTML detail for p-1b
         let mut detail_summary = listed_pages[0].clone();
-        detail_summary.preview_text = Some("Kubernetes 클러스터 업그레이드 및 체크리스트".to_string());
+        detail_summary.preview_text =
+            Some("Kubernetes 클러스터 업그레이드 및 체크리스트".to_string());
         detail_summary.has_todo = true;
         let detail = OnenotePageDetail {
             summary: detail_summary,
@@ -2347,10 +2368,7 @@ mod tests {
 
         // Lookup by both composite page_key and raw page_id
         assert_eq!(
-            storage
-                .get_onenote_page_detail("me|p-1b")
-                .unwrap()
-                .unwrap(),
+            storage.get_onenote_page_detail("me|p-1b").unwrap().unwrap(),
             detail
         );
         assert_eq!(
@@ -2373,11 +2391,11 @@ mod tests {
         );
         assert!(preserved_summary.has_todo);
 
-        let preserved_detail = storage
-            .get_onenote_page_detail("me|p-1b")
-            .unwrap()
-            .unwrap();
-        assert_eq!(preserved_detail.summary.title, "오후 아키텍처 리뷰 (수정됨)");
+        let preserved_detail = storage.get_onenote_page_detail("me|p-1b").unwrap().unwrap();
+        assert_eq!(
+            preserved_detail.summary.title,
+            "오후 아키텍처 리뷰 (수정됨)"
+        );
         assert_eq!(preserved_detail.blocks.len(), 1);
         assert_eq!(preserved_detail.resources.len(), 1);
         assert_eq!(
@@ -2390,12 +2408,10 @@ mod tests {
     fn section_reconcile_rewrites_only_changed_or_missing_search_rows() {
         let storage = Storage::open_in_memory().unwrap();
         let stamp = "2026-11-15T09:00:00Z";
-        let mut first = sample_page_summary(
-            OnenoteScope::Me, "p1", "sec-a", "OriginalTitle", 0, stamp,
-        );
-        let mut second = sample_page_summary(
-            OnenoteScope::Me, "p2", "sec-a", "OtherTitle", 1, stamp,
-        );
+        let mut first =
+            sample_page_summary(OnenoteScope::Me, "p1", "sec-a", "OriginalTitle", 0, stamp);
+        let mut second =
+            sample_page_summary(OnenoteScope::Me, "p2", "sec-a", "OtherTitle", 1, stamp);
         second.preview_text = Some("PreviewOnly".into());
         let detail = |summary, text| {
             crate::parser::parse_onenote_page_xhtml(
@@ -2447,7 +2463,8 @@ mod tests {
                 .reconcile_onenote_section_pages(section, pages, true)
                 .unwrap();
         };
-        let replacement = |key: &str| vec![("delete".into(), key.into()), ("insert".into(), key.into())];
+        let replacement =
+            |key: &str| vec![("delete".into(), key.into()), ("insert".into(), key.into())];
 
         let before = matches("OriginalBody", Some("me|sec-a"));
         assert_eq!(before, ["me|p1"]);
@@ -2529,8 +2546,9 @@ mod tests {
         p2_sum.section_name = Some("프로덕션".to_string());
         let p2_detail = OnenotePageDetail {
             summary: p2_sum,
-            raw_xhtml: "<html><body><p>PostgreSQL failover 절차 및 복구 명령어 안내</p></body></html>"
-                .to_string(),
+            raw_xhtml:
+                "<html><body><p>PostgreSQL failover 절차 및 복구 명령어 안내</p></body></html>"
+                    .to_string(),
             body_markdown: "PostgreSQL failover 절차 및 복구 명령어 안내".to_string(),
             body_plain: "PostgreSQL failover 절차 및 복구 명령어 안내".to_string(),
             blocks: Vec::new(),
@@ -2601,7 +2619,9 @@ mod tests {
                 has_todo: true,
                 ..summary.clone()
             },
-            raw_xhtml: "<html><body><p id=\"p:1\" data-tag=\"to-do\">Original body text</p></body></html>".to_string(),
+            raw_xhtml:
+                "<html><body><p id=\"p:1\" data-tag=\"to-do\">Original body text</p></body></html>"
+                    .to_string(),
             body_markdown: "- [ ] Original body text".to_string(),
             body_plain: "Original body text".to_string(),
             blocks: vec![OnenoteBlock {
@@ -2617,7 +2637,10 @@ mod tests {
             synced_at: Some(initial_mod.to_string()),
         };
         storage.upsert_onenote_page_detail(&detail).unwrap();
-        assert!(storage.get_onenote_page_detail("me|p-stale").unwrap().is_some());
+        assert!(storage
+            .get_onenote_page_detail("me|p-stale")
+            .unwrap()
+            .is_some());
 
         // Same last_modified_at preserves detail_json, body_plain, preview_text, and has_todo.
         let mut same_mod_summary = summary.clone();
@@ -2645,20 +2668,38 @@ mod tests {
                 Some("me|p-stale"),
             )
             .unwrap();
-        let open = storage.get_onenote_page_detail("me|p-stale").unwrap().unwrap();
-        assert_eq!(open.summary.last_modified_at, newer_mod_summary.last_modified_at);
+        let open = storage
+            .get_onenote_page_detail("me|p-stale")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            open.summary.last_modified_at,
+            newer_mod_summary.last_modified_at
+        );
         assert_eq!(open.body_plain, detail.body_plain);
         assert_eq!(open.synced_at, detail.synced_at);
-        assert_eq!(storage.search_onenote_pages("Original body", None, 10).unwrap().len(), 1);
+        assert_eq!(
+            storage
+                .search_onenote_pages("Original body", None, 10)
+                .unwrap()
+                .len(),
+            1
+        );
 
         storage.upsert_onenote_page_detail(&detail).unwrap();
         storage.upsert_onenote_pages(&[newer_mod_summary]).unwrap();
 
         assert!(
-            storage.get_onenote_page_detail("me|p-stale").unwrap().is_none(),
+            storage
+                .get_onenote_page_detail("me|p-stale")
+                .unwrap()
+                .is_none(),
             "detail must be invalidated when last_modified_at changes"
         );
-        let updated_summary = storage.get_onenote_page_summary("me|p-stale").unwrap().unwrap();
+        let updated_summary = storage
+            .get_onenote_page_summary("me|p-stale")
+            .unwrap()
+            .unwrap();
         assert_eq!(updated_summary.title, "Updated Spec");
         assert_eq!(
             updated_summary.last_modified_at.as_deref(),
@@ -2736,8 +2777,12 @@ mod tests {
             last_modified_at: None,
             web_url: None,
         };
-        storage.upsert_onenote_notebooks(&[nb1.clone(), nb2]).unwrap();
-        storage.upsert_onenote_sections(&[sec1.clone(), sec2]).unwrap();
+        storage
+            .upsert_onenote_notebooks(&[nb1.clone(), nb2])
+            .unwrap();
+        storage
+            .upsert_onenote_sections(&[sec1.clone(), sec2])
+            .unwrap();
 
         let p1 = sample_page_summary(
             OnenoteScope::Me,
@@ -2769,7 +2814,10 @@ mod tests {
         assert_eq!(storage.list_onenote_notebooks().unwrap().len(), 2);
         assert_eq!(storage.list_onenote_sections(None).unwrap().len(), 2);
         assert_eq!(
-            storage.search_onenote_pages("Gamma Orphaned", None, 10).unwrap().len(),
+            storage
+                .search_onenote_pages("Gamma Orphaned", None, 10)
+                .unwrap()
+                .len(),
             1
         );
 
@@ -2836,20 +2884,31 @@ mod tests {
         storage.upsert_onenote_pages(&pages).unwrap();
 
         let beta = vec!["me|sec-beta".to_string()];
-        let hits = storage.search_onenote_pages_in_sections("kickoff", &beta, 10).unwrap();
+        let hits = storage
+            .search_onenote_pages_in_sections("kickoff", &beta, 10)
+            .unwrap();
         assert_eq!(hits.len(), 3);
         assert!(hits.iter().all(|h| h.section_id == "sec-beta"));
 
         let both = vec!["me|sec-alpha".to_string(), "me|sec-beta".to_string()];
         assert_eq!(
-            storage.search_onenote_pages_in_sections("kickoff", &both, 400).unwrap().len(),
+            storage
+                .search_onenote_pages_in_sections("kickoff", &both, 400)
+                .unwrap()
+                .len(),
             303
         );
         assert_eq!(
-            storage.search_onenote_pages_in_sections("kickoff", &both, 10).unwrap().len(),
+            storage
+                .search_onenote_pages_in_sections("kickoff", &both, 10)
+                .unwrap()
+                .len(),
             10
         );
-        assert!(storage.search_onenote_pages_in_sections("kickoff", &[], 10).unwrap().is_empty());
+        assert!(storage
+            .search_onenote_pages_in_sections("kickoff", &[], 10)
+            .unwrap()
+            .is_empty());
         assert!(storage
             .search_onenote_pages_in_sections("kickoff", &["me|sec-none".to_string()], 10)
             .unwrap()
@@ -2857,9 +2916,21 @@ mod tests {
 
         // The single-filter form keeps accepting a scoped key or a raw section ID.
         for filter in ["me|sec-beta", "sec-beta"] {
-            assert_eq!(storage.search_onenote_pages("kickoff", Some(filter), 10).unwrap().len(), 3);
+            assert_eq!(
+                storage
+                    .search_onenote_pages("kickoff", Some(filter), 10)
+                    .unwrap()
+                    .len(),
+                3
+            );
         }
-        assert_eq!(storage.search_onenote_pages("kickoff", None, 10).unwrap().len(), 10);
+        assert_eq!(
+            storage
+                .search_onenote_pages("kickoff", None, 10)
+                .unwrap()
+                .len(),
+            10
+        );
 
         let mut refs = storage.list_onenote_page_section_refs().unwrap();
         refs.sort();

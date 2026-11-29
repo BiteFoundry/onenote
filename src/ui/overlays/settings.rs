@@ -39,7 +39,10 @@ impl SettingsState {
             ("Left notebook sidebar", toggle(ui.show_nav_rail)),
             ("Inline image previews", toggle(ui.inline_images)),
             ("Show inline link URLs (h)", toggle(ui.show_inline_hrefs)),
-            ("Image protocol", ui.graphics_caps.protocol.label().to_string()),
+            (
+                "Image protocol",
+                ui.graphics_caps.protocol.label().to_string(),
+            ),
             ("List density", ui.density.label().to_string()),
             ("Color theme", ui.theme_preset.label().to_string()),
             (
@@ -149,7 +152,12 @@ impl SettingsState {
                 Paragraph::new(line).style(style),
                 Rect::new(inner.x, row_y, inner.width, 1),
             );
-            hitmap.add_line(inner.x, row_y, inner.width, HitTarget::OverlayItem { index });
+            hitmap.add_line(
+                inner.x,
+                row_y,
+                inner.width,
+                HitTarget::OverlayItem { index },
+            );
         }
     }
 }

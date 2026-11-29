@@ -1202,8 +1202,14 @@ mod tests {
         record_identity_in(dir.path(), "tok-a", "user-a").unwrap();
         record_identity_in(dir.path(), "tok-b", "user-b").unwrap();
 
-        assert_eq!(lookup_identity_in(dir.path(), "tok-a").as_deref(), Some("user-a"));
-        assert_eq!(lookup_identity_in(dir.path(), "tok-b").as_deref(), Some("user-b"));
+        assert_eq!(
+            lookup_identity_in(dir.path(), "tok-a").as_deref(),
+            Some("user-a")
+        );
+        assert_eq!(
+            lookup_identity_in(dir.path(), "tok-b").as_deref(),
+            Some("user-b")
+        );
         assert_eq!(lookup_identity_in(dir.path(), "tok-c"), None);
 
         let files: Vec<_> = fs::read_dir(dir.path())
@@ -1225,12 +1231,17 @@ mod tests {
     #[test]
     fn identity_corrupt_file_is_none() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(format!("{}.json", token_fingerprint("tok-a")));
+        let path = dir
+            .path()
+            .join(format!("{}.json", token_fingerprint("tok-a")));
         fs::write(&path, "not json").unwrap();
 
         assert_eq!(lookup_identity_in(dir.path(), "tok-a"), None);
         record_identity_in(dir.path(), "tok-a", "user-a").unwrap();
-        assert_eq!(lookup_identity_in(dir.path(), "tok-a").as_deref(), Some("user-a"));
+        assert_eq!(
+            lookup_identity_in(dir.path(), "tok-a").as_deref(),
+            Some("user-a")
+        );
     }
 
     #[test]
@@ -1239,7 +1250,10 @@ mod tests {
         record_identity_in(dir.path(), "tok-a", "user-a").unwrap();
         record_identity_in(dir.path(), "tok-a", "user-z").unwrap();
 
-        assert_eq!(lookup_identity_in(dir.path(), "tok-a").as_deref(), Some("user-z"));
+        assert_eq!(
+            lookup_identity_in(dir.path(), "tok-a").as_deref(),
+            Some("user-z")
+        );
         let files: Vec<_> = fs::read_dir(dir.path())
             .unwrap()
             .filter_map(|e| e.ok())
@@ -1403,14 +1417,23 @@ mod tests {
         assert_eq!(running.cli_cache_ttl_secs, 45);
 
         // Missing file + env: built-in defaults are written.
-        assert_eq!(running.for_saving(&env, &missing), AppConfig::builtin_defaults());
+        assert_eq!(
+            running.for_saving(&env, &missing),
+            AppConfig::builtin_defaults()
+        );
 
         // No env override active: the struct is written unchanged.
         running.download_dir = "D:/notes".to_string();
-        assert_eq!(running.for_saving(&EnvOverrides::default(), &missing), running);
+        assert_eq!(
+            running.for_saving(&EnvOverrides::default(), &missing),
+            running
+        );
         let path = dir.path().join("written.toml");
         running.save_to(&path).unwrap();
-        assert_eq!(AppConfig::load_from(&path).unwrap().token_file, "C:/one-off/token.txt");
+        assert_eq!(
+            AppConfig::load_from(&path).unwrap().token_file,
+            "C:/one-off/token.txt"
+        );
         assert_eq!(running.for_saving(&EnvOverrides::default(), &path), running);
     }
 
@@ -1427,7 +1450,10 @@ mod tests {
         ]);
         assert_eq!(config_dir(), home.join("custom-onenote-cfg"));
         assert_eq!(data_dir(), home.join("custom-onenote-data"));
-        assert_eq!(legacy_teams_config_dir(), Some(home.join("custom-teams-cfg")));
+        assert_eq!(
+            legacy_teams_config_dir(),
+            Some(home.join("custom-teams-cfg"))
+        );
     }
 
     #[test]
@@ -1461,7 +1487,12 @@ mod tests {
     fn try_create_file_symlink(src: &Path, dst: &Path) -> bool {
         match std::os::windows::fs::symlink_file(src, dst) {
             Ok(()) => true,
-            Err(err) if err.raw_os_error() == Some(1314) || err.kind() == std::io::ErrorKind::PermissionDenied => false,
+            Err(err)
+                if err.raw_os_error() == Some(1314)
+                    || err.kind() == std::io::ErrorKind::PermissionDenied =>
+            {
+                false
+            }
             Err(err) => panic!("unexpected symlink_file error: {err}"),
         }
     }
@@ -1475,7 +1506,12 @@ mod tests {
     fn try_create_dir_symlink(src: &Path, dst: &Path) -> bool {
         match std::os::windows::fs::symlink_dir(src, dst) {
             Ok(()) => true,
-            Err(err) if err.raw_os_error() == Some(1314) || err.kind() == std::io::ErrorKind::PermissionDenied => false,
+            Err(err)
+                if err.raw_os_error() == Some(1314)
+                    || err.kind() == std::io::ErrorKind::PermissionDenied =>
+            {
+                false
+            }
             Err(err) => panic!("unexpected symlink_dir error: {err}"),
         }
     }

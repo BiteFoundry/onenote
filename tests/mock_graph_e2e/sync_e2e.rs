@@ -507,7 +507,10 @@ async fn e2e_bidirectional_sync_fixes_s1_s3_s4_s6_and_section4() {
     )
     .await
     .unwrap_err();
-    assert!(stale_err_retry.to_string().to_lowercase().contains("conflict"));
+    assert!(stale_err_retry
+        .to_string()
+        .to_lowercase()
+        .contains("conflict"));
     assert_eq!(*st.patch_count.lock().unwrap(), patches_before_s3);
     assert!(st
         .page_xhtml
@@ -519,7 +522,8 @@ async fn e2e_bidirectional_sync_fixes_s1_s3_s4_s6_and_section4() {
 
     // Same implicit-baseline protection for `check` (`change_onenote_todo_helper_with_guard`):
     // edit p:{todo1} remotely while keeping the earlier cached baseline, verify 2x Conflict + 0 PATCH.
-    let saved_xhtml_before_todo_conflict = st.page_xhtml.lock().unwrap().get("p-1").unwrap().clone();
+    let saved_xhtml_before_todo_conflict =
+        st.page_xhtml.lock().unwrap().get("p-1").unwrap().clone();
     st.page_xhtml.lock().unwrap().insert(
         "p-1".to_string(),
         r#"<!DOCTYPE html><html><head><title>Spec v3 LocalRename</title></head><body><div id="div:{root}"><p id="p:{b1}">CRITICAL REMOTE EDIT BY ALICE</p><p id="p:{todo1}" data-tag="to-do">Ship sync audit (REMOTE EDIT)</p></div></body></html>"#
@@ -539,7 +543,10 @@ async fn e2e_bidirectional_sync_fixes_s1_s3_s4_s6_and_section4() {
         .await
         .unwrap_err();
         assert!(
-            todo_conflict.to_string().to_lowercase().contains("conflict"),
+            todo_conflict
+                .to_string()
+                .to_lowercase()
+                .contains("conflict"),
             "attempt {attempt}: {todo_conflict}"
         );
         assert_eq!(
@@ -568,7 +575,9 @@ async fn e2e_bidirectional_sync_fixes_s1_s3_s4_s6_and_section4() {
     .await
     .unwrap();
     assert!(completed);
-    assert!(after_todo.raw_xhtml.contains("CRITICAL REMOTE EDIT BY ALICE"));
+    assert!(after_todo
+        .raw_xhtml
+        .contains("CRITICAL REMOTE EDIT BY ALICE"));
     assert!(after_todo.raw_xhtml.contains("to-do:completed"));
 
     // After an explicit re-read refreshes the cache baseline, the same update succeeds.
@@ -953,7 +962,10 @@ async fn e2e_non_404_with_404_text_preserves_cached_page_while_404_and_410_evict
         .unwrap_err();
     assert!(err_503.to_string().contains("503"));
     assert!(
-        storage.get_onenote_page_detail("me|p-keep").unwrap().is_some(),
+        storage
+            .get_onenote_page_detail("me|p-keep")
+            .unwrap()
+            .is_some(),
         "503 with 404/not-found text must preserve cached page detail"
     );
     assert_eq!(

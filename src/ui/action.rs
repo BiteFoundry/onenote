@@ -13,12 +13,9 @@ use crate::{
         composer,
         hitmap::{ButtonId, HitTarget},
         overlays::{
-            context_menu::ContextTarget,
-            html_preview::HtmlPreviewOverlay,
-            image_preview::ImagePreviewOverlay,
-            links::LinkExtractorOverlay,
-            onenote_form::OnenoteFormOverlay,
-            Overlay, OverlayKind, OverlayOutcome,
+            context_menu::ContextTarget, html_preview::HtmlPreviewOverlay,
+            image_preview::ImagePreviewOverlay, links::LinkExtractorOverlay,
+            onenote_form::OnenoteFormOverlay, Overlay, OverlayKind, OverlayOutcome,
         },
         theme::Theme,
     },
@@ -72,10 +69,16 @@ pub enum Action {
     OpenImagePreviewAt(usize),
     LoadPreviewImage,
     OpenHtmlPreview,
-    OpenHtmlContent { title: String, html: String },
+    OpenHtmlContent {
+        title: String,
+        html: String,
+    },
     OpenHtmlResource(usize),
     ServeHtmlPreviewInBrowser,
-    OpenContextMenu { col: u16, row: u16 },
+    OpenContextMenu {
+        col: u16,
+        row: u16,
+    },
     RequestExternalEditor,
 
     // OneNote Navigation & Actions
@@ -86,11 +89,18 @@ pub enum Action {
     OnenotePrevSection,
     OpenOnenoteCreateNotebook,
     OpenOnenoteCreateSection,
-    OpenOnenoteCreatePage { level: i32 },
+    OpenOnenoteCreatePage {
+        level: i32,
+    },
     OpenOnenoteAppend,
     OpenOnenoteEditBlock,
-    OnenoteCreateNotebook { name: String },
-    OnenoteCreateSection { notebook_key: String, name: String },
+    OnenoteCreateNotebook {
+        name: String,
+    },
+    OnenoteCreateSection {
+        notebook_key: String,
+        name: String,
+    },
     OnenoteCreatePage {
         section_key: String,
         title: String,
@@ -139,9 +149,20 @@ pub enum Action {
     ApplySelfUpdate,
 
     // Mouse
-    MouseClick { target: HitTarget, col: u16, row: u16 },
-    MouseRightClick { col: u16, row: u16 },
-    MouseScroll { delta: i32, column: u16, row: u16 },
+    MouseClick {
+        target: HitTarget,
+        col: u16,
+        row: u16,
+    },
+    MouseRightClick {
+        col: u16,
+        row: u16,
+    },
+    MouseScroll {
+        delta: i32,
+        column: u16,
+        row: u16,
+    },
 }
 
 /// Dispatches an `Action` against `AppState` and `UiState`. Returns `true` when the TUI should quit.
@@ -150,8 +171,7 @@ pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
     // by right-clicking outside the menu itself.
     if let Action::MouseRightClick { col, row } = action {
         if !ui.overlays.is_empty() {
-            if ui.overlays.len() == 1
-                && matches!(ui.overlays.last(), Some(Overlay::ContextMenu(_)))
+            if ui.overlays.len() == 1 && matches!(ui.overlays.last(), Some(Overlay::ContextMenu(_)))
             {
                 if matches!(
                     ui.hitmap.hit(row, col),
@@ -168,7 +188,12 @@ pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
     }
 
     // Allow top overlay to handle actions first unless it's a direct mouse click outside.
-    if !ui.overlays.is_empty() && !matches!(action, Action::MouseClick { .. } | Action::MouseScroll { .. }) {
+    if !ui.overlays.is_empty()
+        && !matches!(
+            action,
+            Action::MouseClick { .. } | Action::MouseScroll { .. }
+        )
+    {
         // Special case: Ctrl+F inside OnenoteForm opens FilePicker on top of OnenoteForm!
         if matches!(action, Action::OpenFilePicker)
             && matches!(ui.overlays.last(), Some(Overlay::OnenoteForm(_)))
@@ -501,10 +526,15 @@ fn dispatch_inner(action: Action, app: &mut AppState, ui: &mut UiState) -> bool 
                                 app.spawn_toggle_todo(idx, ui);
                                 return false;
                             }
-                            if let crate::models::OnenoteBlockKind::Image { resource_index, .. } =
-                                blk.kind
+                            if let crate::models::OnenoteBlockKind::Image {
+                                resource_index, ..
+                            } = blk.kind
                             {
-                                return dispatch(Action::OpenImagePreviewAt(resource_index), app, ui);
+                                return dispatch(
+                                    Action::OpenImagePreviewAt(resource_index),
+                                    app,
+                                    ui,
+                                );
                             }
                             if let crate::models::OnenoteBlockKind::Attachment {
                                 resource_index,
@@ -517,7 +547,11 @@ fn dispatch_inner(action: Action, app: &mut AppState, ui: &mut UiState) -> bool 
                                     Some(mime_type),
                                     Some(name),
                                 ) {
-                                    return dispatch(Action::OpenHtmlResource(resource_index), app, ui);
+                                    return dispatch(
+                                        Action::OpenHtmlResource(resource_index),
+                                        app,
+                                        ui,
+                                    );
                                 }
                                 app.spawn_download_resource(resource_index, ui);
                                 return false;
@@ -667,9 +701,11 @@ fn dispatch_inner(action: Action, app: &mut AppState, ui: &mut UiState) -> bool 
             false
         }
         Action::OpenHtmlContent { title, html } => {
-            ui.overlays.push(Overlay::HtmlPreview(Box::new(
-                HtmlPreviewOverlay::new(Some(title), html),
-            )));
+            ui.overlays
+                .push(Overlay::HtmlPreview(Box::new(HtmlPreviewOverlay::new(
+                    Some(title),
+                    html,
+                ))));
             false
         }
         Action::OpenHtmlResource(res_idx) => {
@@ -824,12 +860,11 @@ fn dispatch_inner(action: Action, app: &mut AppState, ui: &mut UiState) -> bool 
         }
         Action::OpenOnenoteCreateSection => {
             if let Some(nb) = app.active_onenote_notebook() {
-                ui.overlays.push(Overlay::onenote_form(
-                    OnenoteFormOverlay::create_section(
+                ui.overlays
+                    .push(Overlay::onenote_form(OnenoteFormOverlay::create_section(
                         nb.notebook_key.clone(),
                         nb.display_name.clone(),
-                    ),
-                ));
+                    )));
             } else {
                 ui.warn("Select or create a notebook first");
             }
@@ -845,7 +880,10 @@ fn dispatch_inner(action: Action, app: &mut AppState, ui: &mut UiState) -> bool 
                 let draft = app
                     .drafts
                     .get_note(&format!("create:{}", sec.section_key))
-                    .or_else(|| app.drafts.get_note(&format!("new_page:{}", sec.section_key)));
+                    .or_else(|| {
+                        app.drafts
+                            .get_note(&format!("new_page:{}", sec.section_key))
+                    });
                 if let Some(draft) = draft {
                     form.title = draft.title.clone();
                     form.body = draft.body.clone();
@@ -973,7 +1011,10 @@ fn dispatch_inner(action: Action, app: &mut AppState, ui: &mut UiState) -> bool 
                 .active_page_summary()
                 .and_then(|p| p.web_url.clone())
                 .or_else(|| app.active_onenote_section().and_then(|s| s.web_url.clone()))
-                .or_else(|| app.active_onenote_notebook().and_then(|n| n.web_url.clone()));
+                .or_else(|| {
+                    app.active_onenote_notebook()
+                        .and_then(|n| n.web_url.clone())
+                });
             if let Some(u) = url {
                 return dispatch(Action::OpenUrl(u), app, ui);
             } else {
@@ -1069,7 +1110,10 @@ fn dispatch_inner(action: Action, app: &mut AppState, ui: &mut UiState) -> bool 
                     }
                 }
             } else {
-                ui.info(format!("Selected file: {} (open a note form with `n` or `a` first to attach)", path.display()));
+                ui.info(format!(
+                    "Selected file: {} (open a note form with `n` or `a` first to attach)",
+                    path.display()
+                ));
             }
             false
         }
@@ -1101,7 +1145,11 @@ fn dispatch_inner(action: Action, app: &mut AppState, ui: &mut UiState) -> bool 
             app.persist_config(ui);
             ui.info(format!(
                 "Inline link URLs (href): {}",
-                if ui.show_inline_hrefs { "Visible" } else { "Hidden" }
+                if ui.show_inline_hrefs {
+                    "Visible"
+                } else {
+                    "Hidden"
+                }
             ));
             false
         }
@@ -1163,9 +1211,7 @@ fn dispatch_inner(action: Action, app: &mut AppState, ui: &mut UiState) -> bool 
             app.spawn_update_check(true, ui);
             false
         }
-        Action::MouseClick { target, col, row } => {
-            handle_mouse_click(target, col, row, app, ui)
-        }
+        Action::MouseClick { target, col, row } => handle_mouse_click(target, col, row, app, ui),
         Action::MouseScroll { delta, column, row } => {
             if let Some(Overlay::ImagePreview(preview)) = ui.overlays.last_mut() {
                 let _ = preview.handle(&Action::MouseScroll { delta, column, row });
@@ -1201,8 +1247,9 @@ fn dispatch_inner(action: Action, app: &mut AppState, ui: &mut UiState) -> bool 
                 }
                 _ => {
                     if delta < 0 {
-                        ui.onenote_scroll =
-                            ui.onenote_scroll.saturating_sub(delta.unsigned_abs() as usize);
+                        ui.onenote_scroll = ui
+                            .onenote_scroll
+                            .saturating_sub(delta.unsigned_abs() as usize);
                     } else {
                         ui.onenote_scroll = ui.onenote_scroll.saturating_add(delta as usize);
                     }
@@ -1540,7 +1587,9 @@ fn handle_mouse_click(
                 ButtonId::Help => dispatch(Action::OpenOverlay(OverlayKind::Help), app, ui),
                 ButtonId::Settings => dispatch(Action::OpenOverlay(OverlayKind::Settings), app, ui),
                 ButtonId::Refresh => dispatch(Action::RefreshAll, app, ui),
-                ButtonId::OnenoteNewNotebook => dispatch(Action::OpenOnenoteCreateNotebook, app, ui),
+                ButtonId::OnenoteNewNotebook => {
+                    dispatch(Action::OpenOnenoteCreateNotebook, app, ui)
+                }
                 ButtonId::OnenoteNewSection => dispatch(Action::OpenOnenoteCreateSection, app, ui),
                 ButtonId::OnenoteNewPage => {
                     dispatch(Action::OpenOnenoteCreatePage { level: 0 }, app, ui)
@@ -1892,7 +1941,10 @@ mod tests {
         let screen: String = (0..34)
             .flat_map(|y| (0..120).map(move |x| buf[(x, y)].symbol().to_string()))
             .collect();
-        assert!(screen.contains("Clicked!"), "expected QuickJS onclick result on screen");
+        assert!(
+            screen.contains("Clicked!"),
+            "expected QuickJS onclick result on screen"
+        );
 
         // 3. Pressing 'o' triggers native Axum serving via NativeHtmlServer::serve_html
         dispatch(Action::Input('o'), &mut app, &mut ui);
@@ -1915,7 +1967,9 @@ mod tests {
         let mut resp = String::new();
         stream.read_to_string(&mut resp).await.unwrap();
         assert!(resp.starts_with("HTTP/1.1 200 OK"));
-        assert!(resp.to_ascii_lowercase().contains("content-type: text/html; charset=utf-8"));
+        assert!(resp
+            .to_ascii_lowercase()
+            .contains("content-type: text/html; charset=utf-8"));
         assert!(resp.contains("Spec HTML"));
 
         // 4. Clicking outside modal (OverlayBackdrop at (0,0)) closes HtmlPreview
@@ -2024,10 +2078,12 @@ mod tests {
 
         // Real PNG is NOT routed to HTML
         let real_png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR";
-        assert!(
-            crate::ui::app::sniff_preview_bytes_as_html(Some("image/png"), Some("photo.png"), real_png)
-                .is_none()
-        );
+        assert!(crate::ui::app::sniff_preview_bytes_as_html(
+            Some("image/png"),
+            Some("photo.png"),
+            real_png
+        )
+        .is_none());
 
         // Simulate ImagePreview open -> stale key ignored, matching key swaps ImagePreview for HtmlPreview
         let detail = app.active_page_detail().unwrap();
@@ -2198,8 +2254,14 @@ mod tests {
                 .join("\n");
             assert!(rendered_text.contains("Title"), "{rendered_text}");
             assert!(rendered_text.contains("bold"), "{rendered_text}");
-            assert!(!rendered_text.contains("**"), "raw ** leaked:\n{rendered_text}");
-            assert!(!rendered_text.contains("<h1>"), "raw <h1> leaked:\n{rendered_text}");
+            assert!(
+                !rendered_text.contains("**"),
+                "raw ** leaked:\n{rendered_text}"
+            );
+            assert!(
+                !rendered_text.contains("<h1>"),
+                "raw <h1> leaked:\n{rendered_text}"
+            );
 
             // serve_html() compiles Markdown into standalone HTML document for `o`
             let served = preview.serve_html();
@@ -2226,8 +2288,14 @@ mod tests {
             })
             .collect::<Vec<_>>()
             .join("\n");
-        assert!(raw_text.contains("# Title"), "expected raw '# Title':\n{raw_text}");
-        assert!(raw_text.contains("**bold**"), "expected raw '**bold**':\n{raw_text}");
+        assert!(
+            raw_text.contains("# Title"),
+            "expected raw '# Title':\n{raw_text}"
+        );
+        assert!(
+            raw_text.contains("**bold**"),
+            "expected raw '**bold**':\n{raw_text}"
+        );
     }
 
     #[test]
@@ -2236,7 +2304,11 @@ mod tests {
         let mut terminal = Terminal::new(TestBackend::new(120, 34)).unwrap();
 
         // Open CreatePage form and enter unsaved draft text
-        dispatch(Action::OpenOnenoteCreatePage { level: 0 }, &mut app, &mut ui);
+        dispatch(
+            Action::OpenOnenoteCreatePage { level: 0 },
+            &mut app,
+            &mut ui,
+        );
         if let Some(Overlay::OnenoteForm(ref mut form)) = ui.overlays.last_mut() {
             form.title = "Important Draft".to_string();
             form.body = "Do not lose this body".to_string();
@@ -2317,7 +2389,11 @@ mod tests {
         let (mut app, mut ui, _nudge_rx) = make_ui_test_harness();
         let mut terminal = Terminal::new(TestBackend::new(120, 34)).unwrap();
 
-        dispatch(Action::OpenOnenoteCreatePage { level: 0 }, &mut app, &mut ui);
+        dispatch(
+            Action::OpenOnenoteCreatePage { level: 0 },
+            &mut app,
+            &mut ui,
+        );
         if let Some(Overlay::OnenoteForm(ref mut form)) = ui.overlays.last_mut() {
             form.title = "My Note".to_string();
             form.body = (1..=30)
@@ -2383,11 +2459,17 @@ mod tests {
             panic!("form must stay open on body click");
         };
         assert_eq!(form.field, 1);
-        assert_eq!(form.body, body_before, "clicking body field must not insert newline");
+        assert_eq!(
+            form.body, body_before,
+            "clicking body field must not insert newline"
+        );
 
         // Wheel scroll up moves body_scroll up
         let scroll_at_bottom = form.body_scroll;
-        assert!(scroll_at_bottom > 0, "30-line body must have positive bottom scroll");
+        assert!(
+            scroll_at_bottom > 0,
+            "30-line body must have positive bottom scroll"
+        );
         dispatch(
             Action::MouseScroll {
                 delta: -3,
@@ -2415,7 +2497,9 @@ mod tests {
         );
         assert!(ui.overlays.is_empty());
         assert_eq!(
-            app.drafts.get_note("create:me|sec1").map(|d| d.title.as_str()),
+            app.drafts
+                .get_note("create:me|sec1")
+                .map(|d| d.title.as_str()),
             Some("My Note")
         );
     }
@@ -2667,7 +2751,10 @@ mod tests {
             })
             .unwrap();
 
-        let tab0 = ui.hitmap.region_of(HitTarget::OnenoteSectionTab(0)).unwrap();
+        let tab0 = ui
+            .hitmap
+            .region_of(HitTarget::OnenoteSectionTab(0))
+            .unwrap();
         let buf = terminal.backend().buffer();
         let row_text: String = (0..120)
             .map(|x| buf[(x, tab0.y)].symbol().to_string())
@@ -2736,10 +2823,16 @@ mod tests {
         };
         app.notebooks.push(nb2);
         app.sections.push(sec2);
-        app.storage.upsert_onenote_notebooks(&app.notebooks).unwrap();
+        app.storage
+            .upsert_onenote_notebooks(&app.notebooks)
+            .unwrap();
         app.storage.upsert_onenote_sections(&app.sections).unwrap();
 
-        dispatch(Action::SelectSection("me|sec2".to_string()), &mut app, &mut ui);
+        dispatch(
+            Action::SelectSection("me|sec2".to_string()),
+            &mut app,
+            &mut ui,
+        );
         assert_eq!(app.active_notebook_key.as_deref(), Some("me|nb2"));
         assert_eq!(app.active_section_key.as_deref(), Some("me|sec2"));
 
@@ -2761,7 +2854,9 @@ mod tests {
     #[test]
     fn test_search_overlay_clears_stale_hits_allows_refresh_and_palette_slash_prefill() {
         let (mut app, mut ui, mut nudge_rx) = make_ui_test_harness();
-        app.storage.upsert_onenote_notebooks(&app.notebooks).unwrap();
+        app.storage
+            .upsert_onenote_notebooks(&app.notebooks)
+            .unwrap();
         app.storage.upsert_onenote_sections(&app.sections).unwrap();
         app.storage.upsert_onenote_pages(&app.pages).unwrap();
 
@@ -2847,7 +2942,10 @@ mod tests {
             .region_of(HitTarget::PanePages)
             .expect("PanePages container must be registered");
         let empty_y = pages_pane.bottom().saturating_sub(2);
-        assert_eq!(ui.hitmap.hit(empty_y, pages_pane.x + 1), Some(HitTarget::PanePages));
+        assert_eq!(
+            ui.hitmap.hit(empty_y, pages_pane.x + 1),
+            Some(HitTarget::PanePages)
+        );
         dispatch(
             Action::MouseScroll {
                 delta: 3,
@@ -2923,7 +3021,8 @@ mod tests {
         let png = composer::encode_rgba_to_png(2, 2, vec![255; 16]).unwrap();
         let rendered =
             crate::img_preview::decode_and_render_halfblocks(&png, 4, 2, (0, 0, 0)).unwrap();
-        app.image_cache.insert("thumb:me|p2:0:32:12".to_string(), rendered);
+        app.image_cache
+            .insert("thumb:me|p2:0:32:12".to_string(), rendered);
         app.handle_ui_msg(
             &mut ui,
             UiMsg::PageDeleted {

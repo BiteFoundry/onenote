@@ -51,20 +51,40 @@ impl ContextMenu {
     pub fn build(target: ContextTarget, anchor: (u16, u16), has_resources: bool) -> Self {
         let mut items = match target {
             ContextTarget::PageItem => vec![
-                MenuItem::new("New Page", Some("n"), Action::OpenOnenoteCreatePage { level: 0 }),
+                MenuItem::new(
+                    "New Page",
+                    Some("n"),
+                    Action::OpenOnenoteCreatePage { level: 0 },
+                ),
                 MenuItem::new("Append Markdown", Some("a"), Action::OpenOnenoteAppend),
                 MenuItem::new("Extract Links", Some("u"), Action::OpenLinkExtractor),
                 MenuItem::new("Inspect Page HTML", Some("H"), Action::OpenHtmlPreview),
                 MenuItem::new("Open in Browser", Some("o"), Action::OnenoteOpenWeb),
-                MenuItem::new("Copy Page Markdown", Some("y"), Action::CopyActivePageMarkdown),
+                MenuItem::new(
+                    "Copy Page Markdown",
+                    Some("y"),
+                    Action::CopyActivePageMarkdown,
+                ),
                 MenuItem::new("Delete Page", Some("D"), Action::ConfirmDeleteOnenotePage),
             ],
             ContextTarget::CanvasBlock => vec![
-                MenuItem::new("Edit Selected Block", Some("e"), Action::OpenOnenoteEditBlock),
-                MenuItem::new("Toggle To-Do Checkbox", Some("Space"), Action::OnenoteToggleTodo(None)),
+                MenuItem::new(
+                    "Edit Selected Block",
+                    Some("e"),
+                    Action::OpenOnenoteEditBlock,
+                ),
+                MenuItem::new(
+                    "Toggle To-Do Checkbox",
+                    Some("Space"),
+                    Action::OnenoteToggleTodo(None),
+                ),
                 MenuItem::new("Append Markdown", Some("a"), Action::OpenOnenoteAppend),
                 MenuItem::new("Extract Links", Some("u"), Action::OpenLinkExtractor),
-                MenuItem::new("Toggle Inline Link URLs", Some("h"), Action::ToggleShowLinkUrls),
+                MenuItem::new(
+                    "Toggle Inline Link URLs",
+                    Some("h"),
+                    Action::ToggleShowLinkUrls,
+                ),
                 MenuItem::new("Inspect Page HTML", Some("H"), Action::OpenHtmlPreview),
                 MenuItem::new("Preview Images", Some("v"), Action::OpenImagePreview),
                 MenuItem::new(
@@ -75,7 +95,11 @@ impl ContextMenu {
                 MenuItem::new("Open in Browser", Some("o"), Action::OnenoteOpenWeb),
             ],
             ContextTarget::Global => vec![
-                MenuItem::new("New Page", Some("n"), Action::OpenOnenoteCreatePage { level: 0 }),
+                MenuItem::new(
+                    "New Page",
+                    Some("n"),
+                    Action::OpenOnenoteCreatePage { level: 0 },
+                ),
                 MenuItem::new("New Section", Some("S"), Action::OpenOnenoteCreateSection),
                 MenuItem::new("New Notebook", Some("B"), Action::OpenOnenoteCreateNotebook),
                 MenuItem::new("Search Pages", Some("/"), Action::OpenSearch),
@@ -137,11 +161,10 @@ impl ContextMenu {
     pub fn draw(&self, frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut HitMap) {
         let theme = &ui.theme;
         let width = 34u16.min(area.width.saturating_sub(2)).max(18);
-        let height = (self.items.len() as u16 + 2).min(area.height.saturating_sub(2)).max(4);
-        let x = self
-            .anchor
-            .0
-            .min(area.x + area.width.saturating_sub(width));
+        let height = (self.items.len() as u16 + 2)
+            .min(area.height.saturating_sub(2))
+            .max(4);
+        let x = self.anchor.0.min(area.x + area.width.saturating_sub(width));
         let y = self
             .anchor
             .1
@@ -198,7 +221,12 @@ impl ContextMenu {
                 Paragraph::new(line).style(style),
                 Rect::new(inner.x, row_y, inner.width, 1),
             );
-            hitmap.add_line(inner.x, row_y, inner.width, HitTarget::OverlayItem { index: idx });
+            hitmap.add_line(
+                inner.x,
+                row_y,
+                inner.width,
+                HitTarget::OverlayItem { index: idx },
+            );
         }
     }
 }

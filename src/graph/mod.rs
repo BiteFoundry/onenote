@@ -33,9 +33,10 @@ pub(crate) struct AutomaticRequestBudget(Arc<Mutex<VecDeque<Instant>>>);
 impl AutomaticRequestBudget {
     fn requests(&self, now: Instant) -> std::sync::MutexGuard<'_, VecDeque<Instant>> {
         let mut requests = self.0.lock().unwrap_or_else(|err| err.into_inner());
-        while requests.front().is_some_and(|sent| {
-            now.saturating_duration_since(*sent) >= Duration::from_secs(3600)
-        }) {
+        while requests
+            .front()
+            .is_some_and(|sent| now.saturating_duration_since(*sent) >= Duration::from_secs(3600))
+        {
             requests.pop_front();
         }
         requests

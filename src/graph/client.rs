@@ -578,9 +578,7 @@ impl GraphClient {
         while let Some(chunk_res) = stream.next().await {
             let chunk = chunk_res.context("Failed to read Graph binary stream chunk")?;
             if out.len().saturating_add(chunk.len()) > max_bytes {
-                bail!(
-                    "Response body exceeded in-memory limit ({max_bytes} bytes) for {url}"
-                );
+                bail!("Response body exceeded in-memory limit ({max_bytes} bytes) for {url}");
             }
             out.extend_from_slice(&chunk);
         }
@@ -606,9 +604,9 @@ impl GraphClient {
             )
             .await?;
 
-        let file = tokio::fs::File::create(dest_path)
-            .await
-            .with_context(|| format!("Failed to create destination file: {}", dest_path.display()))?;
+        let file = tokio::fs::File::create(dest_path).await.with_context(|| {
+            format!("Failed to create destination file: {}", dest_path.display())
+        })?;
         let mut writer = tokio::io::BufWriter::with_capacity(64 * 1024, file);
         let mut stream = resp.bytes_stream();
         let mut total_written: u64 = 0;
@@ -624,7 +622,10 @@ impl GraphClient {
             if let Err(err) = writer.write_all(&chunk).await {
                 let _ = tokio::fs::remove_file(dest_path).await;
                 return Err(err).with_context(|| {
-                    format!("Failed to write downloaded bytes to {}", dest_path.display())
+                    format!(
+                        "Failed to write downloaded bytes to {}",
+                        dest_path.display()
+                    )
                 });
             }
             total_written += chunk.len() as u64;
@@ -650,7 +651,9 @@ impl GraphClient {
                 STANDARD_REQUEST_TIMEOUT,
             )
             .await?;
-        resp.text().await.context("Failed to read Graph text response")
+        resp.text()
+            .await
+            .context("Failed to read Graph text response")
     }
 
     pub async fn post_bytes_json<T: DeserializeOwned>(
@@ -792,8 +795,12 @@ impl GraphClient {
             }
             self.http_requests_total.fetch_add(1, Ordering::Relaxed);
             let active = self.in_flight_requests.fetch_add(1, Ordering::AcqRel) + 1;
-            self.max_in_flight_requests.fetch_max(active, Ordering::AcqRel);
-            let request = ActiveRequest { _permit: permit, graph: self };
+            self.max_in_flight_requests
+                .fetch_max(active, Ordering::AcqRel);
+            let request = ActiveRequest {
+                _permit: permit,
+                graph: self,
+            };
             let resp = match req.send().await {
                 Ok(r) => r,
                 Err(err) => {
@@ -875,7 +882,10 @@ impl GraphClient {
 }
 
 fn is_gateway_error(status: StatusCode) -> bool {
-    matches!(status, StatusCode::BAD_GATEWAY | StatusCode::GATEWAY_TIMEOUT)
+    matches!(
+        status,
+        StatusCode::BAD_GATEWAY | StatusCode::GATEWAY_TIMEOUT
+    )
 }
 
 /// Methods that can be sent again without applying a change twice.
@@ -899,10 +909,7 @@ fn should_retry_status(method: &Method, status: StatusCode) -> bool {
     }
 }
 
-pub(crate) fn parse_retry_after_secs(
-    headers: &reqwest::header::HeaderMap,
-    attempt: usize,
-) -> u64 {
+pub(crate) fn parse_retry_after_secs(headers: &reqwest::header::HeaderMap, attempt: usize) -> u64 {
     if let Some(raw) = headers.get(reqwest::header::RETRY_AFTER) {
         if let Ok(s) = raw.to_str() {
             if let Ok(secs) = s.trim().parse::<u64>() {
@@ -1304,11 +1311,23 @@ mod tests {
         }
         for method in [Method::POST, Method::PATCH] {
             assert!(should_retry_status(&method, StatusCode::TOO_MANY_REQUESTS));
-            assert!(should_retry_status(&method, StatusCode::SERVICE_UNAVAILABLE));
-            assert!(!should_retry_status(&method, StatusCode::BAD_GATEWAY), "{method}");
-            assert!(!should_retry_status(&method, StatusCode::GATEWAY_TIMEOUT), "{method}");
+            assert!(should_retry_status(
+                &method,
+                StatusCode::SERVICE_UNAVAILABLE
+            ));
+            assert!(
+                !should_retry_status(&method, StatusCode::BAD_GATEWAY),
+                "{method}"
+            );
+            assert!(
+                !should_retry_status(&method, StatusCode::GATEWAY_TIMEOUT),
+                "{method}"
+            );
         }
-        assert!(!should_retry_status(&Method::GET, StatusCode::INTERNAL_SERVER_ERROR));
+        assert!(!should_retry_status(
+            &Method::GET,
+            StatusCode::INTERNAL_SERVER_ERROR
+        ));
         assert!(!should_retry_status(&Method::GET, StatusCode::NOT_FOUND));
     }
 
@@ -1324,7 +1343,11 @@ mod tests {
             Arc,
         };
 
-        type MockResponse = (HttpStatus, [(&'static str, &'static str); 1], Json<serde_json::Value>);
+        type MockResponse = (
+            HttpStatus,
+            [(&'static str, &'static str); 1],
+            Json<serde_json::Value>,
+        );
         type MockFuture = std::pin::Pin<Box<dyn std::future::Future<Output = MockResponse> + Send>>;
 
         // Each route fails its first request with the given status, then succeeds.
@@ -1342,7 +1365,9 @@ mod tests {
                     (
                         status,
                         [("Retry-After", "0")],
-                        Json(serde_json::json!({ "ok": true, "error": { "code": "Mock", "message": "mock" } })),
+                        Json(
+                            serde_json::json!({ "ok": true, "error": { "code": "Mock", "message": "mock" } }),
+                        ),
                     )
                 })
             }
@@ -1357,11 +1382,19 @@ mod tests {
         let app = Router::new()
             .route(
                 "/v1.0/post-504",
-                post(counted(&post_504, HttpStatus::GATEWAY_TIMEOUT, HttpStatus::OK)),
+                post(counted(
+                    &post_504,
+                    HttpStatus::GATEWAY_TIMEOUT,
+                    HttpStatus::OK,
+                )),
             )
             .route(
                 "/v1.0/post-429",
-                post(counted(&post_429, HttpStatus::TOO_MANY_REQUESTS, HttpStatus::OK)),
+                post(counted(
+                    &post_429,
+                    HttpStatus::TOO_MANY_REQUESTS,
+                    HttpStatus::OK,
+                )),
             )
             .route(
                 "/v1.0/patch-502",
@@ -1373,11 +1406,19 @@ mod tests {
             )
             .route(
                 "/v1.0/delete-504",
-                delete(counted(&delete_504, HttpStatus::GATEWAY_TIMEOUT, HttpStatus::NOT_FOUND)),
+                delete(counted(
+                    &delete_504,
+                    HttpStatus::GATEWAY_TIMEOUT,
+                    HttpStatus::NOT_FOUND,
+                )),
             )
             .route(
                 "/v1.0/delete-404",
-                delete(counted(&delete_404, HttpStatus::NOT_FOUND, HttpStatus::NOT_FOUND)),
+                delete(counted(
+                    &delete_404,
+                    HttpStatus::NOT_FOUND,
+                    HttpStatus::NOT_FOUND,
+                )),
             );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -1416,7 +1457,8 @@ mod tests {
         let err = post_gw.unwrap_err();
         assert_eq!(post_504.load(Ordering::SeqCst), 1);
         assert!(
-            format!("{err:#}").contains("The request may have been applied; check before retrying."),
+            format!("{err:#}")
+                .contains("The request may have been applied; check before retrying."),
             "unexpected error: {err:#}"
         );
         // PATCH + 502: the same.

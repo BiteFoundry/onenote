@@ -497,7 +497,8 @@ pub fn probe_terminal_graphics_caps(pref: ImageProtocolPreference) -> TerminalGr
     }
 
     let get_env = |k: &str| std::env::var(k).ok();
-    let is_mux = non_empty_env(&get_env, "TMUX").is_some() || non_empty_env(&get_env, "STY").is_some();
+    let is_mux =
+        non_empty_env(&get_env, "TMUX").is_some() || non_empty_env(&get_env, "STY").is_some();
     let has_env_override = ENV_PROTOCOL_KEYS
         .iter()
         .find_map(|k| non_empty_env(&get_env, k))
@@ -530,7 +531,13 @@ pub fn probe_terminal_graphics_caps(pref: ImageProtocolPreference) -> TerminalGr
     }
 
     let term_size = crossterm::terminal::size().ok();
-    apply_probe_reply_to_caps(&mut caps, reply.as_bytes(), need_cell_px, need_proto, term_size);
+    apply_probe_reply_to_caps(
+        &mut caps,
+        reply.as_bytes(),
+        need_cell_px,
+        need_proto,
+        term_size,
+    );
     caps
 }
 
@@ -1054,9 +1061,8 @@ fn write_and_read_terminal_probe(query: &str, timeout: Duration) -> String {
                 }
                 let to_peek = (avail as usize).min(records.len()) as u32;
                 let mut peeked = 0u32;
-                if unsafe {
-                    PeekConsoleInputW(handle, records.as_mut_ptr(), to_peek, &mut peeked)
-                } == 0
+                if unsafe { PeekConsoleInputW(handle, records.as_mut_ptr(), to_peek, &mut peeked) }
+                    == 0
                     || peeked == 0
                 {
                     break;
@@ -1079,7 +1085,11 @@ fn write_and_read_terminal_probe(query: &str, timeout: Duration) -> String {
                 for rec in &records[..read_count as usize] {
                     if rec.event_type == KEY_EVENT {
                         let ke = unsafe { rec.event.key_event };
-                        if ke.b_key_down != 0 && ke.u_char != 0 && ke.u_char <= 0x7f && out.len() < 4096 {
+                        if ke.b_key_down != 0
+                            && ke.u_char != 0
+                            && ke.u_char <= 0x7f
+                            && out.len() < 4096
+                        {
                             out.push(ke.u_char as u8);
                         }
                     }
@@ -1661,10 +1671,7 @@ pub fn decode_and_render_for_protocol(
                 target_px_h,
                 cell_px: caps.cell_px,
             };
-            (
-                encode_kitty_tui_payload(png_bytes, fit_axis),
-                Some(backing),
-            )
+            (encode_kitty_tui_payload(png_bytes, fit_axis), Some(backing))
         }
         TerminalImageProtocol::ITerm2 => {
             let bounded_img = if width_px <= MAX_RENDER_PX_W && height_px <= MAX_RENDER_PX_H {
@@ -1675,12 +1682,7 @@ pub fn decode_and_render_for_protocol(
             let encoded_owned;
             let raw_bytes: &[u8] = if matches!(
                 guessed,
-                Some(
-                    ImageFormat::Png
-                        | ImageFormat::Jpeg
-                        | ImageFormat::Gif
-                        | ImageFormat::WebP
-                )
+                Some(ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Gif | ImageFormat::WebP)
             ) && width_px <= MAX_RENDER_PX_W
                 && height_px <= MAX_RENDER_PX_H
                 && raster_bytes.len() <= MAX_ITERM2_RAW_BYTES
@@ -1885,11 +1887,12 @@ pub fn compute_pixel_fit_for_protocol(
     let vp_w = (view_cols as u32).saturating_mul(cell_w).max(1);
     let raw_vp_h = (view_rows as u32).saturating_mul(cell_h).max(1);
     let sixel_safe_vp_h = compute_sixel_safe_pixel_height(view_rows, cell_px.1.max(1));
-    let vp_h = if protocol == TerminalImageProtocol::Sixel && !fit.scrollable && sixel_safe_vp_h >= 6 {
-        sixel_safe_vp_h
-    } else {
-        raw_vp_h
-    };
+    let vp_h =
+        if protocol == TerminalImageProtocol::Sixel && !fit.scrollable && sixel_safe_vp_h >= 6 {
+            sixel_safe_vp_h
+        } else {
+            raw_vp_h
+        };
 
     // Only tall portrait screenshots whose fit-to-width height exceeds 1.5x viewport height scroll vertically at 100%.
     // Standard aspect ratios (including 16:9 on wide/low terminals) always fit wholly inside the viewport at 100%.
@@ -1912,8 +1915,8 @@ pub fn compute_pixel_fit_for_protocol(
 
     let mut scale = base_scale * (zoom_pct as f64 / 100.0);
 
-    let cap_scale = (MAX_RENDER_PX_W as f64 / width_px as f64)
-        .min(MAX_RENDER_PX_H as f64 / height_px as f64);
+    let cap_scale =
+        (MAX_RENDER_PX_W as f64 / width_px as f64).min(MAX_RENDER_PX_H as f64 / height_px as f64);
     if scale > cap_scale {
         scale = cap_scale;
     }
@@ -1945,7 +1948,12 @@ pub fn compute_pixel_fit_for_protocol(
         if !fit.scrollable && sixel_safe_vp_h >= 6 && target_px_h > sixel_safe_vp_h {
             target_px_h = sixel_safe_vp_h;
         }
-        if fit.scrollable && !is_tall_scroll && zoom_pct <= 100 && sixel_safe_vp_h >= 6 && target_px_h > sixel_safe_vp_h {
+        if fit.scrollable
+            && !is_tall_scroll
+            && zoom_pct <= 100
+            && sixel_safe_vp_h >= 6
+            && target_px_h > sixel_safe_vp_h
+        {
             let ratio = sixel_safe_vp_h as f64 / target_px_h as f64;
             target_px_h = sixel_safe_vp_h;
             target_px_w = ((target_px_w as f64 * ratio).round() as u32).clamp(1, max_w);
@@ -2153,7 +2161,8 @@ fn quantize_rgba_to_256(
     width: usize,
     height: usize,
 ) -> (Vec<(u8, u8, u8)>, Vec<u8>) {
-    let (palette, indexed, _cache_len) = quantize_rgba_to_256_with_cache_len(flat_rgba, width, height);
+    let (palette, indexed, _cache_len) =
+        quantize_rgba_to_256_with_cache_len(flat_rgba, width, height);
     (palette, indexed)
 }
 
@@ -2345,7 +2354,11 @@ fn quantize_rgba_to_256_with_cache_len(
         let row_base = y * width;
         let left_to_right = (y & 1) == 0;
         for step in 0..width {
-            let x = if left_to_right { step } else { width - 1 - step };
+            let x = if left_to_right {
+                step
+            } else {
+                width - 1 - step
+            };
             let off = (row_base + x) * 4;
             let orig_r = flat_rgba[off];
             let orig_g = flat_rgba[off + 1];
@@ -2356,9 +2369,8 @@ fn quantize_rgba_to_256_with_cache_len(
             let g = (orig_g as i16 + ((ec[1] + 8) >> 4)).clamp(0, 255) as u8;
             let b = (orig_b as i16 + ((ec[2] + 8) >> 4)).clamp(0, 255) as u8;
 
-            let qkey = (((r as usize) >> 3) << 10)
-                | (((g as usize) >> 3) << 5)
-                | ((b as usize) >> 3);
+            let qkey =
+                (((r as usize) >> 3) << 10) | (((g as usize) >> 3) << 5) | ((b as usize) >> 3);
             let idx = if lut_valid[qkey] {
                 lut[qkey]
             } else {
@@ -2516,12 +2528,7 @@ fn render_ansi_stdout_with_caps(
             let encoded_owned;
             let raw_bytes: &[u8] = if matches!(
                 guessed,
-                Some(
-                    ImageFormat::Png
-                        | ImageFormat::Jpeg
-                        | ImageFormat::Gif
-                        | ImageFormat::WebP
-                )
+                Some(ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Gif | ImageFormat::WebP)
             ) && width_px <= MAX_RENDER_PX_W
                 && height_px <= MAX_RENDER_PX_H
                 && bytes.len() <= MAX_ITERM2_RAW_BYTES
@@ -2823,7 +2830,9 @@ mod tests {
         let mut sb_env = HashMap::new();
         sb_env.insert("WT_SESSION", "00000000-0000-0000-0000-000000000001");
         sb_env.insert("STACKBITE_ROOM_ID", "room-123");
-        assert!(is_stackbite_env(&|k| sb_env.get(k).map(|v| (*v).to_string())));
+        assert!(is_stackbite_env(&|k| sb_env
+            .get(k)
+            .map(|v| (*v).to_string())));
         assert_eq!(
             resolve_protocol_from_env_map(ImageProtocolPreference::Auto, &sb_env),
             TerminalImageProtocol::Halfblock
@@ -2831,7 +2840,10 @@ mod tests {
 
         // 4. WezTerm -> Kitty (promoted ahead of iTerm2)
         let mut wez_exec = HashMap::new();
-        wez_exec.insert("WEZTERM_EXECUTABLE", "C:\\Program Files\\WezTerm\\wezterm-gui.exe");
+        wez_exec.insert(
+            "WEZTERM_EXECUTABLE",
+            "C:\\Program Files\\WezTerm\\wezterm-gui.exe",
+        );
         wez_exec.insert("WT_SESSION", "00000000-0000-0000-0000-000000000001");
         assert_eq!(
             resolve_protocol_from_env_map(ImageProtocolPreference::Auto, &wez_exec),
@@ -2974,7 +2986,10 @@ mod tests {
             TerminalImageProtocol::Kitty,
         );
 
-        assert!(tw200 > tw100 && th200 > th100, "200% zoom must scale beyond 100%");
+        assert!(
+            tw200 > tw100 && th200 > th100,
+            "200% zoom must scale beyond 100%"
+        );
         assert!(
             tw200 > 1920,
             "200% zoom must not be blocked by old 1920px width cap, got {tw200}"
@@ -3123,7 +3138,10 @@ mod tests {
     fn test_is_image_mime_or_name() {
         assert!(is_image_mime_or_name("image/png", None));
         assert!(is_image_mime_or_name("hostedContent", None));
-        assert!(is_image_mime_or_name("application/octet-stream", Some("photo.WEBP")));
+        assert!(is_image_mime_or_name(
+            "application/octet-stream",
+            Some("photo.WEBP")
+        ));
         assert!(!is_image_mime_or_name("application/pdf", Some("doc.pdf")));
     }
 
@@ -3142,20 +3160,18 @@ mod tests {
 
         // Every line must contain half-block characters summing to `cols`
         for line in &rendered.lines {
-            let char_count: usize = line
+            let char_count: usize = line.spans.iter().map(|s| s.content.chars().count()).sum();
+            assert_eq!(char_count, 16);
+            assert!(line
                 .spans
                 .iter()
-                .map(|s| s.content.chars().count())
-                .sum();
-            assert_eq!(char_count, 16);
-            assert!(line.spans.iter().all(|s| s.content.chars().all(|c| c == '▀')));
+                .all(|s| s.content.chars().all(|c| c == '▀')));
         }
 
         // Uniform solid image coalesces every row into a single Span
         let solid: RgbaImage = ImageBuffer::from_pixel(10, 4, Rgba([255, 0, 0, 255]));
         let solid_png = encode_png(&DynamicImage::ImageRgba8(solid)).unwrap();
-        let solid_rendered =
-            decode_and_render_halfblocks(&solid_png, 20, 10, (0, 0, 0)).unwrap();
+        let solid_rendered = decode_and_render_halfblocks(&solid_png, 20, 10, (0, 0, 0)).unwrap();
         assert_eq!(solid_rendered.lines.len(), 2);
         assert_eq!(solid_rendered.lines[0].spans.len(), 1);
         assert_eq!(solid_rendered.lines[0].spans[0].content, "▀▀▀▀▀▀▀▀▀▀");
@@ -3240,7 +3256,10 @@ mod tests {
 
         // WezTerm + WT_SESSION both set -> Kitty wins
         let mut wez_wt_env = HashMap::new();
-        wez_wt_env.insert("WEZTERM_EXECUTABLE", "C:\\Program Files\\WezTerm\\wezterm-gui.exe");
+        wez_wt_env.insert(
+            "WEZTERM_EXECUTABLE",
+            "C:\\Program Files\\WezTerm\\wezterm-gui.exe",
+        );
         wez_wt_env.insert("WT_SESSION", "00000000-0000-0000-0000-000000000001");
         assert_eq!(
             resolve_protocol_from_env_map(ImageProtocolPreference::Auto, &wez_wt_env),
@@ -3281,13 +3300,9 @@ mod tests {
             cell_px: (8, 16),
             cell_px_exact: true,
         };
-        let rendered = decode_and_render_for_protocol(
-            &solid_png,
-            FitBox::contained(40, 20),
-            (0, 0, 0),
-            caps,
-        )
-        .unwrap();
+        let rendered =
+            decode_and_render_for_protocol(&solid_png, FitBox::contained(40, 20), (0, 0, 0), caps)
+                .unwrap();
         assert_eq!(rendered.protocol, TerminalImageProtocol::Sixel);
         assert!(rendered.lines.is_empty());
         let payload = rendered.pixel_payload.as_deref().unwrap();
@@ -3499,10 +3514,22 @@ mod tests {
 
     #[test]
     fn test_protocol_helpers_and_cell_size_parser() {
-        assert_eq!(TerminalImageProtocol::Kitty.next_manual(), TerminalImageProtocol::ITerm2);
-        assert_eq!(TerminalImageProtocol::ITerm2.next_manual(), TerminalImageProtocol::Sixel);
-        assert_eq!(TerminalImageProtocol::Sixel.next_manual(), TerminalImageProtocol::Halfblock);
-        assert_eq!(TerminalImageProtocol::Halfblock.next_manual(), TerminalImageProtocol::Kitty);
+        assert_eq!(
+            TerminalImageProtocol::Kitty.next_manual(),
+            TerminalImageProtocol::ITerm2
+        );
+        assert_eq!(
+            TerminalImageProtocol::ITerm2.next_manual(),
+            TerminalImageProtocol::Sixel
+        );
+        assert_eq!(
+            TerminalImageProtocol::Sixel.next_manual(),
+            TerminalImageProtocol::Halfblock
+        );
+        assert_eq!(
+            TerminalImageProtocol::Halfblock.next_manual(),
+            TerminalImageProtocol::Kitty
+        );
 
         assert!(TerminalImageProtocol::Kitty.is_pixel());
         assert!(TerminalImageProtocol::ITerm2.is_pixel());
@@ -3529,10 +3556,7 @@ mod tests {
 
     #[test]
     fn test_terminal_probe_reply_parsers() {
-        assert_eq!(
-            parse_csi_cell_size_reply(b"\x1b[6;24;12t"),
-            Some((12, 24))
-        );
+        assert_eq!(parse_csi_cell_size_reply(b"\x1b[6;24;12t"), Some((12, 24)));
         assert_eq!(
             parse_csi_cell_size_reply(b"noise\x1b[6;20;10t\x1b[?62;4c"),
             Some((10, 20))
@@ -3556,7 +3580,9 @@ mod tests {
         assert_eq!(parse_csi_win_size_reply(b"\x1b[4;0;1200t", 120, 40), None);
 
         assert!(parse_kitty_query_ok(b"\x1b_Gi=31;OK\x1b\\"));
-        assert!(parse_kitty_query_ok(b"\x1b[6;20;10t\x1b_Gi=31,s=1;OK\x07\x1b[?62c"));
+        assert!(parse_kitty_query_ok(
+            b"\x1b[6;20;10t\x1b_Gi=31,s=1;OK\x07\x1b[?62c"
+        ));
         assert!(!parse_kitty_query_ok(b"\x1b_Gi=31;ENOENT:not found\x1b\\"));
         assert!(!parse_kitty_query_ok(b"\x1b_Gi=99;OK\x1b\\"));
         assert!(!parse_kitty_query_ok(b"\x1b[?62;4c"));
@@ -3583,13 +3609,9 @@ mod tests {
             cell_px: (8, 16),
             cell_px_exact: true,
         };
-        let rendered = decode_and_render_for_protocol(
-            &jpeg_bytes,
-            FitBox::contained(20, 10),
-            (0, 0, 0),
-            caps,
-        )
-        .unwrap();
+        let rendered =
+            decode_and_render_for_protocol(&jpeg_bytes, FitBox::contained(20, 10), (0, 0, 0), caps)
+                .unwrap();
         let payload = rendered.pixel_payload.as_deref().unwrap();
         let decoded_img = decode_kitty_payload_png(payload);
         assert_eq!(decoded_img.width(), 640);
@@ -3626,7 +3648,8 @@ mod tests {
     fn test_looks_like_html_and_svg_bytes_and_decode_rejection() {
         let html_doc = b"  \r\n<!DOCTYPE html><html><head><title>Login</title></head><body>Sign in</body></html>";
         let html_bom = b"\xEF\xBB\xBF<html><body>403 Forbidden</body></html>";
-        let svg_raw = b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><rect/></svg>";
+        let svg_raw =
+            b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><rect/></svg>";
         let svg_xml = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- comment -->\n<svg viewBox=\"0 0 10 10\"></svg>";
         let png = make_test_png(8, 8);
 
@@ -3642,9 +3665,18 @@ mod tests {
         assert!(!looks_like_svg_bytes(&png));
 
         assert!(is_image_mime_or_name("image/svg+xml", None));
-        assert!(is_image_mime_or_name("image/svg+xml; charset=utf-8", Some("icon.svg")));
-        assert!(!is_image_mime_or_name("text/html; charset=utf-8", Some("photo.png")));
-        assert!(is_image_mime_or_name("application/octet-stream", Some("logo.svg")));
+        assert!(is_image_mime_or_name(
+            "image/svg+xml; charset=utf-8",
+            Some("icon.svg")
+        ));
+        assert!(!is_image_mime_or_name(
+            "text/html; charset=utf-8",
+            Some("photo.png")
+        ));
+        assert!(is_image_mime_or_name(
+            "application/octet-stream",
+            Some("logo.svg")
+        ));
         assert!(is_image_mime_or_name("image/png; charset=binary", None));
 
         let html_err = decode_and_render_halfblocks(html_doc, 20, 10, (0, 0, 0))
@@ -3668,7 +3700,10 @@ mod tests {
             let svg_err = decode_and_render_halfblocks(svg_raw, 20, 10, (0, 0, 0))
                 .unwrap_err()
                 .to_string();
-            assert!(svg_err.contains("svg-graphics"), "unexpected svg err: {svg_err}");
+            assert!(
+                svg_err.contains("svg-graphics"),
+                "unexpected svg err: {svg_err}"
+            );
         }
 
         for proto in [
@@ -3772,12 +3807,7 @@ mod tests {
     #[test]
     fn test_tall_image_viewport_pixel_payload_scrolling() {
         let tall_img: RgbaImage = ImageBuffer::from_fn(200, 1000, |x, y| {
-            Rgba([
-                ((x * 255) / 200) as u8,
-                ((y * 255) / 1000) as u8,
-                160,
-                255,
-            ])
+            Rgba([((x * 255) / 200) as u8, ((y * 255) / 1000) as u8, 160, 255])
         });
         let tall_png = encode_png(&DynamicImage::ImageRgba8(tall_img)).unwrap();
         for proto in [

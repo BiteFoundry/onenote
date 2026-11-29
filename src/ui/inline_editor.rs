@@ -168,12 +168,10 @@ impl OnenoteInlineEditor {
         self.dirty
             && !self.saving
             && !matches!(self.save_status, InlineSaveStatus::Conflict(_))
-            && self
-                .dirty_since
-                .is_some_and(|t| {
-                    now.saturating_duration_since(t)
-                        >= Duration::from_millis(INLINE_AUTOSAVE_DEBOUNCE_MS)
-                })
+            && self.dirty_since.is_some_and(|t| {
+                now.saturating_duration_since(t)
+                    >= Duration::from_millis(INLINE_AUTOSAVE_DEBOUNCE_MS)
+            })
     }
 
     pub fn mark_dirty(&mut self) {
@@ -575,8 +573,13 @@ impl OnenoteInlineEditor {
             if !matches!(ctx.fence_kind, FenceLineKind::None) {
                 None
             } else {
-                let (s, e) =
-                    expand_orphan_inline_delimiters(text, ctx.line_start, ctx.line_end, cursor, cursor);
+                let (s, e) = expand_orphan_inline_delimiters(
+                    text,
+                    ctx.line_start,
+                    ctx.line_end,
+                    cursor,
+                    cursor,
+                );
                 (s < e).then_some(s..e)
             }
         };
@@ -696,8 +699,8 @@ impl OnenoteInlineEditor {
         );
 
         let mut rx = area.x.saturating_add(left_w);
-        let mode_w = (UnicodeWidthStr::width(mode_pill) as u16)
-            .min(area.right().saturating_sub(rx));
+        let mode_w =
+            (UnicodeWidthStr::width(mode_pill) as u16).min(area.right().saturating_sub(rx));
         if mode_w > 0 {
             frame.render_widget(
                 Paragraph::new(Span::styled(
@@ -717,8 +720,7 @@ impl OnenoteInlineEditor {
             );
             rx = rx.saturating_add(mode_w);
         }
-        let save_w = (UnicodeWidthStr::width(save_btn) as u16)
-            .min(area.right().saturating_sub(rx));
+        let save_w = (UnicodeWidthStr::width(save_btn) as u16).min(area.right().saturating_sub(rx));
         if save_w > 0 {
             frame.render_widget(
                 Paragraph::new(Span::styled(
@@ -733,8 +735,7 @@ impl OnenoteInlineEditor {
             hitmap.add_line(rx, area.y, save_w, HitTarget::Button(ButtonId::InlineSave));
             rx = rx.saturating_add(save_w);
         }
-        let done_w = (UnicodeWidthStr::width(done_btn) as u16)
-            .min(area.right().saturating_sub(rx));
+        let done_w = (UnicodeWidthStr::width(done_btn) as u16).min(area.right().saturating_sub(rx));
         if done_w > 0 {
             frame.render_widget(
                 Paragraph::new(Span::styled(
@@ -1437,7 +1438,12 @@ fn build_logical_line_glyphs(
             out.push(Glyph::synthetic(' ', base_style, line_start + content_rel));
         } else {
             push_raw_slice(&raw[..indent], line_start, base_style, out);
-            push_raw_slice(&raw[indent..content_rel], line_start + indent, box_style, out);
+            push_raw_slice(
+                &raw[indent..content_rel],
+                line_start + indent,
+                box_style,
+                out,
+            );
         }
         parse_inline_markdown(
             &raw[content_rel..],
@@ -1539,13 +1545,15 @@ fn prev_char_is_word(s: &str, idx: usize) -> bool {
 }
 
 fn next_char_is_word(s: &str, idx: usize) -> bool {
-    s[idx..]
-        .chars()
-        .next()
-        .is_some_and(|c| c.is_alphanumeric())
+    s[idx..].chars().next().is_some_and(|c| c.is_alphanumeric())
 }
 
-fn find_closing_delim(s: &str, start: usize, delim: &str, require_word_boundary: bool) -> Option<usize> {
+fn find_closing_delim(
+    s: &str,
+    start: usize,
+    delim: &str,
+    require_word_boundary: bool,
+) -> Option<usize> {
     let bytes = s.as_bytes();
     let dlen = delim.len();
     let dbytes = delim.as_bytes();
@@ -1650,7 +1658,14 @@ fn parse_inline_link(s: &str, start: usize) -> Option<(bool, usize, usize, usize
         j += 1;
     }
     let url_end = url_end?;
-    Some((is_image, label_start, label_end, url_start, url_end, url_end + 1))
+    Some((
+        is_image,
+        label_start,
+        label_end,
+        url_start,
+        url_end,
+        url_end + 1,
+    ))
 }
 
 fn parse_inline_markdown(
@@ -1745,12 +1760,7 @@ fn parse_inline_markdown(
                     );
                     push_raw_slice(&s[l_end..u_start], base_offset + l_end, delim_style, out);
                     push_raw_slice(&s[u_start..u_end], base_offset + u_start, delim_style, out);
-                    push_raw_slice(
-                        &s[u_end..total_end],
-                        base_offset + u_end,
-                        delim_style,
-                        out,
-                    );
+                    push_raw_slice(&s[u_end..total_end], base_offset + u_end, delim_style, out);
                 }
                 i = total_end;
                 continue;
@@ -1759,7 +1769,10 @@ fn parse_inline_markdown(
 
         // 4. Bold + Italic `***...***`
         if s[i..].starts_with("***")
-            && s[i + 3..].chars().next().is_some_and(|c| !c.is_whitespace())
+            && s[i + 3..]
+                .chars()
+                .next()
+                .is_some_and(|c| !c.is_whitespace())
         {
             if let Some(close_idx) = find_closing_delim(s, i + 3, "***", false) {
                 let style = base_style.add_modifier(Modifier::BOLD | Modifier::ITALIC);
@@ -1790,7 +1803,10 @@ fn parse_inline_markdown(
         // 5. Bold `**...**`
         if s[i..].starts_with("**")
             && !s[i..].starts_with("***")
-            && s[i + 2..].chars().next().is_some_and(|c| !c.is_whitespace())
+            && s[i + 2..]
+                .chars()
+                .next()
+                .is_some_and(|c| !c.is_whitespace())
         {
             if let Some(close_idx) = find_closing_delim(s, i + 2, "**", false) {
                 let style = base_style.add_modifier(Modifier::BOLD);
@@ -1821,7 +1837,10 @@ fn parse_inline_markdown(
         // 6. Bold `__...__` (word-boundary guarded)
         if s[i..].starts_with("__")
             && !prev_char_is_word(s, i)
-            && s[i + 2..].chars().next().is_some_and(|c| !c.is_whitespace())
+            && s[i + 2..]
+                .chars()
+                .next()
+                .is_some_and(|c| !c.is_whitespace())
         {
             if let Some(close_idx) = find_closing_delim(s, i + 2, "__", true) {
                 let style = base_style.add_modifier(Modifier::BOLD);
@@ -1851,7 +1870,10 @@ fn parse_inline_markdown(
 
         // 7. Strikethrough `~~...~~`
         if s[i..].starts_with("~~")
-            && s[i + 2..].chars().next().is_some_and(|c| !c.is_whitespace())
+            && s[i + 2..]
+                .chars()
+                .next()
+                .is_some_and(|c| !c.is_whitespace())
         {
             if let Some(close_idx) = find_closing_delim(s, i + 2, "~~", false) {
                 let style = base_style.add_modifier(Modifier::CROSSED_OUT);
@@ -1882,7 +1904,10 @@ fn parse_inline_markdown(
         // 8. Italic `*...*`
         if bytes[i] == b'*'
             && bytes.get(i + 1) != Some(&b'*')
-            && s[i + 1..].chars().next().is_some_and(|c| !c.is_whitespace())
+            && s[i + 1..]
+                .chars()
+                .next()
+                .is_some_and(|c| !c.is_whitespace())
         {
             if let Some(close_idx) = find_closing_delim(s, i + 1, "*", false) {
                 let style = base_style.add_modifier(Modifier::ITALIC);
@@ -1913,7 +1938,10 @@ fn parse_inline_markdown(
         if bytes[i] == b'_'
             && bytes.get(i + 1) != Some(&b'_')
             && !prev_char_is_word(s, i)
-            && s[i + 1..].chars().next().is_some_and(|c| !c.is_whitespace())
+            && s[i + 1..]
+                .chars()
+                .next()
+                .is_some_and(|c| !c.is_whitespace())
         {
             if let Some(close_idx) = find_closing_delim(s, i + 1, "_", true) {
                 let style = base_style.add_modifier(Modifier::ITALIC);
@@ -2273,12 +2301,18 @@ mod tests {
 
         // Row 1: `- [ ] Open task with **bold** and *italic*` -> `☐ `, no `**` / `*`
         let row1 = buffer_row_text(&term, y0 + 1, 80);
-        assert!(row1.starts_with("☐ Open task with bold and italic"), "row1={row1:?}");
+        assert!(
+            row1.starts_with("☐ Open task with bold and italic"),
+            "row1={row1:?}"
+        );
         assert!(!row1.contains("- [ ]") && !row1.contains("**") && !row1.contains('*'));
 
         // Row 2: `- [x] Done task with ~~old~~ and \`code\`` -> `☑ `, no `~~` / `` ` ``
         let row2 = buffer_row_text(&term, y0 + 2, 80);
-        assert!(row2.starts_with("☑ Done task with old and code"), "row2={row2:?}");
+        assert!(
+            row2.starts_with("☑ Done task with old and code"),
+            "row2={row2:?}"
+        );
         assert!(!row2.contains("~~") && !row2.contains('`'));
 
         // Row 3: Bullet list & link `[OneNote](https://onenote.com)` -> `• ` + underlined label, no URL
@@ -2297,11 +2331,17 @@ mod tests {
 
         // Row 6..8: Fenced code block -> subtle marker + literal code (NOT stripping `**`)
         let row6 = buffer_row_text(&term, y0 + 6, 80);
-        assert!(row6.contains("rust") && !row6.contains("```"), "row6={row6:?}");
+        assert!(
+            row6.contains("rust") && !row6.contains("```"),
+            "row6={row6:?}"
+        );
         let row7 = buffer_row_text(&term, y0 + 7, 80);
         assert!(row7.contains("let x = **not_bold**;"), "row7={row7:?}");
         let row8 = buffer_row_text(&term, y0 + 8, 80);
-        assert!(row8.starts_with('─') && !row8.contains("```"), "row8={row8:?}");
+        assert!(
+            row8.starts_with('─') && !row8.contains("```"),
+            "row8={row8:?}"
+        );
 
         // Row 9 (ACTIVE line): exposes raw Markdown `## 한글 active **라인**`!
         let row9 = buffer_row_text(&term, y0 + 9, 80);
@@ -2356,7 +2396,10 @@ mod tests {
         // Click on `B` in rendered "Title Bold" (visual col 6 on row y0)
         assert!(editor.handle_click(x0 + 6, y0));
         // Cursor should land right on 'B' inside `# Title **Bold**` (byte offset 10)
-        assert_eq!(&editor.composer.text()[editor.composer.cursor()..editor.composer.cursor() + 4], "Bold");
+        assert_eq!(
+            &editor.composer.text()[editor.composer.cursor()..editor.composer.cursor() + 4],
+            "Bold"
+        );
 
         // Redraw: line 0 is now expanded to raw `# Title **Bold**`, line 2 collapsed to `Last active line`!
         let mut cursor = None;
@@ -2387,12 +2430,8 @@ mod tests {
     fn ctrl_m_and_mode_pill_cycle_rendered_live_preview_and_source() {
         let keymap = crate::ui::keymap::KeyMap;
         let ctrl_m = KeyEvent::new(KeyCode::Char('m'), KeyModifiers::CONTROL);
-        let action = crate::ui::event::key_to_action(
-            ctrl_m,
-            crate::ui::app::Focus::Canvas,
-            &keymap,
-            true,
-        );
+        let action =
+            crate::ui::event::key_to_action(ctrl_m, crate::ui::app::Focus::Canvas, &keymap, true);
         assert_eq!(action, Some(Action::InlineToggleMode));
 
         let detail = sample_detail(
@@ -2413,7 +2452,10 @@ mod tests {
         let y0 = editor.last_editor_area.y;
         // 1) Rendered (default): `[Render]` pill registered, BOTH inactive & active lines rendered
         let header_render = buffer_row_text(&term, 0, 80);
-        assert!(header_render.contains("[Render]"), "header={header_render:?}");
+        assert!(
+            header_render.contains("[Render]"),
+            "header={header_render:?}"
+        );
         assert!(
             hitmap
                 .region_of(HitTarget::Button(ButtonId::InlineToggleMode))
@@ -2436,7 +2478,10 @@ mod tests {
         })
         .unwrap();
         let header_live = buffer_row_text(&term, 0, 80);
-        assert!(header_live.contains("[Live]"), "header_live={header_live:?}");
+        assert!(
+            header_live.contains("[Live]"),
+            "header_live={header_live:?}"
+        );
         assert_eq!(buffer_row_text(&term, y0, 80), "Heading");
         assert_eq!(buffer_row_text(&term, y0 + 1, 80), "Second **line**");
 
@@ -2596,9 +2641,7 @@ mod tests {
         assert_eq!((cx_click, cy_click), (x0 + 8, y0 + 1));
 
         // Soft-wrap with CJK + hidden delimiters on active line
-        editor
-            .composer
-            .load_text("# **가나다라마바사아자차카타**");
+        editor.composer.load_text("# **가나다라마바사아자차카타**");
         let mut narrow = Terminal::new(TestBackend::new(20, 10)).unwrap();
         let mut narrow_cursor = None;
         narrow

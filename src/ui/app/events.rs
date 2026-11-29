@@ -23,7 +23,9 @@ impl AppState {
                 if !self.locally_created_notebooks.is_empty() {
                     if let Ok(local_nbs) = self.storage.list_onenote_notebooks() {
                         for nb in local_nbs {
-                            if self.locally_created_notebooks.contains_key(&nb.notebook_key)
+                            if self
+                                .locally_created_notebooks
+                                .contains_key(&nb.notebook_key)
                                 && !notebooks
                                     .iter()
                                     .any(|existing| existing.notebook_key == nb.notebook_key)
@@ -217,8 +219,10 @@ impl AppState {
                     } = form.mode
                     {
                         if page_key == &key {
-                            let still_matches = parser::find_block_by_element_id(&detail, element_id)
-                                .is_some_and(|blk| parser::block_matches_expected(blk, base_content));
+                            let still_matches = parser::find_block_by_element_id(
+                                &detail, element_id,
+                            )
+                            .is_some_and(|blk| parser::block_matches_expected(blk, base_content));
                             if !still_matches {
                                 form.error = Some(
                                     "Remote block changed; local draft preserved (saving will check conflicts)."

@@ -453,8 +453,12 @@ pub fn save_clipboard_rgba_to_temp_png(
 ) -> Result<(std::path::PathBuf, Vec<u8>), String> {
     let png_bytes = encode_rgba_to_png(width, height, rgba)?;
     let path = temp_dir.join(format!("onenote-pasted-{unix_ms}.png"));
-    std::fs::write(&path, &png_bytes)
-        .map_err(|err| format!("Failed to save clipboard image to {}: {err}", path.display()))?;
+    std::fs::write(&path, &png_bytes).map_err(|err| {
+        format!(
+            "Failed to save clipboard image to {}: {err}",
+            path.display()
+        )
+    })?;
     Ok((path, png_bytes))
 }
 
@@ -725,8 +729,8 @@ fn parse_editor_command(raw: &str) -> Vec<String> {
 
 /// Copies plain UTF-8 text to the system clipboard.
 pub fn copy_to_clipboard(text: &str) -> anyhow::Result<()> {
-    let mut clipboard = arboard::Clipboard::new()
-        .map_err(|err| anyhow::anyhow!("Clipboard unavailable: {err}"))?;
+    let mut clipboard =
+        arboard::Clipboard::new().map_err(|err| anyhow::anyhow!("Clipboard unavailable: {err}"))?;
     clipboard
         .set_text(text.to_string())
         .map_err(|err| anyhow::anyhow!("Failed to copy to clipboard: {err}"))?;

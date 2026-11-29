@@ -2,10 +2,7 @@
 
 use std::{collections::HashSet, sync::Arc};
 
-use crate::{
-    config::NoteDraftEntry,
-    models::OnenotePageSummary,
-};
+use crate::{config::NoteDraftEntry, models::OnenotePageSummary};
 
 use super::state::{
     apply_ui_settings, AppState, UiState, MAX_RAW_IMAGE_CACHE_BYTES, MAX_RAW_IMAGE_CACHE_ENTRIES,
@@ -80,10 +77,7 @@ impl AppState {
             let urls: HashSet<String> = detail
                 .resources
                 .iter()
-                .flat_map(|r| {
-                    std::iter::once(r.resource_url.clone())
-                        .chain(r.fullres_url.clone())
-                })
+                .flat_map(|r| std::iter::once(r.resource_url.clone()).chain(r.fullres_url.clone()))
                 .collect();
             self.evict_raw_image_urls(&urls);
         }
@@ -101,7 +95,6 @@ impl AppState {
             let _ = self.drafts.save();
         }
     }
-
 
     pub fn save_draft(&mut self, key: impl Into<String>, title: String, body: String) {
         self.save_draft_entry(
@@ -130,7 +123,6 @@ impl AppState {
         let _ = self.config.save();
     }
 
-
     pub(super) fn evict_stale_page_details(&mut self, incoming: &[OnenotePageSummary]) {
         for p in incoming {
             let is_stale = self.page_details.get(&p.page_key).is_some_and(|cached| {
@@ -141,7 +133,12 @@ impl AppState {
             if is_stale {
                 self.evict_image_cache_for_page(&p.page_key);
                 let retained = (self.active_page_key.as_deref() == Some(p.page_key.as_str()))
-                    .then(|| self.storage.get_onenote_page_detail(&p.page_key).ok().flatten())
+                    .then(|| {
+                        self.storage
+                            .get_onenote_page_detail(&p.page_key)
+                            .ok()
+                            .flatten()
+                    })
                     .flatten()
                     .filter(|detail| {
                         detail.summary.last_modified_at == p.last_modified_at

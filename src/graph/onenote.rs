@@ -573,25 +573,26 @@ fn backfill_section_hierarchy(
 
     let resolve_sg_notebook_id =
         |scope_key: &str, start_sg_id: &str, info: &SectionGroupInfoMap| -> Option<String> {
-        let mut current = start_sg_id.to_string();
-        let mut visited = HashSet::new();
-        for _ in 0..32 {
-            if !visited.insert(current.clone()) {
-                break;
+            let mut current = start_sg_id.to_string();
+            let mut visited = HashSet::new();
+            for _ in 0..32 {
+                if !visited.insert(current.clone()) {
+                    break;
+                }
+                let Some((nb_id, parent_sg_id, _)) = info.get(&(scope_key.to_string(), current))
+                else {
+                    break;
+                };
+                if let Some(nb) = nb_id {
+                    return Some(nb.clone());
+                }
+                match parent_sg_id {
+                    Some(parent) => current = parent.clone(),
+                    None => break,
+                }
             }
-            let Some((nb_id, parent_sg_id, _)) = info.get(&(scope_key.to_string(), current)) else {
-                break;
-            };
-            if let Some(nb) = nb_id {
-                return Some(nb.clone());
-            }
-            match parent_sg_id {
-                Some(parent) => current = parent.clone(),
-                None => break,
-            }
-        }
-        None
-    };
+            None
+        };
 
     for sg in all_groups.iter_mut() {
         if sg.notebook_id.is_none() {
@@ -1426,24 +1427,27 @@ impl GraphClient {
         let mut me_err: Option<anyhow::Error> = None;
         let mut first_err: Option<anyhow::Error> = None;
 
-        let scope_tasks: Vec<(OnenoteScope, Vec<OnenoteNotebook>, Option<PrefetchedMeSections>)> =
-            unique_scopes
-                .into_iter()
-                .map(|scope| {
-                    let scope_nbs = notebooks_by_scope
-                        .get(&scope.scope_key())
-                        .cloned()
-                        .unwrap_or_default();
-                    let pre = if scope.is_personal() {
-                        prefetched_me.take()
-                    } else {
-                        None
-                    };
-                    (scope, scope_nbs, pre)
-                })
-                .collect();
-        let mut scope_stream =
-            stream::iter(scope_tasks.into_iter().map(|(scope, scope_nbs, pre)| async move {
+        let scope_tasks: Vec<(
+            OnenoteScope,
+            Vec<OnenoteNotebook>,
+            Option<PrefetchedMeSections>,
+        )> = unique_scopes
+            .into_iter()
+            .map(|scope| {
+                let scope_nbs = notebooks_by_scope
+                    .get(&scope.scope_key())
+                    .cloned()
+                    .unwrap_or_default();
+                let pre = if scope.is_personal() {
+                    prefetched_me.take()
+                } else {
+                    None
+                };
+                (scope, scope_nbs, pre)
+            })
+            .collect();
+        let mut scope_stream = stream::iter(scope_tasks.into_iter().map(
+            |(scope, scope_nbs, pre)| async move {
                 let (groups_res, secs_res) = match pre {
                     Some(res) => res,
                     None => tokio::join!(
@@ -1452,133 +1456,134 @@ impl GraphClient {
                     ),
                 };
                 (scope, scope_nbs, groups_res, secs_res)
-            }))
-            .buffer_unordered(ONENOTE_SCOPE_CONCURRENCY);
+            },
+        ))
+        .buffer_unordered(ONENOTE_SCOPE_CONCURRENCY);
         while let Some((scope, scope_nbs, groups_res, secs_res)) = scope_stream.next().await {
-                let mut scope_groups: Vec<OnenoteSectionGroup> = Vec::new();
-                let mut scope_sections: Vec<OnenoteSection> = Vec::new();
-                let mut scope_succeeded = false;
-                let mut scope_complete = false;
-                let mut scope_err: Option<anyhow::Error> = None;
+            let mut scope_groups: Vec<OnenoteSectionGroup> = Vec::new();
+            let mut scope_sections: Vec<OnenoteSection> = Vec::new();
+            let mut scope_succeeded = false;
+            let mut scope_complete = false;
+            let mut scope_err: Option<anyhow::Error> = None;
 
-                let top_groups_from_scope = match groups_res {
-                    Ok(groups) => {
-                        scope_groups.extend(groups.clone());
-                        Some(groups)
-                    }
-                    Err(_) => None,
-                };
+            let top_groups_from_scope = match groups_res {
+                Ok(groups) => {
+                    scope_groups.extend(groups.clone());
+                    Some(groups)
+                }
+                Err(_) => None,
+            };
 
-                match secs_res {
-                    Ok(secs) => {
-                        scope_succeeded = true;
-                        scope_sections.extend(secs);
-                        // The scope is complete (and may prune cached groups and
-                        // sections) only when the section-group listing is whole
-                        // too: either the scope-wide list succeeded, or every
-                        // per-notebook walk below succeeded without hitting the
-                        // traversal cap.
-                        scope_complete = if top_groups_from_scope.is_some() {
-                            true
-                        } else if scope_nbs.is_empty() {
-                            false
-                        } else {
-                            self.walk_notebook_section_groups(&scope, &scope_nbs, &mut scope_groups)
+            match secs_res {
+                Ok(secs) => {
+                    scope_succeeded = true;
+                    scope_sections.extend(secs);
+                    // The scope is complete (and may prune cached groups and
+                    // sections) only when the section-group listing is whole
+                    // too: either the scope-wide list succeeded, or every
+                    // per-notebook walk below succeeded without hitting the
+                    // traversal cap.
+                    scope_complete = if top_groups_from_scope.is_some() {
+                        true
+                    } else if scope_nbs.is_empty() {
+                        false
+                    } else {
+                        self.walk_notebook_section_groups(&scope, &scope_nbs, &mut scope_groups)
+                            .await
+                    };
+                }
+                Err(err) => {
+                    if !is_unauthorized_error(&err) {
+                        let mut visited_sg_ids: HashSet<String> = HashSet::new();
+                        let mut fallback_ok = false;
+                        let mut all_nbs_ok = !scope_nbs.is_empty();
+
+                        for nb in &scope_nbs {
+                            match self
+                                .collect_notebook_section_groups_and_sections(
+                                    &scope,
+                                    &nb.id,
+                                    &mut visited_sg_ids,
+                                )
                                 .await
-                        };
-                    }
-                    Err(err) => {
-                        if !is_unauthorized_error(&err) {
-                            let mut visited_sg_ids: HashSet<String> = HashSet::new();
-                            let mut fallback_ok = false;
-                            let mut all_nbs_ok = !scope_nbs.is_empty();
+                            {
+                                Ok((nb_groups, nb_secs, nb_complete)) => {
+                                    fallback_ok = true;
+                                    if !nb_complete {
+                                        all_nbs_ok = false;
+                                    }
+                                    scope_groups.extend(nb_groups);
+                                    scope_sections.extend(nb_secs);
+                                }
+                                Err(_) => {
+                                    all_nbs_ok = false;
+                                }
+                            }
+                        }
 
-                            for nb in &scope_nbs {
-                                match self
-                                    .collect_notebook_section_groups_and_sections(
+                        if let Some(top_groups) = top_groups_from_scope {
+                            let remaining: Vec<OnenoteSectionGroup> = top_groups
+                                .into_iter()
+                                .filter(|g| !visited_sg_ids.contains(&g.id))
+                                .collect();
+                            if !remaining.is_empty() {
+                                let (extra_groups, extra_secs, extra_complete) = self
+                                    .traverse_section_groups(
                                         &scope,
-                                        &nb.id,
+                                        remaining,
+                                        None,
                                         &mut visited_sg_ids,
                                     )
-                                    .await
-                                {
-                                    Ok((nb_groups, nb_secs, nb_complete)) => {
-                                        fallback_ok = true;
-                                        if !nb_complete {
-                                            all_nbs_ok = false;
-                                        }
-                                        scope_groups.extend(nb_groups);
-                                        scope_sections.extend(nb_secs);
-                                    }
-                                    Err(_) => {
-                                        all_nbs_ok = false;
-                                    }
+                                    .await;
+                                if !extra_complete {
+                                    all_nbs_ok = false;
                                 }
-                            }
-
-                            if let Some(top_groups) = top_groups_from_scope {
-                                let remaining: Vec<OnenoteSectionGroup> = top_groups
-                                    .into_iter()
-                                    .filter(|g| !visited_sg_ids.contains(&g.id))
-                                    .collect();
-                                if !remaining.is_empty() {
-                                    let (extra_groups, extra_secs, extra_complete) = self
-                                        .traverse_section_groups(
-                                            &scope,
-                                            remaining,
-                                            None,
-                                            &mut visited_sg_ids,
-                                        )
-                                        .await;
-                                    if !extra_complete {
-                                        all_nbs_ok = false;
-                                    }
-                                    if !extra_secs.is_empty() {
-                                        fallback_ok = true;
-                                    }
-                                    scope_groups.extend(extra_groups);
-                                    scope_sections.extend(extra_secs);
+                                if !extra_secs.is_empty() {
+                                    fallback_ok = true;
                                 }
+                                scope_groups.extend(extra_groups);
+                                scope_sections.extend(extra_secs);
                             }
+                        }
 
-                            if fallback_ok {
-                                scope_succeeded = true;
-                                scope_complete = all_nbs_ok;
-                            } else {
-                                scope_err = Some(err);
-                            }
+                        if fallback_ok {
+                            scope_succeeded = true;
+                            scope_complete = all_nbs_ok;
                         } else {
                             scope_err = Some(err);
                         }
-                    }
-                }
-
-                if scope_succeeded {
-                    any_scope_succeeded = true;
-                    if scope_complete {
-                        complete_scopes.insert(scope.scope_key());
-                    }
-                } else if let Some(err) = scope_err {
-                    if scope.is_personal() && me_err.is_none() {
-                        me_err = Some(err);
-                    } else if first_err.is_none() {
-                        first_err = Some(err);
-                    }
-                }
-
-                for g in scope_groups {
-                    if !seen_groups.contains_key(&g.section_group_key) {
-                        seen_groups.insert(g.section_group_key.clone(), all_groups.len());
-                        all_groups.push(g);
-                    }
-                }
-                for s in scope_sections {
-                    if !seen_sections.contains_key(&s.section_key) {
-                        seen_sections.insert(s.section_key.clone(), all_sections.len());
-                        all_sections.push(s);
+                    } else {
+                        scope_err = Some(err);
                     }
                 }
             }
+
+            if scope_succeeded {
+                any_scope_succeeded = true;
+                if scope_complete {
+                    complete_scopes.insert(scope.scope_key());
+                }
+            } else if let Some(err) = scope_err {
+                if scope.is_personal() && me_err.is_none() {
+                    me_err = Some(err);
+                } else if first_err.is_none() {
+                    first_err = Some(err);
+                }
+            }
+
+            for g in scope_groups {
+                if !seen_groups.contains_key(&g.section_group_key) {
+                    seen_groups.insert(g.section_group_key.clone(), all_groups.len());
+                    all_groups.push(g);
+                }
+            }
+            for s in scope_sections {
+                if !seen_sections.contains_key(&s.section_key) {
+                    seen_sections.insert(s.section_key.clone(), all_sections.len());
+                    all_sections.push(s);
+                }
+            }
+        }
 
         if all_sections.is_empty() {
             if let Some(err) = me_err {
@@ -1663,7 +1668,9 @@ impl GraphClient {
             .get_json::<GraphOnenoteSection>(&expand_path)
             .await
             .map_err(|err| {
-                anyhow::anyhow!("Graph accepted section rename for '{id}', but read-back failed: {err}")
+                anyhow::anyhow!(
+                    "Graph accepted section rename for '{id}', but read-back failed: {err}"
+                )
             })?;
         let name_matches = after.display_name.as_deref() == Some(name);
         let after = after.into_section(scope, None);
@@ -1695,7 +1702,11 @@ impl GraphClient {
         );
         let before: NotebookDriveItem = self.get_json(&path).await?;
         let is_notebook = |item: &NotebookDriveItem| {
-            item.id == item_id && item.package.as_ref().is_some_and(|pkg| pkg.kind == "oneNote")
+            item.id == item_id
+                && item
+                    .package
+                    .as_ref()
+                    .is_some_and(|pkg| pkg.kind == "oneNote")
         };
         if !is_notebook(&before) {
             bail!("The requested drive item is not a verified OneNote notebook package.");
@@ -1703,7 +1714,11 @@ impl GraphClient {
         let parent = before
             .parent_reference
             .filter(|parent| parent.drive_id == drive_id && !parent.id.is_empty())
-            .ok_or_else(|| anyhow::anyhow!("Graph did not confirm the notebook's parent in the requested drive."))?;
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "Graph did not confirm the notebook's parent in the requested drive."
+                )
+            })?;
         let changed = name != before.name;
         if changed {
             self.patch_json_with_etag(
@@ -1920,7 +1935,8 @@ impl GraphClient {
     ) -> Result<OnenotePageDetail> {
         let raw_xhtml = self.get_onenote_page_content_xhtml(scope, page_id).await?;
         cached_summary.preview_text = None;
-        let mut detail = crate::parser::onenote::parse_onenote_page_xhtml(cached_summary, &raw_xhtml);
+        let mut detail =
+            crate::parser::onenote::parse_onenote_page_xhtml(cached_summary, &raw_xhtml);
         detail.synced_at = Some(chrono::Utc::now().to_rfc3339());
         Ok(detail)
     }
@@ -2212,7 +2228,9 @@ mod tests {
             .rename_notebook_storage("drive-1", "ordinary-file", "New name")
             .await
             .unwrap_err();
-        assert!(err.to_string().contains("verified OneNote notebook package"));
+        assert!(err
+            .to_string()
+            .contains("verified OneNote notebook package"));
         assert!(writes.lock().unwrap().is_empty());
 
         for changed in [true, false] {
@@ -2553,11 +2571,7 @@ mod tests {
 
         outgoing.level = Some(0);
         let new_page = client
-            .create_onenote_page(
-                &OnenoteScope::Me,
-                "sec-1",
-                &outgoing,
-            )
+            .create_onenote_page(&OnenoteScope::Me, "sec-1", &outgoing)
             .await
             .unwrap();
         assert_eq!(new_page.page_key, "me|pg-new");
@@ -2819,7 +2833,10 @@ mod tests {
         }
         let nested = secs.iter().find(|s| s.id == "sec-in-sg2").unwrap();
         assert_eq!(nested.parent_section_group_id.as_deref(), Some("sg-2"));
-        assert_eq!(nested.parent_section_group_name.as_deref(), Some("하위 그룹"));
+        assert_eq!(
+            nested.parent_section_group_name.as_deref(),
+            Some("하위 그룹")
+        );
 
         // Direct per-notebook list_onenote_sections(Some(nb_id)) must also include grouped sections
         let nb_secs = client
@@ -2939,8 +2956,9 @@ mod tests {
             status: StatusCode::SERVICE_UNAVAILABLE,
             method: "GET".to_string(),
             url: "https://graph.microsoft.com/v1.0/me/onenote/pages/p-1".to_string(),
-            detail: "503 Service Unavailable [ResourceNotFound] upstream backend 404 item not found"
-                .to_string(),
+            detail:
+                "503 Service Unavailable [ResourceNotFound] upstream backend 404 item not found"
+                    .to_string(),
         });
         assert_eq!(graph_http_status(&err_503_with_404_text), Some(503));
         assert!(!is_not_found_error(&err_503_with_404_text));
@@ -3151,7 +3169,10 @@ mod tests {
             JoinedTeamsDecision::Query
         );
         let opaque = stored_tokens("opaque-token".to_string(), "org-tenant-123");
-        assert_eq!(joined_teams_decision(Some(&opaque)), JoinedTeamsDecision::Query);
+        assert_eq!(
+            joined_teams_decision(Some(&opaque)),
+            JoinedTeamsDecision::Query
+        );
         assert_eq!(joined_teams_decision(None), JoinedTeamsDecision::Query);
         assert_eq!(teams_skipped_warning(None), None);
     }

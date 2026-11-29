@@ -143,7 +143,10 @@ impl LinkExtractorOverlay {
 
         if self.links.is_empty() {
             frame.render_widget(
-                Paragraph::new(Span::styled("No links found on this page.", theme.muted_style())),
+                Paragraph::new(Span::styled(
+                    "No links found on this page.",
+                    theme.muted_style(),
+                )),
                 inner,
             );
             return;
@@ -151,9 +154,16 @@ impl LinkExtractorOverlay {
 
         let visible_rows = inner.height.saturating_sub(1) as usize;
         let selected = self.selected.min(self.links.len() - 1);
-        let offset = crate::ui::nav_pane::selection_offset(selected, visible_rows, self.links.len());
+        let offset =
+            crate::ui::nav_pane::selection_offset(selected, visible_rows, self.links.len());
 
-        for (i, link) in self.links.iter().skip(offset).take(visible_rows).enumerate() {
+        for (i, link) in self
+            .links
+            .iter()
+            .skip(offset)
+            .take(visible_rows)
+            .enumerate()
+        {
             let idx = offset + i;
             let row_y = inner.y + i as u16;
             let is_sel = idx == selected;
@@ -183,7 +193,12 @@ impl LinkExtractorOverlay {
                 Paragraph::new(line).style(row_style),
                 Rect::new(inner.x, row_y, inner.width, 1),
             );
-            hitmap.add_line(inner.x, row_y, inner.width, HitTarget::OverlayItem { index: idx });
+            hitmap.add_line(
+                inner.x,
+                row_y,
+                inner.width,
+                HitTarget::OverlayItem { index: idx },
+            );
         }
 
         let footer_y = inner.y + inner.height.saturating_sub(1);
@@ -231,8 +246,9 @@ pub fn extract_links_from_onenote_page(detail: &OnenotePageDetail) -> Vec<Extrac
 
     // 2. HTML <a href> anchors in raw_xhtml
     if !detail.raw_xhtml.trim().is_empty() {
-        static LINK_HREF_SELECTOR: std::sync::LazyLock<Selector> =
-            std::sync::LazyLock::new(|| Selector::parse("a[href]").expect("valid a[href] selector"));
+        static LINK_HREF_SELECTOR: std::sync::LazyLock<Selector> = std::sync::LazyLock::new(|| {
+            Selector::parse("a[href]").expect("valid a[href] selector")
+        });
         let doc = Html::parse_document(&detail.raw_xhtml);
         for el in doc.select(&LINK_HREF_SELECTOR) {
             if let Some(href) = el.value().attr("href") {
@@ -265,10 +281,7 @@ fn push_link(
     if !is_openable_url(&url) {
         return;
     }
-    let clean_label = raw_label
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
+    let clean_label = raw_label.split_whitespace().collect::<Vec<_>>().join(" ");
     let key = url.to_ascii_lowercase();
     if let Some(&existing_idx) = index_by_url.get(&key) {
         if out[existing_idx].label == out[existing_idx].url && !clean_label.is_empty() {

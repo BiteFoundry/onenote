@@ -170,9 +170,7 @@ impl OnenoteFormOverlay {
             OnenoteFormMode::CreatePage { section_key, .. } => {
                 Some(format!("create:{section_key}"))
             }
-            OnenoteFormMode::AppendMarkdown { page_key, .. } => {
-                Some(format!("append:{page_key}"))
-            }
+            OnenoteFormMode::AppendMarkdown { page_key, .. } => Some(format!("append:{page_key}")),
             OnenoteFormMode::EditBlock {
                 page_key,
                 element_id,
@@ -619,7 +617,11 @@ impl OnenoteFormOverlay {
                 level,
                 ..
             } => {
-                let kind = if *level > 0 { "New Subpage" } else { "New Page" };
+                let kind = if *level > 0 {
+                    "New Subpage"
+                } else {
+                    "New Page"
+                };
                 format!(
                     " {kind} ({section_name}) · Tab Next · Ctrl+S Save · Ctrl+V Image · Ctrl+F File · Esc Close "
                 )
@@ -701,10 +703,7 @@ impl OnenoteFormOverlay {
                     active_label_style,
                     theme.muted_style(),
                 );
-                frame.render_widget(
-                    Paragraph::new(line),
-                    Rect::new(inner.x, y, inner.width, 1),
-                );
+                frame.render_widget(Paragraph::new(line), Rect::new(inner.x, y, inner.width, 1));
                 hitmap.add_line(inner.x, y, inner.width, HitTarget::OverlayItem { index: 0 });
                 y = y.saturating_add(2);
             }
@@ -722,10 +721,7 @@ impl OnenoteFormOverlay {
                     active_label_style,
                     theme.muted_style(),
                 );
-                frame.render_widget(
-                    Paragraph::new(line),
-                    Rect::new(inner.x, y, inner.width, 1),
-                );
+                frame.render_widget(Paragraph::new(line), Rect::new(inner.x, y, inner.width, 1));
                 hitmap.add_line(inner.x, y, inner.width, HitTarget::OverlayItem { index: 0 });
                 y = y.saturating_add(1);
 
@@ -765,7 +761,9 @@ impl OnenoteFormOverlay {
 
         // Submit / Cancel buttons
         let submit_label = match self.mode {
-            OnenoteFormMode::CreateNotebook | OnenoteFormMode::CreateSection { .. } => " [ Create ] ",
+            OnenoteFormMode::CreateNotebook | OnenoteFormMode::CreateSection { .. } => {
+                " [ Create ] "
+            }
             OnenoteFormMode::CreatePage { .. } => " [ Create Page (Ctrl+S) ] ",
             OnenoteFormMode::AppendMarkdown { .. } => " [ Append Block (Ctrl+S) ] ",
             OnenoteFormMode::EditBlock { .. } => " [ Save Edit (Ctrl+S) ] ",
@@ -902,11 +900,8 @@ impl OnenoteFormOverlay {
             }
         }
         let start = self.body_scroll;
-        let rendered_lines: Vec<Line<'static>> = visual_lines
-            .into_iter()
-            .skip(start)
-            .take(visible)
-            .collect();
+        let rendered_lines: Vec<Line<'static>> =
+            visual_lines.into_iter().skip(start).take(visible).collect();
         frame.render_widget(Paragraph::new(rendered_lines), box_rect);
         for row_off in 0..avail_h {
             hitmap.add_line(
@@ -951,7 +946,11 @@ fn build_single_line_input(
         return Line::from(spans);
     }
 
-    let window_vp = if focused { vp_w } else { vp_w.saturating_add(1) };
+    let window_vp = if focused {
+        vp_w
+    } else {
+        vp_w.saturating_add(1)
+    };
     let win = windowed_single_line_input(text, text.len(), window_vp);
     if win.clipped_left {
         spans.push(Span::styled("‹", muted_style));
@@ -978,7 +977,10 @@ mod tests {
     #[test]
     fn create_notebook_and_section_validate_and_dispatch() {
         let mut nb_form = OnenoteFormOverlay::create_notebook();
-        assert_eq!(nb_form.handle(&Action::OverlaySubmit), OverlayOutcome::Handled);
+        assert_eq!(
+            nb_form.handle(&Action::OverlaySubmit),
+            OverlayOutcome::Handled
+        );
         assert!(nb_form.error.is_some());
 
         nb_form.handle(&Action::Paste("Architecture Notes".to_string()));

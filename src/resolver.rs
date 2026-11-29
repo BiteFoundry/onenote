@@ -29,7 +29,10 @@ pub fn resolve_notebook_from_slice(
         bail!("No OneNote notebooks found.");
     }
     if q.is_empty() || q.eq_ignore_ascii_case("default") {
-        if let Some(def) = notebooks.iter().find(|n| n.is_default && n.scope.is_personal()) {
+        if let Some(def) = notebooks
+            .iter()
+            .find(|n| n.is_default && n.scope.is_personal())
+        {
             return Ok(def.clone());
         }
         if let Some(def) = notebooks.iter().find(|n| n.is_default) {
@@ -38,10 +41,7 @@ pub fn resolve_notebook_from_slice(
         return Ok(notebooks[0].clone());
     }
 
-    if let Some(exact) = notebooks
-        .iter()
-        .find(|n| n.notebook_key == q || n.id == q)
-    {
+    if let Some(exact) = notebooks.iter().find(|n| n.notebook_key == q || n.id == q) {
         return Ok(exact.clone());
     }
 
@@ -134,7 +134,10 @@ pub fn resolve_section_from_slice(
         bail!("No OneNote sections found.");
     }
     if q.is_empty() || q.eq_ignore_ascii_case("default") {
-        if let Some(def) = sections.iter().find(|s| s.is_default && s.scope.is_personal()) {
+        if let Some(def) = sections
+            .iter()
+            .find(|s| s.is_default && s.scope.is_personal())
+        {
             return Ok(def.clone());
         }
         if let Some(def) = sections.iter().find(|s| s.is_default) {
@@ -143,10 +146,7 @@ pub fn resolve_section_from_slice(
         return Ok(sections[0].clone());
     }
 
-    if let Some(exact) = sections
-        .iter()
-        .find(|s| s.section_key == q || s.id == q)
-    {
+    if let Some(exact) = sections.iter().find(|s| s.section_key == q || s.id == q) {
         return Ok(exact.clone());
     }
 
@@ -228,9 +228,8 @@ pub async fn resolve_section_with_refresh(
     force_refresh: bool,
 ) -> Result<OnenoteSection> {
     let nb_key_filter = if let Some(nb_q) = notebook_filter.filter(|s| !s.trim().is_empty()) {
-        let nb =
-            resolve_notebook_with_refresh(graph, storage, nb_q, prefer_cache, force_refresh)
-                .await?;
+        let nb = resolve_notebook_with_refresh(graph, storage, nb_q, prefer_cache, force_refresh)
+            .await?;
         Some(nb.notebook_key)
     } else {
         None
@@ -245,9 +244,7 @@ pub async fn resolve_section_with_refresh(
                 Err(_) => {}
             }
         } else if prefer_cache {
-            bail!(
-                "No cached OneNote sections found. Run without --offline or run `onenote sync`."
-            );
+            bail!("No cached OneNote sections found. Run without --offline or run `onenote sync`.");
         }
     }
 
@@ -268,7 +265,8 @@ pub async fn resolve_section_with_refresh(
             &reconciled_scopes,
         )?;
     } else {
-        storage.reconcile_onenote_notebooks_for_scopes(&nb_res.notebooks, &nb_res.complete_scopes)?;
+        storage
+            .reconcile_onenote_notebooks_for_scopes(&nb_res.notebooks, &nb_res.complete_scopes)?;
         storage.reconcile_onenote_sections_for_scopes(
             &sec_res.section_groups,
             &sec_res.sections,
@@ -306,10 +304,7 @@ impl PageResolution {
 
 /// Resolves a OneNote page against an in-memory slice, distinguishing
 /// unique match, no match, and multiple ambiguous candidates.
-pub fn resolve_page_in_slice(
-    pages: &[OnenotePageSummary],
-    query: &str,
-) -> Result<PageResolution> {
+pub fn resolve_page_in_slice(pages: &[OnenotePageSummary], query: &str) -> Result<PageResolution> {
     let q = query.trim();
     if q.is_empty() {
         bail!("OneNote page ID or title is empty.");
@@ -540,11 +535,15 @@ mod tests {
             sample_nb("nb-def", "Personal Notes", true),
         ];
         assert_eq!(
-            resolve_notebook_from_slice(&notebooks, "default").unwrap().id,
+            resolve_notebook_from_slice(&notebooks, "default")
+                .unwrap()
+                .id,
             "nb-def"
         );
         assert_eq!(
-            resolve_notebook_from_slice(&notebooks, "me|nb-work").unwrap().id,
+            resolve_notebook_from_slice(&notebooks, "me|nb-work")
+                .unwrap()
+                .id,
             "nb-work"
         );
         assert_eq!(
@@ -597,7 +596,10 @@ mod tests {
         ];
 
         match resolve_page_in_slice(&pages, "Standup notes").unwrap() {
-            PageResolution::Ambiguous { message, candidates } => {
+            PageResolution::Ambiguous {
+                message,
+                candidates,
+            } => {
                 assert_eq!(candidates.len(), 2);
                 assert!(message.contains("Standup notes"));
                 assert!(message.contains("Alpha"));
@@ -609,7 +611,10 @@ mod tests {
         }
 
         match resolve_page_in_slice(&pages, "Standup").unwrap() {
-            PageResolution::Ambiguous { message, candidates } => {
+            PageResolution::Ambiguous {
+                message,
+                candidates,
+            } => {
                 assert_eq!(candidates.len(), 2);
                 assert!(message.contains("me|page-a") && message.contains("me|page-b"));
             }
@@ -690,9 +695,14 @@ mod tests {
         pages[550].title = "Duplicate Title".to_string();
         storage.upsert_onenote_pages(&pages).unwrap();
         match resolve_page_cached(&storage, "Duplicate Title", None).unwrap() {
-            PageResolution::Ambiguous { message, candidates } => {
+            PageResolution::Ambiguous {
+                message,
+                candidates,
+            } => {
                 assert_eq!(candidates.len(), 2);
-                assert!(message.starts_with("Ambiguous page title 'Duplicate Title' matches 2 pages:"));
+                assert!(
+                    message.starts_with("Ambiguous page title 'Duplicate Title' matches 2 pages:")
+                );
             }
             _ => panic!("duplicate titles across the 500-row boundary must be ambiguous"),
         }

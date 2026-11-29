@@ -138,7 +138,10 @@ fn apply_mock_patch(html: &mut String, title_out: &mut Option<String>, cmd: &Val
     if action == "replace" && target == "title" {
         *title_out = Some(content.to_string());
         if let (Some(s), Some(e)) = (html.find("<title>"), html.find("</title>")) {
-            html.replace_range(s..e + "</title>".len(), &format!("<title>{content}</title>"));
+            html.replace_range(
+                s..e + "</title>".len(),
+                &format!("<title>{content}</title>"),
+            );
         }
         return;
     }
@@ -210,7 +213,10 @@ async fn spawn_cli_mock_graph() -> (String, CliMockState, tokio::task::JoinHandl
                 |State(st): State<CliMockState>, AxumPath(sec_id): AxumPath<String>| async move {
                     match st.sections.lock().unwrap().get(&sec_id).cloned() {
                         Some(sec) => (StatusCode::OK, Json(sec)),
-                        None => (StatusCode::NOT_FOUND, Json(json!({ "error": { "code": "ResourceNotFound" } }))),
+                        None => (
+                            StatusCode::NOT_FOUND,
+                            Json(json!({ "error": { "code": "ResourceNotFound" } })),
+                        ),
                     }
                 },
             )
@@ -282,7 +288,10 @@ async fn spawn_cli_mock_graph() -> (String, CliMockState, tokio::task::JoinHandl
                 |State(st): State<CliMockState>, AxumPath(page_id): AxumPath<String>| async move {
                     match st.pages.lock().unwrap().get(&page_id).cloned() {
                         Some(p) => (StatusCode::OK, Json(p)),
-                        None => (StatusCode::NOT_FOUND, Json(json!({ "error": { "code": "ResourceNotFound" } }))),
+                        None => (
+                            StatusCode::NOT_FOUND,
+                            Json(json!({ "error": { "code": "ResourceNotFound" } })),
+                        ),
                     }
                 },
             ),
@@ -293,7 +302,11 @@ async fn spawn_cli_mock_graph() -> (String, CliMockState, tokio::task::JoinHandl
                 |State(st): State<CliMockState>, AxumPath(page_id): AxumPath<String>| async move {
                     match st.page_xhtml.lock().unwrap().get(&page_id).cloned() {
                         Some(x) => (StatusCode::OK, [("content-type", "text/html")], x),
-                        None => (StatusCode::NOT_FOUND, [("content-type", "text/plain")], "Not found".to_string()),
+                        None => (
+                            StatusCode::NOT_FOUND,
+                            [("content-type", "text/plain")],
+                            "Not found".to_string(),
+                        ),
                     }
                 },
             )
@@ -326,16 +339,10 @@ async fn spawn_cli_mock_graph() -> (String, CliMockState, tokio::task::JoinHandl
         )
         .route(
             "/v1.0/me/onenote/pages/{page_id}/copyToSection",
-            axum::routing::post(
-                |State(st): State<CliMockState>| async move {
-                    let op_url = format!("{}/me/onenote/operations/op-pending-1", st.base_url);
-                    (
-                        StatusCode::ACCEPTED,
-                        [("Operation-Location", op_url)],
-                        "",
-                    )
-                },
-            ),
+            axum::routing::post(|State(st): State<CliMockState>| async move {
+                let op_url = format!("{}/me/onenote/operations/op-pending-1", st.base_url);
+                (StatusCode::ACCEPTED, [("Operation-Location", op_url)], "")
+            }),
         )
         .with_state(state.clone());
 
@@ -397,14 +404,19 @@ async fn e2e_real_cli_hyphen_inputs_and_payloads() {
         String::from_utf8_lossy(&out.stderr)
     );
     let created_json: Value = serde_json::from_slice(&out.stdout).unwrap();
-    let created_key = created_json["page"]["page_key"].as_str().unwrap().to_string();
+    let created_key = created_json["page"]["page_key"]
+        .as_str()
+        .unwrap()
+        .to_string();
     {
         let writes = state.writes.lock().unwrap();
         assert_eq!(writes.len(), 1);
         assert_eq!(writes[0].method, "POST");
         assert_eq!(writes[0].path, "/v1.0/me/onenote/sections/sec-1/pages");
         assert!(writes[0].body.contains("<title>- 목록 항목</title>"));
-        assert!(writes[0].body.contains("<ul><li>first</li><li>second</li></ul>"));
+        assert!(writes[0]
+            .body
+            .contains("<ul><li>first</li><li>second</li></ul>"));
     }
 
     // 2. `append` with hyphenated two-line Korean list
@@ -427,7 +439,10 @@ async fn e2e_real_cli_hyphen_inputs_and_payloads() {
         let cmds: Vec<Value> = serde_json::from_str(&writes[1].body).unwrap();
         assert_eq!(cmds.len(), 1);
         assert_eq!(cmds[0]["action"], "append");
-        assert_eq!(cmds[0]["content"], "<ul><li>첫째 항목</li><li>둘째 항목</li></ul>");
+        assert_eq!(
+            cmds[0]["content"],
+            "<ul><li>첫째 항목</li><li>둘째 항목</li></ul>"
+        );
     }
 
     // 3. `update --block-id --replace-text --with-text` with hyphen values
@@ -491,7 +506,13 @@ async fn e2e_real_cli_hyphen_inputs_and_payloads() {
         &base_url,
         &cfg_dir,
         &data_dir,
-        &["rename-section", "me|sec-1", "--name", "- 목록 항목", "--json"],
+        &[
+            "rename-section",
+            "me|sec-1",
+            "--name",
+            "- 목록 항목",
+            "--json",
+        ],
     )
     .await;
     assert!(
@@ -588,7 +609,13 @@ async fn e2e_real_cli_hyphen_inputs_and_payloads() {
     for help_args in [
         &["create", "me|sec-1", "--title", "- 목록 항목", "--help"][..],
         &["append", "me|page-hyphen", "- 목록 항목", "--help"][..],
-        &["update", "me|page-hyphen", "--body", "- 목록 항목", "--help"][..],
+        &[
+            "update",
+            "me|page-hyphen",
+            "--body",
+            "- 목록 항목",
+            "--help",
+        ][..],
         &["update", "--help"][..],
         &["search", "- 목록 항목", "--help"][..],
     ] {
@@ -732,7 +759,10 @@ async fn e2e_real_cli_block_replace_visible_duplicates_and_layout() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("ambiguous"));
     assert_eq!(state.writes.lock().unwrap().len(), writes_before);
-    assert_eq!(state.page_xhtml.lock().unwrap()["page-both"], before_both_html);
+    assert_eq!(
+        state.page_xhtml.lock().unwrap()["page-both"],
+        before_both_html
+    );
 
     // 4. Title change + ambiguous replacement together: fails with 0 writes (title NOT saved!)
     let out = run_onenote_bin(
@@ -756,8 +786,14 @@ async fn e2e_real_cli_block_replace_visible_duplicates_and_layout() {
     .await;
     assert!(!out.status.success());
     assert_eq!(state.writes.lock().unwrap().len(), writes_before);
-    assert_eq!(state.pages.lock().unwrap()["page-both"]["title"], "Duplicate Layout");
-    assert_eq!(state.page_xhtml.lock().unwrap()["page-both"], before_both_html);
+    assert_eq!(
+        state.pages.lock().unwrap()["page-both"]["title"],
+        "Duplicate Layout"
+    );
+    assert_eq!(
+        state.page_xhtml.lock().unwrap()["page-both"],
+        before_both_html
+    );
 
     // 5. Single phrase spanning formatting boundary: fails with 0 writes
     let before_split_html = state.page_xhtml.lock().unwrap()["page-split"].clone();
@@ -781,7 +817,10 @@ async fn e2e_real_cli_block_replace_visible_duplicates_and_layout() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("single text node"));
     assert_eq!(state.writes.lock().unwrap().len(), writes_before);
-    assert_eq!(state.page_xhtml.lock().unwrap()["page-split"], before_split_html);
+    assert_eq!(
+        state.page_xhtml.lock().unwrap()["page-split"],
+        before_split_html
+    );
 
     // 6. Boundaries: <br /> does not merge lines into duplicate; table duplicate across cells fails
     let out = run_onenote_bin(
@@ -876,7 +915,10 @@ async fn e2e_real_cli_block_replace_visible_duplicates_and_layout() {
     .await;
     assert!(!out.status.success());
     assert_eq!(state.writes.lock().unwrap().len(), writes_before_flatten);
-    assert_eq!(state.pages.lock().unwrap()["page-multi"]["title"], "Multi Region");
+    assert_eq!(
+        state.pages.lock().unwrap()["page-multi"]["title"],
+        "Multi Region"
+    );
 
     // 8. Implicit full-page update on page-both keeps prior exact-node alignment on p:test
     //    even though explicit --block-id p:test --replace-text "alpha beta" was rejected above.

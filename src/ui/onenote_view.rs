@@ -35,7 +35,6 @@ use crate::{
     },
     ui::{
         app::{AppState, Focus, UiState},
-        
         hitmap::{ButtonId, HitMap, HitTarget},
         nav_pane::{onenote_badge_color, selection_offset, ONENOTE_BRAND_BG, ONENOTE_PURPLE},
         theme::Theme,
@@ -340,10 +339,7 @@ pub fn draw_section_ribbon(
         } else {
             spans.push(Span::styled("[ ", theme.muted_style()));
             spans.push(Span::styled("▌", Style::default().fg(badge_color)));
-            spans.push(Span::styled(
-                short_name,
-                Style::default().fg(theme.fg),
-            ));
+            spans.push(Span::styled(short_name, Style::default().fg(theme.fg)));
             spans.push(Span::styled(" ]", theme.muted_style()));
         }
         spans.push(Span::raw(" "));
@@ -426,12 +422,7 @@ fn ribbon_window(
 }
 
 /// Renders Row 1: Action Toolbar.
-fn draw_action_toolbar(
-    frame: &mut Frame,
-    area: Rect,
-    theme: &Theme,
-    hitmap: &mut HitMap,
-) {
+fn draw_action_toolbar(frame: &mut Frame, area: Rect, theme: &Theme, hitmap: &mut HitMap) {
     let buttons: [(&str, ButtonId); 11] = [
         ("[+Pg n]", ButtonId::OnenoteNewPage),
         ("[Add a]", ButtonId::OnenoteAppend),
@@ -501,7 +492,11 @@ pub fn format_page_row_label(page: &OnenotePageSummary) -> (&'static str, String
             (prefix, title)
         }
         1 => {
-            let prefix = if page.has_todo { "  └─ ☐ " } else { "  └─ " };
+            let prefix = if page.has_todo {
+                "  └─ ☐ "
+            } else {
+                "  └─ "
+            };
             (prefix, title)
         }
         _ => {
@@ -566,13 +561,7 @@ fn draw_page_list_column(
     let width = inner.width as usize;
 
     let mut lines = Vec::with_capacity(height);
-    for (idx, page) in app
-        .pages
-        .iter()
-        .enumerate()
-        .skip(offset)
-        .take(height)
-    {
+    for (idx, page) in app.pages.iter().enumerate().skip(offset).take(height) {
         let is_active = app.active_page_key.as_deref() == Some(page.page_key.as_str());
         let (prefix, clean_title) = format_page_row_label(page);
         let avail_w = width.saturating_sub(UnicodeWidthStr::width(prefix)).max(3);
@@ -640,10 +629,7 @@ fn draw_compact_page_bar(
     let next_btn = "[J ▶]";
     let prev_w = UnicodeWidthStr::width(prev_btn) as u16;
     let next_w = UnicodeWidthStr::width(next_btn) as u16;
-    let mid_budget = area
-        .width
-        .saturating_sub(prev_w + next_w + 2)
-        .max(6) as usize;
+    let mid_budget = area.width.saturating_sub(prev_w + next_w + 2).max(6) as usize;
     let page_title = app
         .pages
         .get(idx)
@@ -669,9 +655,7 @@ fn draw_compact_page_bar(
     ];
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
     hitmap.add_line(area.x, area.y, prev_w, HitTarget::OnenotePageItem(prev_idx));
-    let next_x = area.x
-        + prev_w
-        + UnicodeWidthStr::width(mid_trunc.as_str()) as u16;
+    let next_x = area.x + prev_w + UnicodeWidthStr::width(mid_trunc.as_str()) as u16;
     if next_x < area.x + area.width {
         hitmap.add_line(
             next_x,
@@ -855,7 +839,13 @@ fn draw_note_canvas(
         if let Some(&(start_line, end_line)) =
             cache.block_line_ranges.get(&ui.onenote_selected_block)
         {
-            ensure_range_visible(&mut ui.onenote_scroll, total_lines, start_line, end_line, height);
+            ensure_range_visible(
+                &mut ui.onenote_scroll,
+                total_lines,
+                start_line,
+                end_line,
+                height,
+            );
         }
         ui.onenote_follow_selection = false;
     }
@@ -1365,7 +1355,10 @@ fn render_block_into(
         }
         OnenoteBlockKind::CodeBlock { lang, code } => {
             let sel_w = UnicodeWidthStr::width(sel_marker);
-            let box_w = width.saturating_sub(sel_w + 2).min(width.saturating_sub(sel_w)).max(6);
+            let box_w = width
+                .saturating_sub(sel_w + 2)
+                .min(width.saturating_sub(sel_w))
+                .max(6);
             let lang_raw = lang
                 .as_deref()
                 .map(str::trim)
@@ -1466,7 +1459,11 @@ fn render_block_into(
                 } else {
                     Vec::new()
                 };
-                out.push(RenderedLine::with_inline(line, Some(block_hit), inline_hits));
+                out.push(RenderedLine::with_inline(
+                    line,
+                    Some(block_hit),
+                    inline_hits,
+                ));
             }
 
             if let Some(thumb) = cached_thumbs.get(resource_index) {
@@ -1476,11 +1473,7 @@ fn render_block_into(
                     out.push(RenderedLine::with_inline(
                         Line::from(spans),
                         Some(block_hit),
-                        vec![(
-                            4,
-                            thumb.cols,
-                            HitTarget::OnenoteResource(*resource_index),
-                        )],
+                        vec![(4, thumb.cols, HitTarget::OnenoteResource(*resource_index))],
                     ));
                 }
             }
@@ -1522,7 +1515,11 @@ fn render_block_into(
                 } else {
                     Vec::new()
                 };
-                out.push(RenderedLine::with_inline(line, Some(block_hit), inline_hits));
+                out.push(RenderedLine::with_inline(
+                    line,
+                    Some(block_hit),
+                    inline_hits,
+                ));
             }
         }
         OnenoteBlockKind::Divider => {
@@ -1627,7 +1624,11 @@ fn render_rich_text_lines(
         } else {
             Vec::new()
         };
-        out.push(RenderedLine::with_inline(line, Some(block_hit), inline_hits));
+        out.push(RenderedLine::with_inline(
+            line,
+            Some(block_hit),
+            inline_hits,
+        ));
     }
 }
 
@@ -1794,7 +1795,11 @@ pub fn block_to_markdown(block: &OnenoteBlock) -> String {
             if !todo_prefix.is_empty() {
                 format!("{indent}{todo_prefix}{}", spans_to_markdown(spans))
             } else if *ordered {
-                format!("{indent}{}. {}", index.unwrap_or(1), spans_to_markdown(spans))
+                format!(
+                    "{indent}{}. {}",
+                    index.unwrap_or(1),
+                    spans_to_markdown(spans)
+                )
             } else {
                 format!("{indent}- {}", spans_to_markdown(spans))
             }
@@ -1813,7 +1818,12 @@ pub fn block_to_markdown(block: &OnenoteBlock) -> String {
             }
             let mut md = Vec::new();
             let h_cells: Vec<String> = (0..cols)
-                .map(|c| headers.get(c).map(|s| spans_to_markdown(s)).unwrap_or_default())
+                .map(|c| {
+                    headers
+                        .get(c)
+                        .map(|s| spans_to_markdown(s))
+                        .unwrap_or_default()
+                })
                 .collect();
             md.push(format!("| {} |", h_cells.join(" | ")));
             md.push(format!("| {} |", vec!["---"; cols].join(" | ")));
@@ -1934,7 +1944,9 @@ mod tests {
             .join("\n");
 
         assert!(plain.contains('┌') && plain.contains('┬') && plain.contains('┐'));
-        assert!(plain.contains("Service") && plain.contains("OneNote") && plain.contains("Deployed"));
+        assert!(
+            plain.contains("Service") && plain.contains("OneNote") && plain.contains("Deployed")
+        );
         assert!(plain.contains('├') && plain.contains('┼') && plain.contains('┤'));
         assert!(plain.contains('└') && plain.contains('┴') && plain.contains('┘'));
     }
@@ -1997,8 +2009,8 @@ mod tests {
             ],
             resources: vec![OnenoteResource {
                 element_id: Some("img:5".to_string()),
-                resource_url:
-                    "https://graph.microsoft.com/v1.0/me/onenote/resources/r1/content".to_string(),
+                resource_url: "https://graph.microsoft.com/v1.0/me/onenote/resources/r1/content"
+                    .to_string(),
                 fullres_url: None,
                 mime_type: "image/png".to_string(),
                 file_name: Some("arch.png".to_string()),
@@ -2009,13 +2021,8 @@ mod tests {
             synced_at: None,
         };
 
-        let (lines, ranges) = build_page_canvas_lines(
-            &detail,
-            Some(1),
-            &HashMap::new(),
-            &Theme::default(),
-            80,
-        );
+        let (lines, ranges) =
+            build_page_canvas_lines(&detail, Some(1), &HashMap::new(), &Theme::default(), 80);
         assert_eq!(ranges.len(), 5);
 
         let all_text: String = lines
@@ -2067,13 +2074,8 @@ mod tests {
             synced_at: None,
         };
 
-        let (lines, ranges) = build_page_canvas_lines(
-            &detail,
-            None,
-            &HashMap::new(),
-            &Theme::default(),
-            80,
-        );
+        let (lines, ranges) =
+            build_page_canvas_lines(&detail, None, &HashMap::new(), &Theme::default(), 80);
         assert!(ranges.is_empty());
         // Skip the 3 header lines (page title `# Fallback Page`, metadata, divider) to inspect body
         let body_text: String = lines
@@ -2088,10 +2090,22 @@ mod tests {
             })
             .collect::<Vec<_>>()
             .join("\n");
-        assert!(body_text.contains("H1"), "expected H1 in fallback:\n{body_text}");
-        assert!(body_text.contains("bold"), "expected bold in fallback:\n{body_text}");
-        assert!(!body_text.contains("# "), "raw '#' leaked in fallback:\n{body_text}");
-        assert!(!body_text.contains("**"), "raw '**' leaked in fallback:\n{body_text}");
+        assert!(
+            body_text.contains("H1"),
+            "expected H1 in fallback:\n{body_text}"
+        );
+        assert!(
+            body_text.contains("bold"),
+            "expected bold in fallback:\n{body_text}"
+        );
+        assert!(
+            !body_text.contains("# "),
+            "raw '#' leaked in fallback:\n{body_text}"
+        );
+        assert!(
+            !body_text.contains("**"),
+            "raw '**' leaked in fallback:\n{body_text}"
+        );
 
         // 2. Outbound Markdown -> OneNote XHTML via pulldown-cmark:
         //    underscore _italic_ / __bold__, backslash escapes, and GFM Callout (> [!note])
@@ -2155,13 +2169,8 @@ mod tests {
         };
 
         let width = 50usize;
-        let (lines, ranges) = build_page_canvas_lines(
-            &detail,
-            None,
-            &HashMap::new(),
-            &Theme::default(),
-            width,
-        );
+        let (lines, ranges) =
+            build_page_canvas_lines(&detail, None, &HashMap::new(), &Theme::default(), width);
         let &(start, end) = ranges.get(&0).expect("heading block range missing");
         let block_lines = &lines[start..end];
 
@@ -2275,7 +2284,9 @@ mod tests {
             .join("\n");
 
         // All 6 columns (headers + cells) must be preserved without right-column clipping.
-        for tok in ["C1", "C2", "C3", "C4", "C5", "C6", "A1", "A3", "A4", "A5", "END6"] {
+        for tok in [
+            "C1", "C2", "C3", "C4", "C5", "C6", "A1", "A3", "A4", "A5", "END6",
+        ] {
             assert!(
                 plain.contains(tok),
                 "missing 6-col table token '{tok}' at width={width}:\n{plain}"
@@ -2307,13 +2318,8 @@ mod tests {
             primary_div_id: None,
             synced_at: None,
         };
-        let (canvas_lines, _) = build_page_canvas_lines(
-            &detail,
-            Some(0),
-            &HashMap::new(),
-            &Theme::default(),
-            width,
-        );
+        let (canvas_lines, _) =
+            build_page_canvas_lines(&detail, Some(0), &HashMap::new(), &Theme::default(), width);
         for (idx, rl) in canvas_lines.iter().enumerate() {
             assert!(
                 rl.line.width() <= width,
@@ -2450,13 +2456,8 @@ mod tests {
             primary_div_id: None,
             synced_at: None,
         };
-        let (empty_lines, _) = build_page_canvas_lines(
-            &empty_detail,
-            None,
-            &HashMap::new(),
-            &Theme::default(),
-            28,
-        );
+        let (empty_lines, _) =
+            build_page_canvas_lines(&empty_detail, None, &HashMap::new(), &Theme::default(), 28);
         for (idx, rl) in empty_lines.iter().enumerate() {
             assert!(
                 rl.line.width() <= 28,

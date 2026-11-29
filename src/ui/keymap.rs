@@ -47,9 +47,10 @@ impl KeyMap {
         if ctrl {
             return match key.code {
                 KeyCode::Char('q') | KeyCode::Char('Q') => Some(KeyCommand::Quit),
-                KeyCode::Char('p') | KeyCode::Char('P') | KeyCode::Char('k') | KeyCode::Char('K') => {
-                    Some(KeyCommand::CommandPalette)
-                }
+                KeyCode::Char('p')
+                | KeyCode::Char('P')
+                | KeyCode::Char('k')
+                | KeyCode::Char('K') => Some(KeyCommand::CommandPalette),
                 KeyCode::Char(',') => Some(KeyCommand::Settings),
                 KeyCode::Char('b') | KeyCode::Char('B') => Some(KeyCommand::ToggleNavRail),
                 KeyCode::Char('d') | KeyCode::Char('D') => Some(KeyCommand::ToggleDensity),
@@ -114,8 +115,14 @@ mod tests {
         let ctrl_r = KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL);
         let f5 = KeyEvent::new(KeyCode::F(5), KeyModifiers::NONE);
 
-        assert_eq!(km.resolve_global(&lower_r, false), Some(KeyCommand::Refresh));
-        assert_eq!(km.resolve_global(&upper_r, false), Some(KeyCommand::Refresh));
+        assert_eq!(
+            km.resolve_global(&lower_r, false),
+            Some(KeyCommand::Refresh)
+        );
+        assert_eq!(
+            km.resolve_global(&upper_r, false),
+            Some(KeyCommand::Refresh)
+        );
         assert_eq!(km.resolve_global(&lower_r, true), None);
         assert_eq!(km.resolve_global(&upper_r, true), None);
 

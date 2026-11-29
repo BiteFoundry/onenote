@@ -111,7 +111,10 @@ impl SearchOverlay {
         let prompt = format!(" / {}", self.query);
         frame.render_widget(
             Paragraph::new(Line::from(vec![
-                Span::styled(prompt, Style::default().fg(theme.fg).add_modifier(Modifier::BOLD)),
+                Span::styled(
+                    prompt,
+                    Style::default().fg(theme.fg).add_modifier(Modifier::BOLD),
+                ),
                 Span::styled("▌", Style::default().fg(theme.accent)),
             ])),
             Rect::new(inner.x, inner.y, inner.width, 1),
@@ -181,7 +184,12 @@ impl SearchOverlay {
                 Paragraph::new(Span::styled(line_text, style)).style(style),
                 Rect::new(inner.x, row_y, inner.width, 1),
             );
-            hitmap.add_line(inner.x, row_y, inner.width, HitTarget::OverlayItem { index: idx });
+            hitmap.add_line(
+                inner.x,
+                row_y,
+                inner.width,
+                HitTarget::OverlayItem { index: idx },
+            );
         }
     }
 }

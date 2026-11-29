@@ -38,15 +38,17 @@ async fn e2e_onenote_crud_xhtml_fts5_resource_download() {
     assert_eq!(notebooks.len(), 1);
     assert_eq!(notebooks[0].display_name, "Engineering");
 
-    let (_nb, sections) = cli::load_onenote_sections(&storage, &graph, Some("Engineering"), true, false)
-        .await
-        .unwrap();
+    let (_nb, sections) =
+        cli::load_onenote_sections(&storage, &graph, Some("Engineering"), true, false)
+            .await
+            .unwrap();
     assert_eq!(sections.len(), 1);
     assert_eq!(sections[0].display_name, "Specs");
 
-    let (_sec, pages) = cli::list_onenote_pages_helper(&storage, &graph, "Engineering/Specs", 20, true, false)
-        .await
-        .unwrap();
+    let (_sec, pages) =
+        cli::list_onenote_pages_helper(&storage, &graph, "Engineering/Specs", 20, true, false)
+            .await
+            .unwrap();
     assert_eq!(pages.len(), 1);
     assert_eq!(pages[0].title, "Architecture Spec");
 
@@ -88,15 +90,10 @@ async fn e2e_onenote_crud_xhtml_fts5_resource_download() {
     .unwrap();
     assert!(after_update.body_plain.contains("Updated Block Copy"));
 
-    let after_append = cli::append_onenote_page_helper(
-        &storage,
-        &graph,
-        "me|page-1",
-        "Appended Section",
-        &[],
-    )
-    .await
-    .unwrap();
+    let after_append =
+        cli::append_onenote_page_helper(&storage, &graph, "me|page-1", "Appended Section", &[])
+            .await
+            .unwrap();
     assert!(after_append.body_plain.contains("Appended Section"));
 
     // 6. Resource download returns canonical `{ ok, path, file_name, mime_type, size_bytes, is_image }`
@@ -183,7 +180,9 @@ async fn e2e_http_serve_and_mcp_tools() {
 
     // Authorized notebooks, sections, pages, resource download
     let nb_resp: Value = http
-        .get(format!("http://{api_addr}/v1/onenote/notebooks?refresh=true"))
+        .get(format!(
+            "http://{api_addr}/v1/onenote/notebooks?refresh=true"
+        ))
         .header("x-api-key", "secret-key")
         .send()
         .await
@@ -378,12 +377,10 @@ async fn e2e_http_serve_and_mcp_tools() {
     .await
     .unwrap();
     assert_eq!(mcp_search["result"]["isError"], false);
-    assert!(
-        !mcp_search["result"]["structuredContent"]["hits"]
-            .as_array()
-            .unwrap()
-            .is_empty()
-    );
+    assert!(!mcp_search["result"]["structuredContent"]["hits"]
+        .as_array()
+        .unwrap()
+        .is_empty());
 
     // Call MCP `delete_page` without confirm: true -> must return isError: true
     let mcp_del_guard = mcp::handle_request_value(
@@ -416,9 +413,10 @@ async fn e2e_cli_default_zero_ttl_fetches_fresh_and_cached_flag_uses_cache() {
     assert_eq!(cfg.cli_cache_ttl_secs, 0);
 
     // 1. Default invocation (cli_cache_ttl_secs = 0, refresh = false, cached = false) fetches 1 notebook
-    let first = cli::load_onenote_notebooks_with_cache(&storage, &graph, false, false, false, false)
-        .await
-        .unwrap();
+    let first =
+        cli::load_onenote_notebooks_with_cache(&storage, &graph, false, false, false, false)
+            .await
+            .unwrap();
     assert_eq!(first.len(), 1);
     assert_eq!(*mock_state.notebook_list_hits.lock().unwrap(), 1);
 
@@ -456,29 +454,17 @@ async fn e2e_cli_default_zero_ttl_fetches_fresh_and_cached_flag_uses_cache() {
 
     // 4. --cached on an EMPTY cache falls back to Graph (unlike --offline which stays network-free)
     let empty_storage = Storage::open_in_memory().unwrap();
-    let offline_empty = cli::load_onenote_notebooks_with_cache(
-        &empty_storage,
-        &graph,
-        false,
-        false,
-        true,
-        false,
-    )
-    .await
-    .unwrap();
+    let offline_empty =
+        cli::load_onenote_notebooks_with_cache(&empty_storage, &graph, false, false, true, false)
+            .await
+            .unwrap();
     assert!(offline_empty.is_empty());
     assert_eq!(*mock_state.notebook_list_hits.lock().unwrap(), 2);
 
-    let cached_fallback = cli::load_onenote_notebooks_with_cache(
-        &empty_storage,
-        &graph,
-        false,
-        false,
-        false,
-        true,
-    )
-    .await
-    .unwrap();
+    let cached_fallback =
+        cli::load_onenote_notebooks_with_cache(&empty_storage, &graph, false, false, false, true)
+            .await
+            .unwrap();
     assert_eq!(cached_fallback.len(), 3);
     assert_eq!(*mock_state.notebook_list_hits.lock().unwrap(), 3);
 
@@ -518,10 +504,9 @@ async fn e2e_cli_default_zero_ttl_fetches_fresh_and_cached_flag_uses_cache() {
     let ttl_storage = Storage::open_in_memory().unwrap();
 
     // Fetch personal notebooks (populates personal cursor only)
-    let personal_nbs =
-        cli::load_onenote_notebooks(&ttl_storage, &ttl_graph, false, false, false)
-            .await
-            .unwrap();
+    let personal_nbs = cli::load_onenote_notebooks(&ttl_storage, &ttl_graph, false, false, false)
+        .await
+        .unwrap();
     assert_eq!(personal_nbs.len(), 3);
     let hits_after_personal = *mock_state.notebook_list_hits.lock().unwrap();
 
@@ -537,10 +522,9 @@ async fn e2e_cli_default_zero_ttl_fetches_fresh_and_cached_flag_uses_cache() {
     );
 
     // Now request --include-teams -> must fetch group notebooks instead of returning personal-only cache
-    let with_teams =
-        cli::load_onenote_notebooks(&ttl_storage, &ttl_graph, true, false, false)
-            .await
-            .unwrap();
+    let with_teams = cli::load_onenote_notebooks(&ttl_storage, &ttl_graph, true, false, false)
+        .await
+        .unwrap();
     assert_eq!(with_teams.len(), 4);
     assert!(with_teams.iter().any(|n| n.id == "nb-team-1"));
     assert_eq!(
@@ -550,7 +534,6 @@ async fn e2e_cli_default_zero_ttl_fetches_fresh_and_cached_flag_uses_cache() {
 
     server.abort();
 }
-
 
 /// NEW-01: the HTTP API must not be reachable from a web page (cross-origin
 /// requests, DNS rebinding) and must not act without the API key.

@@ -50,11 +50,17 @@ async fn run_edit(id: &str, mut request: Value) -> Result<Value> {
     .join("System32/WindowsPowerShell/v1.0/powershell.exe");
     let mut cmd = std::process::Command::new(shell);
     cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
-    cmd.args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Sta", "-Command"])
-        .arg(include_str!("desktop.ps1"))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    cmd.args([
+        "-NoLogo",
+        "-NoProfile",
+        "-NonInteractive",
+        "-Sta",
+        "-Command",
+    ])
+    .arg(include_str!("desktop.ps1"))
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped());
     let mut child = Command::from(cmd)
         .kill_on_drop(true)
         .spawn()

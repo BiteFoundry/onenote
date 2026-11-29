@@ -101,9 +101,12 @@ impl GraphClient {
         if trimmed.is_empty() {
             bail!("OneNote resource URL is empty.");
         }
-        tokio::fs::create_dir_all(dest_dir)
-            .await
-            .with_context(|| format!("Failed to create download directory: {}", dest_dir.display()))?;
+        tokio::fs::create_dir_all(dest_dir).await.with_context(|| {
+            format!(
+                "Failed to create download directory: {}",
+                dest_dir.display()
+            )
+        })?;
 
         let raw_name = file_name_hint
             .map(str::trim)
@@ -173,11 +176,11 @@ pub(crate) fn is_raster_image_resource(
 
 fn derive_resource_filename(url_or_path: &str, mime_hint: Option<&str>) -> Option<String> {
     let without_query = url_or_path.split(['?', '#']).next()?;
-    let segments: Vec<&str> = without_query
-        .split('/')
-        .filter(|s| !s.is_empty())
-        .collect();
-    if let Some(pos) = segments.iter().position(|s| s.eq_ignore_ascii_case("resources")) {
+    let segments: Vec<&str> = without_query.split('/').filter(|s| !s.is_empty()).collect();
+    if let Some(pos) = segments
+        .iter()
+        .position(|s| s.eq_ignore_ascii_case("resources"))
+    {
         if let Some(res_id) = segments.get(pos + 1) {
             let ext = mime_hint
                 .and_then(extension_for_content_type)
@@ -481,10 +484,7 @@ mod tests {
             base,
             "https://cdn.microsoft.com/file.bin"
         ));
-        assert!(!should_send_bearer(
-            base,
-            "https://evil.example.com/steal"
-        ));
+        assert!(!should_send_bearer(base, "https://evil.example.com/steal"));
         assert!(!should_send_bearer(base, "//evil.example.com/x.png"));
         assert!(!should_send_bearer(
             base,
@@ -532,7 +532,11 @@ mod tests {
         std::fs::write(&svg_path, svg_bytes).unwrap();
         let (hdr, sniffed) = sniff_file_header_and_mime(&svg_path).await;
         assert_eq!(sniffed, Some("image/svg+xml"));
-        assert!(is_raster_image_resource("image/svg+xml", "diagram.svg", &hdr));
+        assert!(is_raster_image_resource(
+            "image/svg+xml",
+            "diagram.svg",
+            &hdr
+        ));
 
         // 2. HTML error/login page disguised as .png must still be rejected
         let html_path = dir.path().join("photo.png");
@@ -540,8 +544,16 @@ mod tests {
         std::fs::write(&html_path, html_bytes).unwrap();
         let (html_hdr, html_sniffed) = sniff_file_header_and_mime(&html_path).await;
         assert_eq!(html_sniffed, Some("text/html"));
-        assert!(!is_raster_image_resource("image/png", "photo.png", &html_hdr));
-        assert!(!is_raster_image_resource("text/html", "photo.png", &html_hdr));
+        assert!(!is_raster_image_resource(
+            "image/png",
+            "photo.png",
+            &html_hdr
+        ));
+        assert!(!is_raster_image_resource(
+            "text/html",
+            "photo.png",
+            &html_hdr
+        ));
 
         // 3. Valid raster PNG is accepted
         let png_path = dir.path().join("real.png");
@@ -568,7 +580,10 @@ mod tests {
         let img = image::RgbaImage::from_pixel(2, 2, image::Rgba([220, 40, 80, 255]));
         let mut png_bytes = Vec::new();
         image::DynamicImage::ImageRgba8(img)
-            .write_to(&mut std::io::Cursor::new(&mut png_bytes), image::ImageFormat::Png)
+            .write_to(
+                &mut std::io::Cursor::new(&mut png_bytes),
+                image::ImageFormat::Png,
+            )
             .unwrap();
         let b64 = base64::engine::general_purpose::STANDARD.encode(&png_bytes);
         let data_uri = format!("data:image/png;base64,{b64}");

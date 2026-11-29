@@ -14,8 +14,7 @@ fn parses_default_tui_and_core_onenote_commands() {
     let cli = Cli::try_parse_from(["onenote"]).unwrap();
     assert!(cli.command.is_none());
 
-    let cli = Cli::try_parse_from(["onenote", "notebooks", "--include-teams", "--json"])
-        .unwrap();
+    let cli = Cli::try_parse_from(["onenote", "notebooks", "--include-teams", "--json"]).unwrap();
     assert!(matches!(
         cli.command.unwrap(),
         Command::Notebooks {
@@ -46,8 +45,8 @@ fn parses_default_tui_and_core_onenote_commands() {
         }
     ));
 
-    let cli = Cli::try_parse_from(["onenote", "resource", "me|p1", "--index", "0", "--json"])
-        .unwrap();
+    let cli =
+        Cli::try_parse_from(["onenote", "resource", "me|p1", "--index", "0", "--json"]).unwrap();
     assert!(matches!(
         cli.command.unwrap(),
         Command::Resource {
@@ -96,9 +95,7 @@ fn parses_default_tui_and_core_onenote_commands() {
         }
         other => panic!("unexpected command: {other:?}"),
     }
-    assert!(
-        Cli::try_parse_from(["onenote", "serve", "--token", "k", "--allow-keyless"]).is_err()
-    );
+    assert!(Cli::try_parse_from(["onenote", "serve", "--token", "k", "--allow-keyless"]).is_err());
 
     let cli = Cli::try_parse_from(["onenote", "update", "--check", "--json"]).unwrap();
     assert!(matches!(
@@ -138,8 +135,7 @@ fn parses_hyphen_values_across_free_text_commands() {
     const KO_TWO_LINE: &str = "- 첫째 항목\n- 둘째 항목";
 
     // 1. create positional body + --title (Korean, two-line list, trailing --json)
-    let cli = Cli::try_parse_from(["onenote", "create", "sec", "--title", "Test", ITEM])
-        .unwrap();
+    let cli = Cli::try_parse_from(["onenote", "create", "sec", "--title", "Test", ITEM]).unwrap();
     assert!(matches!(
         cli.command.unwrap(),
         Command::Create {
@@ -329,15 +325,8 @@ fn parses_hyphen_values_across_free_text_commands() {
     ));
 
     // 5. section & notebook names + search
-    let cli = Cli::try_parse_from([
-        "onenote",
-        "rename-section",
-        "sec",
-        "--name",
-        ITEM,
-        "--json",
-    ])
-    .unwrap();
+    let cli = Cli::try_parse_from(["onenote", "rename-section", "sec", "--name", ITEM, "--json"])
+        .unwrap();
     assert!(matches!(
         cli.command.unwrap(),
         Command::RenameSection {
@@ -347,8 +336,7 @@ fn parses_hyphen_values_across_free_text_commands() {
         } if section == "sec" && name == ITEM
     ));
 
-    let cli =
-        Cli::try_parse_from(["onenote", "create-section", "nb", ITEM, "--json"]).unwrap();
+    let cli = Cli::try_parse_from(["onenote", "create-section", "nb", ITEM, "--json"]).unwrap();
     assert!(matches!(
         cli.command.unwrap(),
         Command::CreateSection {
@@ -446,7 +434,9 @@ fn preserves_known_flags_help_and_missing_value_errors() {
     // Actual help invocations (standalone and trailing after completed hyphen values) return DisplayHelp
     for argv in [
         vec!["onenote", "create", "--help"],
-        vec!["onenote", "create", "sec", "--title", "Test", ITEM, "--help"],
+        vec![
+            "onenote", "create", "sec", "--title", "Test", ITEM, "--help",
+        ],
         vec!["onenote", "create", "sec", "--title", ITEM, "--help"],
         vec!["onenote", "append", "--help"],
         vec!["onenote", "append", "page", ITEM, "--help"],
@@ -546,9 +536,19 @@ fn preserves_known_flags_help_and_missing_value_errors() {
         vec!["onenote", "search", "--json"],
         vec!["onenote", "search", "--dry-run"],
         // Non-free-text fields keep their existing strict parsers
-        vec!["onenote", "create", "sec", "--title", "Test", "--level", "-1"],
+        vec![
+            "onenote", "create", "sec", "--title", "Test", "--level", "-1",
+        ],
         vec!["onenote", "read", "page", "--format", "-bad"],
-        vec!["onenote", "update", "page", "--block-id", "-bad", "--body", "Text"],
+        vec![
+            "onenote",
+            "update",
+            "page",
+            "--block-id",
+            "-bad",
+            "--body",
+            "Text",
+        ],
     ] {
         let err = Cli::try_parse_from(argv.clone()).unwrap_err();
         assert_ne!(
@@ -568,7 +568,15 @@ fn skips_second_clap_command_tree_when_argv_has_no_hyphen_text_candidates() {
     for ordinary in [
         &["onenote"][..],
         &["onenote", "notebooks", "--include-teams", "--json"][..],
-        &["onenote", "create", "sec", "--title", "RFC-01", "# Heading", "--json"][..],
+        &[
+            "onenote",
+            "create",
+            "sec",
+            "--title",
+            "RFC-01",
+            "# Heading",
+            "--json",
+        ][..],
         &["onenote", "create", "sec", "--title=- 목록 항목", "--json"][..],
         &["onenote", "append", "page", "Plain body", "--json"][..],
         &["onenote", "append", "page", "--", "- 목록 항목"][..],
@@ -612,8 +620,7 @@ fn read_json_parse_forms() {
         }
     ));
 
-    let cli =
-        Cli::try_parse_from(["onenote", "read", "p", "--format", "md", "--json"]).unwrap();
+    let cli = Cli::try_parse_from(["onenote", "read", "p", "--format", "md", "--json"]).unwrap();
     assert!(matches!(
         cli.command.unwrap(),
         Command::Read {
@@ -639,10 +646,8 @@ fn read_json_shape_matrix() {
 #[test]
 fn read_full_conflicts_with_compact() {
     use clap::error::ErrorKind;
-    let err = Cli::try_parse_from([
-        "onenote", "read", "p", "--json", "--compact", "--full",
-    ])
-    .unwrap_err();
+    let err =
+        Cli::try_parse_from(["onenote", "read", "p", "--json", "--compact", "--full"]).unwrap_err();
     assert_eq!(err.kind(), ErrorKind::ArgumentConflict);
 }
 
@@ -658,11 +663,15 @@ fn read_selectors_require_json() {
 
 #[test]
 fn read_format_with_json_parses() {
-    assert!(
-        Cli::try_parse_from(["onenote", "read", "p", "--format", "xhtml", "--json"]).is_ok()
-    );
+    assert!(Cli::try_parse_from(["onenote", "read", "p", "--format", "xhtml", "--json"]).is_ok());
     assert!(Cli::try_parse_from([
-        "onenote", "read", "p", "--format", "xhtml", "--json", "--compact",
+        "onenote",
+        "read",
+        "p",
+        "--format",
+        "xhtml",
+        "--json",
+        "--compact",
     ])
     .is_ok());
     assert!(Cli::try_parse_from(["onenote", "read", "p", "--format", "bogus"]).is_err());
@@ -673,8 +682,7 @@ fn list_limit_bounds() {
     assert!(Cli::try_parse_from(["onenote", "sections", "--limit", "0"]).is_err());
     assert!(Cli::try_parse_from(["onenote", "sections", "--limit", "1001"]).is_err());
     assert!(
-        Cli::try_parse_from(["onenote", "sections", "--limit", "1000", "--cursor", "5"])
-            .is_ok()
+        Cli::try_parse_from(["onenote", "sections", "--limit", "1000", "--cursor", "5"]).is_ok()
     );
     assert!(Cli::try_parse_from(["onenote", "sections", "--cursor", "x"]).is_err());
 }
@@ -767,8 +775,14 @@ fn compact_page_json_keys() {
         .unwrap()
         .contains("\"compact\":false"));
 
-    assert_eq!(page_content_json(&detail, false, PageSurface::Cli), json!(detail));
-    assert_eq!(page_content_json(&detail, false, PageSurface::Mcp), json!(detail));
+    assert_eq!(
+        page_content_json(&detail, false, PageSurface::Cli),
+        json!(detail)
+    );
+    assert_eq!(
+        page_content_json(&detail, false, PageSurface::Mcp),
+        json!(detail)
+    );
 }
 
 #[test]

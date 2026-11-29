@@ -35,11 +35,16 @@ pub async fn load_onenote_notebooks_with_cache(
     offline: bool,
     cached: bool,
 ) -> Result<Vec<OnenoteNotebook>> {
-    Ok(
-        load_onenote_notebooks_with_warnings(storage, graph, include_teams, refresh, offline, cached)
-            .await?
-            .0,
+    Ok(load_onenote_notebooks_with_warnings(
+        storage,
+        graph,
+        include_teams,
+        refresh,
+        offline,
+        cached,
     )
+    .await?
+    .0)
 }
 
 /// Like [`load_onenote_notebooks_with_cache`], plus warnings about notebooks
@@ -90,7 +95,10 @@ async fn load_onenote_notebooks_inner(
         if include_teams {
             items
         } else {
-            items.into_iter().filter(|n| n.scope.is_personal()).collect()
+            items
+                .into_iter()
+                .filter(|n| n.scope.is_personal())
+                .collect()
         }
     };
 
@@ -104,8 +112,16 @@ async fn load_onenote_notebooks_inner(
         if !filtered.is_empty() {
             if cached {
                 let teams_synced = !include_teams
-                    || storage.get_sync_cursor(CURSOR_NOTEBOOKS_ALL).ok().flatten().is_some()
-                    || storage.get_sync_cursor(CURSOR_HIERARCHY).ok().flatten().is_some()
+                    || storage
+                        .get_sync_cursor(CURSOR_NOTEBOOKS_ALL)
+                        .ok()
+                        .flatten()
+                        .is_some()
+                    || storage
+                        .get_sync_cursor(CURSOR_HIERARCHY)
+                        .ok()
+                        .flatten()
+                        .is_some()
                     || filtered.iter().any(|n| !n.scope.is_personal());
                 if teams_synced {
                     return Ok(filtered);
@@ -157,9 +173,15 @@ pub async fn load_onenote_sections_with_cache(
     offline: bool,
     cached: bool,
 ) -> Result<(Option<OnenoteNotebook>, Vec<OnenoteSection>)> {
-    let (nb, sections, _warnings) =
-        load_onenote_sections_with_warnings(storage, graph, notebook_query, refresh, offline, cached)
-            .await?;
+    let (nb, sections, _warnings) = load_onenote_sections_with_warnings(
+        storage,
+        graph,
+        notebook_query,
+        refresh,
+        offline,
+        cached,
+    )
+    .await?;
     Ok((nb, sections))
 }
 
@@ -360,14 +382,9 @@ pub async fn list_onenote_pages_with_cache(
     offline: bool,
     cached: bool,
 ) -> Result<(OnenoteSection, Vec<OnenotePageSummary>, Option<bool>)> {
-    let mut sec = resolve_onenote_section_query_with_refresh(
-        storage,
-        graph,
-        section_query,
-        offline,
-        refresh,
-    )
-    .await?;
+    let mut sec =
+        resolve_onenote_section_query_with_refresh(storage, graph, section_query, offline, refresh)
+            .await?;
     if limit == 0 {
         return Ok((sec, Vec::new(), None));
     }

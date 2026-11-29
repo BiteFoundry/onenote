@@ -29,8 +29,8 @@ use crate::ui::{
         attachments::AttachmentsState, command_palette::CommandPalette, confirm::ConfirmDialog,
         context_menu::ContextMenu, file_picker::FilePickerOverlay,
         html_preview::HtmlPreviewOverlay, image_preview::ImagePreviewOverlay,
-        links::LinkExtractorOverlay, onenote_form::OnenoteFormOverlay,
-        path_input::PathInputState, search::SearchOverlay, settings::SettingsState,
+        links::LinkExtractorOverlay, onenote_form::OnenoteFormOverlay, path_input::PathInputState,
+        search::SearchOverlay, settings::SettingsState,
     },
 };
 
@@ -323,9 +323,14 @@ impl HelpOverlay {
             Line::from("  Ctrl+P / Ctrl+K       Unified Command Palette & Omni-Switcher"),
             Line::from("  /                     Search OneNote pages (SQLite FTS5)"),
             Line::from(""),
-            Line::from(Span::styled("OneNote Authoring & Actions", theme.title(true))),
+            Line::from(Span::styled(
+                "OneNote Authoring & Actions",
+                theme.title(true),
+            )),
             Line::from("  n                     Create new page (Markdown + Ctrl+V image)"),
-            Line::from("  a                     Append Markdown block (Ctrl+V image · Ctrl+F file)"),
+            Line::from(
+                "  a                     Append Markdown block (Ctrl+V image · Ctrl+F file)",
+            ),
             Line::from("  e / Enter             Edit selected block surgically"),
             Line::from("  Space / x             Toggle selected to-do checkbox"),
             Line::from("  B / S                 Create new notebook / section"),

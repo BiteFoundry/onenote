@@ -2217,11 +2217,7 @@ impl OnenoteXhtmlCompiler {
                 self.append_block_html("<hr />");
             }
             Event::TaskListMarker(checked) => {
-                let tag = if checked {
-                    "to-do:completed"
-                } else {
-                    "to-do"
-                };
+                let tag = if checked { "to-do:completed" } else { "to-do" };
                 for frame in self.frames.iter_mut().rev() {
                     if let ContainerFrame::ListItem(item) = frame {
                         if item.task_tag.is_none() {
@@ -2295,7 +2291,9 @@ impl OnenoteXhtmlCompiler {
             Tag::Paragraph => {
                 let allow_tag_split = self.frames.is_empty();
                 self.frames
-                    .push(ContainerFrame::Paragraph(ParagraphState::new(allow_tag_split)));
+                    .push(ContainerFrame::Paragraph(ParagraphState::new(
+                        allow_tag_split,
+                    )));
             }
             Tag::Heading { level, .. } => {
                 let lvl = match level {
@@ -2315,14 +2313,15 @@ impl OnenoteXhtmlCompiler {
                 }));
             }
             Tag::BlockQuote(kind) => {
-                self.frames.push(ContainerFrame::BlockQuote(BlockQuoteState {
-                    kind,
-                    buf: String::new(),
-                    para_count: 0,
-                    has_non_para_block: false,
-                    first_para_inner: None,
-                    seen_any_content: false,
-                }));
+                self.frames
+                    .push(ContainerFrame::BlockQuote(BlockQuoteState {
+                        kind,
+                        buf: String::new(),
+                        para_count: 0,
+                        has_non_para_block: false,
+                        first_para_inner: None,
+                        seen_any_content: false,
+                    }));
             }
             Tag::CodeBlock(kind) => {
                 let lang = match kind {
@@ -2741,7 +2740,9 @@ impl OnenoteXhtmlCompiler {
     }
 }
 
-fn gfm_callout_style(kind: BlockQuoteKind) -> (&'static str, &'static str, &'static str, &'static str) {
+fn gfm_callout_style(
+    kind: BlockQuoteKind,
+) -> (&'static str, &'static str, &'static str, &'static str) {
     match kind {
         BlockQuoteKind::Note => ("note", "NOTE", "#0969da", "#ddf4ff"),
         BlockQuoteKind::Tip => ("tip", "TIP", "#1a7f37", "#dafbe1"),
@@ -4020,7 +4021,9 @@ fn rewrite_todo_raw_html(raw: &str, completed: bool) -> Option<String> {
         }
         if let Some(child_tag) = parse_opening_tag_at(raw, tag_start) {
             let child_name = &raw[child_tag.name_start..child_tag.name_end];
-            if depth == 0 && (child_name.eq_ignore_ascii_case("span") || child_name.eq_ignore_ascii_case("p")) {
+            if depth == 0
+                && (child_name.eq_ignore_ascii_case("span") || child_name.eq_ignore_ascii_case("p"))
+            {
                 if let Some(dt_attr) = child_tag
                     .attrs
                     .iter()
@@ -4205,7 +4208,11 @@ fn rewrite_opening_tag_data_tag(raw: &str, mode: TagRewriteMode<'_>) -> Option<S
             escape_xml_attr(&val),
             &raw[attr.attr_end..]
         )),
-        (Some(attr), None) => Some(format!("{}{}", &raw[..attr.ws_start], &raw[attr.attr_end..])),
+        (Some(attr), None) => Some(format!(
+            "{}{}",
+            &raw[..attr.ws_start],
+            &raw[attr.attr_end..]
+        )),
         (None, Some(val)) => {
             if close_bracket_start > 0 && bytes[close_bracket_start - 1].is_ascii_whitespace() {
                 Some(format!(
@@ -4420,7 +4427,10 @@ mod tests {
         // 6: Table, 7: CodeBlock, 8: Image, 9: Attachment, 10: Divider
         assert_eq!(detail.blocks.len(), 11);
 
-        assert_eq!(detail.blocks[0].element_id.as_deref(), Some("h1:{guid}{10}"));
+        assert_eq!(
+            detail.blocks[0].element_id.as_deref(),
+            Some("h1:{guid}{10}")
+        );
         assert_eq!(detail.blocks[0].tag, Some(OnenoteTagKind::Important));
         assert!(matches!(
             detail.blocks[0].kind,
@@ -4459,7 +4469,10 @@ mod tests {
         if let OnenoteBlockKind::ListItem { spans, .. } = &detail.blocks[3].kind {
             assert_eq!(spans_to_plain(spans), "상위 항목");
         }
-        assert_eq!(detail.blocks[4].element_id.as_deref(), Some("li:{guid}{23}"));
+        assert_eq!(
+            detail.blocks[4].element_id.as_deref(),
+            Some("li:{guid}{23}")
+        );
         assert_eq!(
             detail.blocks[4].tag,
             Some(OnenoteTagKind::Todo { completed: false })
@@ -4545,7 +4558,9 @@ mod tests {
 
         assert!(matches!(detail.blocks[10].kind, OnenoteBlockKind::Divider));
         assert!(detail.body_markdown.contains("- [ ] XHTML 파서 작성"));
-        assert!(detail.body_markdown.contains("- [x] <u>*모델 정의*</u> 확정"));
+        assert!(detail
+            .body_markdown
+            .contains("- [x] <u>*모델 정의*</u> 확정"));
         assert!(detail.body_plain.contains("[Attachment: spec.pdf]"));
     }
 
@@ -4569,7 +4584,9 @@ mod tests {
         assert_eq!(cmd1.target, "p:{33f8a242-1234}{40}");
         assert_eq!(cmd1.action, "replace");
         assert!(cmd1.content.contains(r#"data-custom-data-tag="keep""#));
-        assert!(cmd1.content.contains(r#"data-tag="to-do:completed,important""#));
+        assert!(cmd1
+            .content
+            .contains(r#"data-tag="to-do:completed,important""#));
         assert!(cmd1
             .content
             .contains(r#"<a href="https://example.com?a=1&amp;b=2"><b>체크리스트</b></a>"#));
@@ -4598,8 +4615,7 @@ mod tests {
         };
         assert!(build_toggle_todo_patch(&heading_block).is_none());
 
-        let set_cmd =
-            build_set_tag_patch(&heading_block, Some(OnenoteTagKind::Question)).unwrap();
+        let set_cmd = build_set_tag_patch(&heading_block, Some(OnenoteTagKind::Question)).unwrap();
         assert_eq!(
             set_cmd.content,
             r#"<h1 id="h1:{1}{2}" data-tag="question">제목</h1>"#
@@ -4674,7 +4690,9 @@ let ok = 1 < 2 && 3 > 1;
         assert!(xhtml_frag.contains(
             r#"<pre><code class="language-rust">let ok = 1 &lt; 2 &amp;&amp; 3 &gt; 1;</code></pre>"#
         ));
-        assert!(xhtml_frag.contains("첫 줄<br />둘째 줄 <code>&lt;unsafe&gt;</code> &lt;raw-xss&gt;"));
+        assert!(
+            xhtml_frag.contains("첫 줄<br />둘째 줄 <code>&lt;unsafe&gt;</code> &lt;raw-xss&gt;")
+        );
         assert!(!xhtml_frag.contains("<raw-xss>"));
         assert!(xhtml_frag.contains("<hr />"));
         assert!(xhtml_frag.contains(r#"<p><img src="name:shot1" alt="preview.png" /></p>"#));
@@ -4782,8 +4800,8 @@ let ok = 1 < 2 && 3 > 1;
             sample_summary("Dup reversed"),
             r#"<html><body><div id="div:1"><p id="p:test">alpha <b>beta</b> / alpha beta</p></div></body></html>"#,
         );
-        let err = build_replace_block_text_patch(&rev_detail, "p:test", "alpha beta", "NEW")
-            .unwrap_err();
+        let err =
+            build_replace_block_text_patch(&rev_detail, "p:test", "alpha beta", "NEW").unwrap_err();
         assert!(err.to_string().contains("ambiguous"));
 
         // 2. Single occurrence spanning a formatting boundary must be rejected.
@@ -4866,7 +4884,8 @@ let ok = 1 < 2 && 3 > 1;
     }
 
     #[test]
-    fn implicit_page_update_keeps_exact_node_alignment_while_explicit_block_replace_rejects_visible_duplicate() {
+    fn implicit_page_update_keeps_exact_node_alignment_while_explicit_block_replace_rejects_visible_duplicate(
+    ) {
         // Single-div page: explicit block replace rejects the visible duplicate across <b>,
         // while implicit full-page Markdown update keeps exact-node replacement on p:test
         // instead of falling back to replacing div:only structurally.
@@ -4971,12 +4990,13 @@ let ok = 1 < 2 && 3 > 1;
             .strip_prefix("multipart/form-data; boundary=")
             .expect("expected multipart content-type");
         let multi_lossy = String::from_utf8_lossy(&bytes_multi);
-        assert!(multi_lossy.contains(&format!("--{boundary}\r\nContent-Disposition: form-data; name=\"Presentation\"")));
+        assert!(multi_lossy.contains(&format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"Presentation\""
+        )));
         assert!(multi_lossy.contains("Content-Type: application/xhtml+xml; charset=utf-8"));
         assert!(multi_lossy.contains("src=\"name:part1\""));
-        assert!(multi_lossy.contains(
-            "Content-Disposition: form-data; name=\"part1\"; filename=\"diagram.png\""
-        ));
+        assert!(multi_lossy
+            .contains("Content-Disposition: form-data; name=\"part1\"; filename=\"diagram.png\""));
         assert!(multi_lossy.ends_with(&format!("--{boundary}--\r\n")));
 
         // 3. Append payload: JSON without images, Multipart with images
@@ -4987,7 +5007,10 @@ let ok = 1 < 2 && 3 > 1;
         assert_eq!(parsed_cmds.len(), 1);
         assert_eq!(parsed_cmds[0].target, "div:{abc}{32}");
         assert_eq!(parsed_cmds[0].action, "append");
-        assert_eq!(parsed_cmds[0].content, r#"<p data-tag="to-do">추가 할일</p>"#);
+        assert_eq!(
+            parsed_cmds[0].content,
+            r#"<p data-tag="to-do">추가 할일</p>"#
+        );
 
         let (append_mp, append_mp_ct) =
             build_append_markdown_payload(None, "캡처 첨부", std::slice::from_ref(&img));
@@ -5088,13 +5111,22 @@ let ok = 1 < 2 && 3 > 1;
         let detail = parse_onenote_page_xhtml(sample_summary("B05"), xhtml);
         assert_eq!(detail.blocks[0].element_id.as_deref(), Some("table:outer"));
         if let OnenoteBlockKind::Table { rows, .. } = &detail.blocks[0].kind {
-            assert_eq!(rows.len(), 1, "outer table must not collect inner table rows");
+            assert_eq!(
+                rows.len(),
+                1,
+                "outer table must not collect inner table rows"
+            );
         } else {
             panic!("expected outer table first");
         }
         let md = &detail.body_markdown;
-        assert!(md.find("앞").unwrap() < md.find("![Diagram](https://example.invalid/r1)").unwrap());
-        assert!(md.find("![Diagram](https://example.invalid/r1)").unwrap() < md.find("INNERCELLZEBRA 77").unwrap());
+        assert!(
+            md.find("앞").unwrap() < md.find("![Diagram](https://example.invalid/r1)").unwrap()
+        );
+        assert!(
+            md.find("![Diagram](https://example.invalid/r1)").unwrap()
+                < md.find("INNERCELLZEBRA 77").unwrap()
+        );
         assert!(md.find("INNERCELLZEBRA 77").unwrap() < md.find("Deep Row").unwrap());
         assert!(md.find("Deep Row").unwrap() < md.find("뒤").unwrap());
         assert_eq!(md.matches("INNERCELLZEBRA").count(), 1);
@@ -5102,7 +5134,10 @@ let ok = 1 < 2 && 3 > 1;
 
         // li>span with nested ul preserves nested ul & important tag while targeting li:s
         let span_blk = find_block_by_element_id(&detail, "li:s").unwrap();
-        assert_eq!(span_blk.tag, Some(OnenoteTagKind::Todo { completed: false }));
+        assert_eq!(
+            span_blk.tag,
+            Some(OnenoteTagKind::Todo { completed: false })
+        );
         let patch_s = build_todo_state_patch(span_blk, true).unwrap();
         assert_eq!(patch_s.target, "li:s");
         assert_eq!(
@@ -5114,7 +5149,10 @@ let ok = 1 < 2 && 3 > 1;
 
         // li>p without id falls back to li:p_noid
         let p_noid_blk = find_block_by_element_id(&detail, "li:p_noid").unwrap();
-        assert_eq!(p_noid_blk.tag, Some(OnenoteTagKind::Todo { completed: false }));
+        assert_eq!(
+            p_noid_blk.tag,
+            Some(OnenoteTagKind::Todo { completed: false })
+        );
         let patch_pn = build_todo_state_patch(p_noid_blk, true).unwrap();
         assert_eq!(patch_pn.target, "li:p_noid");
         assert_eq!(
@@ -5164,7 +5202,10 @@ let ok = 1 < 2 && 3 > 1;
 
         // Image form with balanced parens.
         let html = markdown_to_onenote_html_fragment("![alt](https://h/a_(1).png)", &[]);
-        assert_eq!(html, r#"<p><img src="https://h/a_(1).png" alt="alt" /></p>"#);
+        assert_eq!(
+            html,
+            r#"<p><img src="https://h/a_(1).png" alt="alt" /></p>"#
+        );
 
         // Empty URL does not emit an unsafe empty <a>.
         let html = markdown_to_onenote_html_fragment("[a]()", &[]);
@@ -5211,8 +5252,14 @@ let ok = 1 < 2 && 3 > 1;
         let plain = &parsed.body_plain;
         let md = &parsed.body_markdown;
 
-        assert!(plain.contains("Visible"), "expected Visible in plain: {plain}");
-        assert!(plain.contains("CellVisible"), "expected CellVisible in plain: {plain}");
+        assert!(
+            plain.contains("Visible"),
+            "expected Visible in plain: {plain}"
+        );
+        assert!(
+            plain.contains("CellVisible"),
+            "expected CellVisible in plain: {plain}"
+        );
         for leaked in [
             "meta",
             "secret",

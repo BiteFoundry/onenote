@@ -109,7 +109,9 @@ impl AppState {
                 mime_type,
                 html,
             } => {
-                self.handle_html_resource_loaded(ui, task_id, seq, page_key, title, mime_type, html);
+                self.handle_html_resource_loaded(
+                    ui, task_id, seq, page_key, title, mime_type, html,
+                );
             }
             UiMsg::HtmlServed { url } => match open::that(&url) {
                 Ok(()) => ui.success(format!("Opened local HTML preview: {url}")),

@@ -30,7 +30,6 @@ use tokio::{
     process::Command,
 };
 
-
 #[derive(Clone)]
 pub(crate) struct ContractMock {
     pub(crate) base_url: String,
@@ -441,7 +440,12 @@ pub(crate) struct McpProc {
 }
 
 impl McpProc {
-    pub(crate) fn spawn(base_url: &str, cfg_dir: &Path, data_dir: &Path, token: Option<&str>) -> Self {
+    pub(crate) fn spawn(
+        base_url: &str,
+        cfg_dir: &Path,
+        data_dir: &Path,
+        token: Option<&str>,
+    ) -> Self {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_onenote"));
         cmd.arg("mcp")
             .stdin(Stdio::piped())

@@ -3,12 +3,7 @@
 use anyhow::Result;
 use serde_json::json;
 
-use crate::{
-    config::AppConfig,
-    resolver,
-    safe_text::sanitize_terminal_inline,
-    sync,
-};
+use crate::{config::AppConfig, resolver, safe_text::sanitize_terminal_inline, sync};
 
 use super::{
     helpers_read::{
@@ -40,9 +35,15 @@ pub(super) async fn cmd_notebooks(
         IdentityMode::AllowNetwork
     };
     let (_auth, graph, storage) = open_runtime_inner(cfg, !offline && !cached, mode).await?;
-    let (all_notebooks, warnings) =
-        load_onenote_notebooks_with_warnings(&storage, &graph, include_teams, refresh, offline, cached)
-            .await?;
+    let (all_notebooks, warnings) = load_onenote_notebooks_with_warnings(
+        &storage,
+        &graph,
+        include_teams,
+        refresh,
+        offline,
+        cached,
+    )
+    .await?;
     for w in &warnings {
         eprintln!("Warning: {w}");
     }
@@ -212,7 +213,9 @@ pub(super) async fn cmd_create_section(
     if json_out {
         println!(
             "{}",
-            serde_json::to_string_pretty(&json!({ "ok": true, "notebook": nb, "section": created }))?
+            serde_json::to_string_pretty(
+                &json!({ "ok": true, "notebook": nb, "section": created })
+            )?
         );
     } else {
         println!(

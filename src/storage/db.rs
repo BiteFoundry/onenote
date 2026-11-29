@@ -176,18 +176,14 @@ pub fn init_connection(conn: &Connection, is_memory: bool) -> Result<bool> {
         // for O(log N) rowid-indexed FTS5 deletes and primary-key joins.
         let needs_fts_rowid_migration = prev_user_version < SCHEMA_USER_VERSION_UNICODE61
             && (conn
-                .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM onenote_pages)",
-                    [],
-                    |r| r.get::<_, bool>(0),
-                )
+                .query_row("SELECT EXISTS(SELECT 1 FROM onenote_pages)", [], |r| {
+                    r.get::<_, bool>(0)
+                })
                 .unwrap_or(false)
                 || conn
-                    .query_row(
-                        "SELECT EXISTS(SELECT 1 FROM onenote_fts)",
-                        [],
-                        |r| r.get::<_, bool>(0),
-                    )
+                    .query_row("SELECT EXISTS(SELECT 1 FROM onenote_fts)", [], |r| {
+                        r.get::<_, bool>(0)
+                    })
                     .unwrap_or(false));
         if needs_fts_rowid_migration {
             conn.execute_batch(

@@ -83,7 +83,10 @@ pub(super) async fn cmd_read(
                     .as_ref()
                     .map(|t| format!(" [{}]", sanitize_terminal_inline(&t.data_tag_value())))
                     .unwrap_or_default();
-                let preview = truncate_single_line(&parser::onenote_blocks_to_plain(std::slice::from_ref(blk)), 90);
+                let preview = truncate_single_line(
+                    &parser::onenote_blocks_to_plain(std::slice::from_ref(blk)),
+                    90,
+                );
                 println!("[{idx}] id={id}{tag}  {preview}");
             }
         }
@@ -98,9 +101,12 @@ pub(super) async fn cmd_read(
             let url = res.fullres_url.as_deref().unwrap_or(&res.resource_url);
             if let Ok((_, bytes)) = graph.fetch_onenote_resource_bytes(url).await {
                 let (cols, rows) = default_preview_dimensions(None, None);
-                if let Ok(rendered) =
-                    img_preview::render_ansi_stdout_with_pref(&bytes, cols, rows, cfg.image_protocol)
-                {
+                if let Ok(rendered) = img_preview::render_ansi_stdout_with_pref(
+                    &bytes,
+                    cols,
+                    rows,
+                    cfg.image_protocol,
+                ) {
                     print!("{rendered}");
                     if !rendered.ends_with('\n') {
                         println!();
@@ -127,9 +133,16 @@ pub(super) async fn cmd_create(
     let body = resolve_markdown_input(markdown_body, file)?;
     let inline_images = load_inline_images_from_paths(images)?;
     let (_auth, graph, storage) = open_runtime(cfg, true).await?;
-    let (sec, created) =
-        create_onenote_page_helper(&storage, &graph, section, title, &body, inline_images, level)
-            .await?;
+    let (sec, created) = create_onenote_page_helper(
+        &storage,
+        &graph,
+        section,
+        title,
+        &body,
+        inline_images,
+        level,
+    )
+    .await?;
     nudge_live_daemon(
         cfg,
         &graph,
@@ -341,8 +354,15 @@ pub(super) async fn cmd_check(
             ))?
         );
     } else {
-        let state = if completed { "checked [x]" } else { "unchecked [ ]" };
-        println!("Toggled to-do {} -> {state}", sanitize_terminal_inline(&target_id));
+        let state = if completed {
+            "checked [x]"
+        } else {
+            "unchecked [ ]"
+        };
+        println!(
+            "Toggled to-do {} -> {state}",
+            sanitize_terminal_inline(&target_id)
+        );
     }
     Ok(())
 }
@@ -365,7 +385,10 @@ pub(super) async fn cmd_delete(
         resolver::resolve_page_cached(&storage, &resolved_page, None)?.into_option()?;
     if !yes {
         // Ask only after resolving, so the prompt names what will be deleted.
-        eprint!("{}", delete_prompt_text(&resolved_page, cached_summary.as_ref()));
+        eprint!(
+            "{}",
+            delete_prompt_text(&resolved_page, cached_summary.as_ref())
+        );
         io::stderr().flush()?;
         let mut line = String::new();
         io::stdin().read_line(&mut line)?;
@@ -389,7 +412,10 @@ pub(super) async fn cmd_delete(
             serde_json::to_string_pretty(&json!({ "ok": true, "deleted": deleted_key }))?
         );
     } else {
-        println!("Deleted OneNote page: {}", sanitize_terminal_inline(&deleted_key));
+        println!(
+            "Deleted OneNote page: {}",
+            sanitize_terminal_inline(&deleted_key)
+        );
     }
     Ok(())
 }
@@ -506,8 +532,7 @@ pub(super) async fn cmd_resource(
         if preview && downloaded.is_image {
             if let Ok(bytes) = std::fs::read(&downloaded.path) {
                 let (c, r) = default_preview_dimensions(cols, rows);
-                if let Ok(rendered) =
-                    img_preview::render_ansi_stdout_with_pref(&bytes, c, r, pref)
+                if let Ok(rendered) = img_preview::render_ansi_stdout_with_pref(&bytes, c, r, pref)
                 {
                     print!("{rendered}");
                     if !rendered.ends_with('\n') {

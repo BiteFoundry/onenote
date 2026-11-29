@@ -132,10 +132,17 @@ async fn search_with_plain_section_name_is_filtered_before_the_limit() {
     assert_eq!(has_more, Some(false));
 
     // A raw section ID keeps working as a plain filter.
-    let (by_id, by_id_more) =
-        cli::search_onenote_with_offset(&storage, &graph, "kickoff", Some("sec-beta"), false, 10, 0)
-            .await
-            .unwrap();
+    let (by_id, by_id_more) = cli::search_onenote_with_offset(
+        &storage,
+        &graph,
+        "kickoff",
+        Some("sec-beta"),
+        false,
+        10,
+        0,
+    )
+    .await
+    .unwrap();
     assert_eq!(by_id.len(), 3);
     assert_eq!(by_id_more, Some(false));
 

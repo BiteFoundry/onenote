@@ -352,7 +352,10 @@ pub(crate) async fn spawn_mock_graph() -> (String, MockGraphState, tokio::task::
     (base_url, state, handle)
 }
 
-pub(crate) fn make_test_runtime(base_url: String, dl_dir: &std::path::Path) -> (AppConfig, GraphClient, Storage) {
+pub(crate) fn make_test_runtime(
+    base_url: String,
+    dl_dir: &std::path::Path,
+) -> (AppConfig, GraphClient, Storage) {
     let cfg = AppConfig {
         graph_base_url: base_url,
         download_dir: dl_dir.to_string_lossy().into_owned(),
@@ -376,4 +379,3 @@ pub(crate) fn make_test_runtime(base_url: String, dl_dir: &std::path::Path) -> (
     let storage = Storage::open_in_memory().unwrap();
     (cfg, graph, storage)
 }
-

@@ -157,10 +157,7 @@ pub(crate) fn classify_sync_error(err: &anyhow::Error) -> SyncErrorKind {
         return SyncErrorKind::Forbidden403;
     }
 
-    if detail.contains("401")
-        || lower.contains("unauthorized")
-        || lower.contains("token expired")
-    {
+    if detail.contains("401") || lower.contains("unauthorized") || lower.contains("token expired") {
         return SyncErrorKind::Unauthorized401;
     }
 
@@ -300,9 +297,11 @@ pub async fn bootstrap_onenote(
     graph: &GraphClient,
     storage: &Storage,
 ) -> Result<OnenoteBootstrapSummary> {
-    Ok(sync_hierarchy_and_sections_inner(graph, storage, true, None)
-        .await?
-        .summary)
+    Ok(
+        sync_hierarchy_and_sections_inner(graph, storage, true, None)
+            .await?
+            .summary,
+    )
 }
 
 struct HierarchySyncOutcome {
@@ -316,9 +315,11 @@ async fn sync_hierarchy_and_sections(
     storage: &Storage,
     force_all_sections: bool,
 ) -> Result<OnenoteBootstrapSummary> {
-    Ok(sync_hierarchy_and_sections_inner(graph, storage, force_all_sections, None)
-        .await?
-        .summary)
+    Ok(
+        sync_hierarchy_and_sections_inner(graph, storage, force_all_sections, None)
+            .await?
+            .summary,
+    )
 }
 
 /// One section and the result of listing its pages (pages, whether more exist).
@@ -743,9 +744,7 @@ impl SyncScheduleState {
             };
         }
         let cost = self.last_hierarchy_cost.max(3);
-        let adaptive_secs = cost
-            .saturating_mul(3_600)
-            .div_ceil(HIERARCHY_HOURLY_BUDGET);
+        let adaptive_secs = cost.saturating_mul(3_600).div_ceil(HIERARCHY_HOURLY_BUDGET);
         let base_secs = adaptive_secs
             .max(self.base_hierarchy_ms / 1_000)
             .max(MIN_BUDGETED_HIERARCHY_SECS);
@@ -756,7 +755,11 @@ impl SyncScheduleState {
         } else {
             1
         };
-        Duration::from_secs(base_secs.saturating_mul(mult).min(MAX_BUDGETED_HIERARCHY_SECS))
+        Duration::from_secs(
+            base_secs
+                .saturating_mul(mult)
+                .min(MAX_BUDGETED_HIERARCHY_SECS),
+        )
     }
 
     fn can_run_page_poll(&self, now: Instant) -> bool {
@@ -764,11 +767,13 @@ impl SyncScheduleState {
     }
 
     fn can_run_section_poll(&self, now: Instant) -> bool {
-        self.automatic_budget.used(now) + self.last_section_cost.max(1) as usize <= AUTO_HOURLY_BUDGET
+        self.automatic_budget.used(now) + self.last_section_cost.max(1) as usize
+            <= AUTO_HOURLY_BUDGET
     }
 
     fn can_run_hierarchy_poll(&self, now: Instant) -> bool {
-        self.automatic_budget.used(now) + self.last_hierarchy_cost.max(3) as usize <= AUTO_HOURLY_BUDGET
+        self.automatic_budget.used(now) + self.last_hierarchy_cost.max(3) as usize
+            <= AUTO_HOURLY_BUDGET
     }
 
     pub(crate) fn next_wakeup(&self, focus: &FocusTarget) -> Instant {
@@ -783,15 +788,17 @@ impl SyncScheduleState {
     }
 
     pub(crate) fn should_coalesce_page_hydrate(&self, page_key: &str, now: Instant) -> bool {
-        self.last_page_hydrate_at
-            .get(page_key)
-            .is_some_and(|t| now.saturating_duration_since(*t) < Duration::from_millis(OVERLAP_COALESCE_MS))
+        self.last_page_hydrate_at.get(page_key).is_some_and(|t| {
+            now.saturating_duration_since(*t) < Duration::from_millis(OVERLAP_COALESCE_MS)
+        })
     }
 
     pub(crate) fn should_coalesce_section_fetch(&self, section_key: &str, now: Instant) -> bool {
         self.last_section_fetch_at
             .get(section_key)
-            .is_some_and(|t| now.saturating_duration_since(*t) < Duration::from_millis(SECTION_COALESCE_MS))
+            .is_some_and(|t| {
+                now.saturating_duration_since(*t) < Duration::from_millis(SECTION_COALESCE_MS)
+            })
     }
 
     pub(crate) fn mark_page_hydrated(&mut self, page_key: &str, now: Instant, is_focused: bool) {
@@ -918,7 +925,11 @@ pub(crate) async fn run_scheduled_due_work_at(
         if now >= schedule.next_page_poll_at {
             schedule.next_page_poll_at = now + schedule.open_page_interval();
             if schedule.can_run_page_poll(now) {
-                let page_graph = graph.with_automatic_budget(&schedule.automatic_budget, now, AUTO_HOURLY_HARD_CAP);
+                let page_graph = graph.with_automatic_budget(
+                    &schedule.automatic_budget,
+                    now,
+                    AUTO_HOURLY_HARD_CAP,
+                );
                 let _ = run_open_page_content_poll(
                     &page_graph,
                     storage,
@@ -943,7 +954,11 @@ pub(crate) async fn run_scheduled_due_work_at(
             schedule.next_section_poll_at = now + schedule.active_section_interval(idle);
             if schedule.can_run_section_poll(now) {
                 let before = graph.http_request_count();
-                let section_graph = graph.with_automatic_budget(&schedule.automatic_budget, now, AUTO_HOURLY_BUDGET);
+                let section_graph = graph.with_automatic_budget(
+                    &schedule.automatic_budget,
+                    now,
+                    AUTO_HOURLY_BUDGET,
+                );
                 let _ = run_section_pages_refresh(
                     &section_graph,
                     storage,
@@ -973,7 +988,8 @@ pub(crate) async fn run_scheduled_due_work_at(
         schedule.next_hierarchy_poll_at = now + schedule.hierarchy_interval(idle);
         if schedule.can_run_hierarchy_poll(now) {
             let before = graph.http_request_count();
-            let hierarchy_graph = graph.with_automatic_budget(&schedule.automatic_budget, now, AUTO_HOURLY_BUDGET);
+            let hierarchy_graph =
+                graph.with_automatic_budget(&schedule.automatic_budget, now, AUTO_HOURLY_BUDGET);
             let (_ok, synced_secs) = run_hierarchy_refresh(
                 &hierarchy_graph,
                 storage,
@@ -1152,9 +1168,17 @@ async fn apply_focus_change(
         if !schedule.should_coalesce_section_fetch(sec_key, now) {
             let before = graph.http_request_count();
             let ok = run_section_pages_refresh(
-                graph, storage, event_tx, sec_key, focus.page_key.as_deref(),
-                false, backoff, shared, now,
-            ).await;
+                graph,
+                storage,
+                event_tx,
+                sec_key,
+                focus.page_key.as_deref(),
+                false,
+                backoff,
+                shared,
+                now,
+            )
+            .await;
             let cost = graph.http_request_count().saturating_sub(before);
             schedule.mark_section_fetched(sec_key, Instant::now(), true, Duration::ZERO, cost);
             if ok && !shared.is_auth_paused(Instant::now()) {
@@ -1210,20 +1234,17 @@ async fn handle_sync_command(
             *last_focus = focus.clone();
             let automatic_graph;
             let bulk_graph = if matches!(cmd, SyncCommand::Bootstrap) {
-                automatic_graph = graph.with_automatic_budget(&schedule.automatic_budget, now, STARTUP_HTTP_BUDGET);
+                automatic_graph = graph.with_automatic_budget(
+                    &schedule.automatic_budget,
+                    now,
+                    STARTUP_HTTP_BUDGET,
+                );
                 &automatic_graph
             } else {
                 graph
             };
             run_full_refresh(
-                graph,
-                bulk_graph,
-                storage,
-                event_tx,
-                &focus,
-                backoff,
-                shared,
-                schedule,
+                graph, bulk_graph, storage, event_tx, &focus, backoff, shared, schedule,
             )
             .await;
             drain_matching_pending_commands(
@@ -1237,19 +1258,17 @@ async fn handle_sync_command(
             shared.record_activity(now);
             let focus = focus_rx.borrow().clone();
             let before = graph.http_request_count();
-            let (_ok, synced_secs) = run_hierarchy_refresh(
-                graph,
-                storage,
-                event_tx,
-                true,
-                None,
-                backoff,
-                shared,
-                now,
-            )
-            .await;
+            let (_ok, synced_secs) =
+                run_hierarchy_refresh(graph, storage, event_tx, true, None, backoff, shared, now)
+                    .await;
             let cost = graph.http_request_count().saturating_sub(before);
-            schedule.mark_hierarchy_synced(&synced_secs, Instant::now(), &focus, Duration::ZERO, cost);
+            schedule.mark_hierarchy_synced(
+                &synced_secs,
+                Instant::now(),
+                &focus,
+                Duration::ZERO,
+                cost,
+            );
         }
         SyncCommand::RefreshSectionPages { section_key } => {
             shared.record_activity(now);
@@ -1479,7 +1498,10 @@ async fn run_full_refresh(
     };
 
     if pages_ok && !shared.is_auth_paused(Instant::now()) {
-        if let Some(sec_key) = synced_focused_sec.as_deref().or(focus.section_key.as_deref()) {
+        if let Some(sec_key) = synced_focused_sec
+            .as_deref()
+            .or(focus.section_key.as_deref())
+        {
             let budget_limit = if bulk_graph.has_automatic_budget() {
                 STARTUP_HTTP_BUDGET
             } else {
@@ -1619,7 +1641,10 @@ async fn run_open_page_content_poll(
 
             let summary = match cached_summary {
                 Some(summary) if !summary.section_id.trim().is_empty() => summary,
-                hint => match graph.get_onenote_page_summary(&scope, &raw_id, hint.clone()).await {
+                hint => match graph
+                    .get_onenote_page_summary(&scope, &raw_id, hint.clone())
+                    .await
+                {
                     Ok(fresh) => fresh,
                     Err(err) if crate::graph::onenote::is_not_found_error(&err) => {
                         if !storage.page_mutated_since(page_key, start_epoch) {
@@ -1788,7 +1813,8 @@ async fn run_section_pages_refresh(
                                     let pk_move = open_pk.to_string();
                                     let stored = storage
                                         .blocking(move |s| {
-                                            match s.get_onenote_page_detail(&pk_move).ok().flatten() {
+                                            match s.get_onenote_page_detail(&pk_move).ok().flatten()
+                                            {
                                                 Some(mut detail) => {
                                                     fresh_summary.preview_text =
                                                         detail.summary.preview_text.clone();
@@ -2088,11 +2114,7 @@ async fn handle_sync_error(
         }
         SyncErrorKind::Forbidden403 => {
             backoff.clear_degraded();
-            let tok = graph
-                .auth()
-                .current_tokens()
-                .await
-                .map(|t| t.access_token);
+            let tok = graph.auth().current_tokens().await.map(|t| t.access_token);
             let msg = crate::auth::explain_graph_permission_error(&err.to_string(), tok.as_deref())
                 .unwrap_or_else(|| err.to_string());
             let _ = event_tx.send(CoreEvent::SyncError(msg));
@@ -2122,7 +2144,10 @@ mod tests {
         };
         let schedule = SyncScheduleState::new(&config, Instant::now());
         assert_eq!(schedule.open_page_interval(), Duration::from_secs(15));
-        assert_eq!(schedule.active_section_interval(Duration::ZERO), Duration::from_secs(60));
+        assert_eq!(
+            schedule.active_section_interval(Duration::ZERO),
+            Duration::from_secs(60)
+        );
     }
 
     #[test]
@@ -2161,11 +2186,6 @@ mod tests {
     #[tokio::test]
     async fn test_bootstrap_onenote_syncs_all_sections_and_run_full_refresh_preserves_error_state()
     {
-        use std::collections::HashMap;
-        use std::sync::{
-            atomic::{AtomicBool, AtomicUsize, Ordering as AtomicOrdering},
-            Mutex,
-        };
         use axum::{
             extract::{Path as AxumPath, State},
             http::StatusCode,
@@ -2173,6 +2193,11 @@ mod tests {
             Json, Router,
         };
         use serde_json::{json, Value};
+        use std::collections::HashMap;
+        use std::sync::{
+            atomic::{AtomicBool, AtomicUsize, Ordering as AtomicOrdering},
+            Mutex,
+        };
 
         use crate::auth::{AuthManager, StoredTokens};
 
@@ -2525,7 +2550,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_incremental_sync_refreshes_stale_inactive_section_even_when_section_mtime_unchanged() {
+    async fn test_incremental_sync_refreshes_stale_inactive_section_even_when_section_mtime_unchanged(
+    ) {
         use axum::{
             extract::{Path as AxumPath, State},
             routing::get,
@@ -2650,8 +2676,9 @@ mod tests {
         assert_eq!(state.sec2_hits.load(AtomicOrdering::SeqCst), 1);
 
         // Age the cursor past INACTIVE_SECTION_STALE_SECS -> incremental sync refreshes sec-2!
-        let old_ts = (chrono::Utc::now() - chrono::Duration::seconds(INACTIVE_SECTION_STALE_SECS + 30))
-            .to_rfc3339();
+        let old_ts = (chrono::Utc::now()
+            - chrono::Duration::seconds(INACTIVE_SECTION_STALE_SECS + 30))
+        .to_rfc3339();
         storage
             .upsert_sync_cursor(&SyncCursor {
                 scope_key: section_pages_cursor_key("me|sec-2"),
@@ -2965,7 +2992,17 @@ mod tests {
             let next = schedule.next_wakeup(&focus).min(eleven_min);
             t = next;
             if t < eleven_min {
-                run_scheduled_due_work_at(&graph, &storage, &tx, &focus, &mut backoff, &shared, &mut schedule, t).await;
+                run_scheduled_due_work_at(
+                    &graph,
+                    &storage,
+                    &tx,
+                    &focus,
+                    &mut backoff,
+                    &shared,
+                    &mut schedule,
+                    t,
+                )
+                .await;
             }
         }
         assert!(
@@ -2983,7 +3020,17 @@ mod tests {
             next_due.saturating_duration_since(eleven_min) <= Duration::from_secs(15),
             "open page must keep a next poll scheduled within 15s even after 11m idle"
         );
-        run_scheduled_due_work_at(&graph, &storage, &tx, &focus, &mut backoff, &shared, &mut schedule, next_due).await;
+        run_scheduled_due_work_at(
+            &graph,
+            &storage,
+            &tx,
+            &focus,
+            &mut backoff,
+            &shared,
+            &mut schedule,
+            next_due,
+        )
+        .await;
 
         let mut saw_updated = false;
         while let Ok(ev) = rx.try_recv() {
@@ -2993,7 +3040,10 @@ mod tests {
                 }
             }
         }
-        assert!(saw_updated, "open page must refresh on next cycle after 11 minutes idle");
+        assert!(
+            saw_updated,
+            "open page must refresh on next cycle after 11 minutes idle"
+        );
         assert!(storage
             .get_onenote_page_detail("me|p-1")
             .unwrap()
@@ -3034,7 +3084,12 @@ mod tests {
         impl QuotaMock {
             fn record(&self, key: &str) {
                 self.total_hits.fetch_add(1, AtomicOrdering::SeqCst);
-                *self.counts.lock().unwrap().entry(key.to_string()).or_insert(0) += 1;
+                *self
+                    .counts
+                    .lock()
+                    .unwrap()
+                    .entry(key.to_string())
+                    .or_insert(0) += 1;
             }
         }
 
@@ -3204,7 +3259,11 @@ mod tests {
             // Bootstrap & hydrate initial open page, then reset counters to measure 1 full hour of automated polling.
             bootstrap_onenote(&graph, &storage).await.unwrap();
             let (tx, _rx) = mpsc::unbounded_channel();
-            let focus_page_id = if paginate_active_pages { "me|p-1" } else { "me|p-sec-1" };
+            let focus_page_id = if paginate_active_pages {
+                "me|p-1"
+            } else {
+                "me|p-sec-1"
+            };
             assert!(run_hydrate_page(&graph, &storage, &tx, focus_page_id).await);
             state.counts.lock().unwrap().clear();
             state.total_hits.store(0, AtomicOrdering::SeqCst);
@@ -3231,7 +3290,17 @@ mod tests {
                     last_act = t;
                 }
                 if t <= end {
-                    run_scheduled_due_work_at(&graph, &storage, &tx, &focus, &mut backoff, &shared, &mut schedule, t).await;
+                    run_scheduled_due_work_at(
+                        &graph,
+                        &storage,
+                        &tx,
+                        &focus,
+                        &mut backoff,
+                        &shared,
+                        &mut schedule,
+                        t,
+                    )
+                    .await;
                 }
                 if t == end {
                     break;
@@ -3249,7 +3318,9 @@ mod tests {
         // Case A: Small notebook (1 NB, 3 sections)
         let (small_total, small_counts, small_conc, _small_hier) =
             run_one_hour_sim(3, false, false).await;
-        println!("ONE_HOUR_SMALL_TOTAL={small_total} COUNTS={small_counts:?} MAX_CONC={small_conc}");
+        println!(
+            "ONE_HOUR_SMALL_TOTAL={small_total} COUNTS={small_counts:?} MAX_CONC={small_conc}"
+        );
         assert!(
             small_total <= 350,
             "small notebook 1hr automated traffic must be <= 350, got {small_total} ({small_counts:?})"
@@ -3307,7 +3378,11 @@ mod tests {
             "/v1.0/me/onenote/pages/{pid}/content",
             get(|| async {
                 tokio::time::sleep(Duration::from_millis(35)).await;
-                (StatusCode::OK, [("content-type", "text/html")], "<html><body><p>ok</p></body></html>")
+                (
+                    StatusCode::OK,
+                    [("content-type", "text/html")],
+                    "<html><body><p>ok</p></body></html>",
+                )
             }),
         );
         let srv = tokio::spawn(async move {
@@ -3492,12 +3567,24 @@ mod tests {
             .await
         );
         assert_eq!(state.probe_hits.load(AtomicOrdering::SeqCst), 1);
-        let moved = storage.get_onenote_page_summary("me|p-open").unwrap().unwrap();
+        let moved = storage
+            .get_onenote_page_summary("me|p-open")
+            .unwrap()
+            .unwrap();
         assert_eq!(moved.section_id, "sec-2");
-        assert_eq!(moved.last_modified_at.as_deref(), Some("2026-11-20T09:01:00Z"));
-        assert!(storage.get_onenote_page_detail("me|p-open").unwrap().is_some());
         assert_eq!(
-            storage.search_onenote_pages("Important searchable body", None, 10).unwrap().len(),
+            moved.last_modified_at.as_deref(),
+            Some("2026-11-20T09:01:00Z")
+        );
+        assert!(storage
+            .get_onenote_page_detail("me|p-open")
+            .unwrap()
+            .is_some());
+        assert_eq!(
+            storage
+                .search_onenote_pages("Important searchable body", None, 10)
+                .unwrap()
+                .len(),
             1
         );
         while rx.try_recv().is_ok() {}
@@ -3518,11 +3605,17 @@ mod tests {
         )
         .await;
         assert!(
-            storage.get_onenote_page_detail("me|p-open").unwrap().is_some(),
+            storage
+                .get_onenote_page_detail("me|p-open")
+                .unwrap()
+                .is_some(),
             "transient 503 must preserve cached open page detail"
         );
         assert_eq!(
-            storage.search_onenote_pages("Important searchable body", None, 10).unwrap().len(),
+            storage
+                .search_onenote_pages("Important searchable body", None, 10)
+                .unwrap()
+                .len(),
             1
         );
         assert!(backoff.is_degraded());
@@ -3544,7 +3637,10 @@ mod tests {
             )
             .await
         );
-        assert!(storage.get_onenote_page_summary("me|p-open").unwrap().is_none());
+        assert!(storage
+            .get_onenote_page_summary("me|p-open")
+            .unwrap()
+            .is_none());
         assert!(storage
             .search_onenote_pages("Important searchable body", None, 10)
             .unwrap()
@@ -3574,7 +3670,9 @@ mod tests {
                     (
                         StatusCode::TOO_MANY_REQUESTS,
                         [("Retry-After", "0")],
-                        Json(json!({ "error": { "code": "20166", "message": "Too many requests" } })),
+                        Json(
+                            json!({ "error": { "code": "20166", "message": "Too many requests" } }),
+                        ),
                     )
                 }),
             )
@@ -3588,9 +3686,18 @@ mod tests {
 
         // Verify parse_retry_after_secs fallback when Retry-After header is absent (Graph OneNote behavior).
         let empty_headers = reqwest::header::HeaderMap::new();
-        assert_eq!(crate::graph::client::parse_retry_after_secs(&empty_headers, 0), 1);
-        assert_eq!(crate::graph::client::parse_retry_after_secs(&empty_headers, 1), 2);
-        assert_eq!(crate::graph::client::parse_retry_after_secs(&empty_headers, 2), 4);
+        assert_eq!(
+            crate::graph::client::parse_retry_after_secs(&empty_headers, 0),
+            1
+        );
+        assert_eq!(
+            crate::graph::client::parse_retry_after_secs(&empty_headers, 1),
+            2
+        );
+        assert_eq!(
+            crate::graph::client::parse_retry_after_secs(&empty_headers, 2),
+            4
+        );
 
         let cfg = AppConfig {
             graph_base_url: format!("http://{addr}/v1.0"),
@@ -3651,11 +3758,24 @@ mod tests {
         )
         .await;
         assert!(!ok);
-        assert_eq!(hits.load(AtomicOrdering::SeqCst), 4, "1 initial + 3 throttle retries");
-        assert!(backoff.is_degraded(), "429 exhaustion must trigger ErrorBackoffState");
-        assert!(!backoff.can_attempt(now), "must back off before next attempt");
+        assert_eq!(
+            hits.load(AtomicOrdering::SeqCst),
+            4,
+            "1 initial + 3 throttle retries"
+        );
         assert!(
-            storage.get_onenote_page_detail("me|p-429").unwrap().is_some(),
+            backoff.is_degraded(),
+            "429 exhaustion must trigger ErrorBackoffState"
+        );
+        assert!(
+            !backoff.can_attempt(now),
+            "must back off before next attempt"
+        );
+        assert!(
+            storage
+                .get_onenote_page_detail("me|p-429")
+                .unwrap()
+                .is_some(),
             "429 must preserve cached page detail"
         );
         let mut saw_retry_state = false;
@@ -3674,7 +3794,11 @@ mod tests {
             .await
             .unwrap_err();
         assert!(denied.is::<AutomaticRequestBudgetExhausted>());
-        assert_eq!(hits.load(AtomicOrdering::SeqCst), 5, "the budget charged the first attempt and denied the retry");
+        assert_eq!(
+            hits.load(AtomicOrdering::SeqCst),
+            5,
+            "the budget charged the first attempt and denied the retry"
+        );
         srv.abort();
     }
 
@@ -3859,7 +3983,10 @@ mod tests {
                 break;
             }
         }
-        assert!(saw_return_detail, "focus return hydrate must complete quickly");
+        assert!(
+            saw_return_detail,
+            "focus return hydrate must complete quickly"
+        );
         assert_eq!(state.meta_hits.load(AtomicOrdering::SeqCst), 2);
         assert_eq!(state.content_hits.load(AtomicOrdering::SeqCst), 2);
 
@@ -3867,7 +3994,9 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(3), state.section_started.notified())
             .await
             .expect("the active section poll starts");
-        ctrl.request(SyncCommand::HydratePage { page_key: "me|p-1".to_string() });
+        ctrl.request(SyncCommand::HydratePage {
+            page_key: "me|p-1".to_string(),
+        });
         let detail = tokio::time::timeout(Duration::from_millis(500), async {
             while let Some(event) = rx.recv().await {
                 if matches!(event, CoreEvent::OnenotePageDetailUpdated(_)) {
@@ -3999,12 +4128,22 @@ mod tests {
         seed_stale(&storage);
         assert!(
             run_section_pages_refresh(
-                &budgeted, &storage, &tx, "me|sec-1", None, true, &mut backoff, &shared,
+                &budgeted,
+                &storage,
+                &tx,
+                "me|sec-1",
+                None,
+                true,
+                &mut backoff,
+                &shared,
                 Instant::now(),
             )
             .await
         );
-        assert!(storage.get_onenote_page_summary("me|p-stale").unwrap().is_none());
+        assert!(storage
+            .get_onenote_page_summary("me|p-stale")
+            .unwrap()
+            .is_none());
         assert_eq!(storage.list_onenote_pages("me|sec-1").unwrap().len(), 500);
 
         // 2. 501 pages at the 500-page cap: truncated, so nothing is pruned.
@@ -4012,25 +4151,51 @@ mod tests {
         seed_stale(&storage);
         assert!(
             run_section_pages_refresh(
-                &budgeted, &storage, &tx, "me|sec-1", None, true, &mut backoff, &shared,
+                &budgeted,
+                &storage,
+                &tx,
+                "me|sec-1",
+                None,
+                true,
+                &mut backoff,
+                &shared,
                 Instant::now(),
             )
             .await
         );
-        assert!(storage.get_onenote_page_summary("me|p-stale").unwrap().is_some());
-        assert!(storage.get_onenote_page_summary("me|p-0500").unwrap().is_none());
+        assert!(storage
+            .get_onenote_page_summary("me|p-stale")
+            .unwrap()
+            .is_some());
+        assert!(storage
+            .get_onenote_page_summary("me|p-0500")
+            .unwrap()
+            .is_none());
 
         // 3. An explicit refresh reads up to 2,000 pages: page 501 is cached and the
         //    stale row is pruned.
         assert!(
             run_section_pages_refresh(
-                &graph, &storage, &tx, "me|sec-1", None, false, &mut backoff, &shared,
+                &graph,
+                &storage,
+                &tx,
+                "me|sec-1",
+                None,
+                false,
+                &mut backoff,
+                &shared,
                 Instant::now(),
             )
             .await
         );
-        assert!(storage.get_onenote_page_summary("me|p-0500").unwrap().is_some());
-        assert!(storage.get_onenote_page_summary("me|p-stale").unwrap().is_none());
+        assert!(storage
+            .get_onenote_page_summary("me|p-0500")
+            .unwrap()
+            .is_some());
+        assert!(storage
+            .get_onenote_page_summary("me|p-stale")
+            .unwrap()
+            .is_none());
         assert_eq!(storage.list_onenote_pages("me|sec-1").unwrap().len(), 501);
 
         srv.abort();
@@ -4337,7 +4502,16 @@ mod tests {
         let poll_task = tokio::spawn(async move {
             let mut backoff = ErrorBackoffState::new(15_000);
             let shared = SyncSharedState::new();
-            run_open_page_content_poll(&g1, &s1, &tx1, "me|p-1", &mut backoff, &shared, Instant::now()).await
+            run_open_page_content_poll(
+                &g1,
+                &s1,
+                &tx1,
+                "me|p-1",
+                &mut backoff,
+                &shared,
+                Instant::now(),
+            )
+            .await
         });
         state.content_started.notified().await;
 
@@ -4396,11 +4570,17 @@ mod tests {
         assert!(sec_task.await.unwrap());
 
         assert!(
-            storage.get_onenote_page_summary("me|p-new").unwrap().is_some(),
+            storage
+                .get_onenote_page_summary("me|p-new")
+                .unwrap()
+                .is_some(),
             "stale section refresh must not prune locally created page"
         );
         assert!(
-            storage.get_onenote_page_summary("me|p-deleted").unwrap().is_none(),
+            storage
+                .get_onenote_page_summary("me|p-deleted")
+                .unwrap()
+                .is_none(),
             "stale section refresh must not resurrect locally deleted page"
         );
 
@@ -4527,9 +4707,7 @@ mod tests {
                 Ok(Some(CoreEvent::SyncError(_))) => {
                     saw_sync_error = true;
                 }
-                Ok(Some(CoreEvent::SyncStateChanged { busy: false, .. }))
-                    if saw_focused_detail =>
-                {
+                Ok(Some(CoreEvent::SyncStateChanged { busy: false, .. })) if saw_focused_detail => {
                     break;
                 }
                 Ok(Some(_)) => {}
@@ -4559,8 +4737,8 @@ mod tests {
 
     #[tokio::test]
     async fn run_full_refresh_overlaps_active_requests_and_prefetches_siblings() {
-        use axum::{http::StatusCode, routing::get, Json, Router};
         use crate::auth::{AuthManager, StoredTokens};
+        use axum::{http::StatusCode, routing::get, Json, Router};
 
         let barrier = Arc::new(tokio::sync::Barrier::new(3));
         let app = Router::new()
@@ -4703,7 +4881,9 @@ mod tests {
             ),
         )
         .await
-        .expect("get_me, focused section pages, and focused page hydrate must overlap concurrently");
+        .expect(
+            "get_me, focused section pages, and focused page hydrate must overlap concurrently",
+        );
 
         // Wait briefly for the spawned sibling prefetch to warm SQLite.
         let mut prefetched = None;
@@ -4714,7 +4894,8 @@ mod tests {
             }
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
-        let prefetched = prefetched.expect("active section sibling p-2 must be prefetched into SQLite");
+        let prefetched =
+            prefetched.expect("active section sibling p-2 must be prefetched into SQLite");
         assert!(prefetched.body_plain.contains("Prefetched sibling body"));
         srv.abort();
     }

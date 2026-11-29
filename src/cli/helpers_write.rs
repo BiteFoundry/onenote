@@ -476,13 +476,7 @@ pub async fn toggle_onenote_todo_helper(
     todo_index: Option<usize>,
 ) -> Result<(OnenotePageDetail, String, bool)> {
     toggle_onenote_todo_helper_with_guard(
-        storage,
-        graph,
-        page_query,
-        block_id,
-        todo_index,
-        None,
-        false,
+        storage, graph, page_query, block_id, todo_index, None, false,
     )
     .await
 }
@@ -580,38 +574,39 @@ async fn change_onenote_todo_guarded(
     if !implicit_baseline {
         storage.upsert_onenote_page_detail(&detail)?;
     }
-    let target_block: &OnenoteBlock =
-        if let Some(bid) = block_id.map(str::trim).filter(|s| !s.is_empty()) {
-            match parser::onenote::find_todo_block_by_element_id(&detail, bid) {
-                Some(blk) => blk,
-                None if expected_content.is_some() && !force => {
-                    return Ok(GuardedTodoResult::Conflict {
+    let target_block: &OnenoteBlock = if let Some(bid) =
+        block_id.map(str::trim).filter(|s| !s.is_empty())
+    {
+        match parser::onenote::find_todo_block_by_element_id(&detail, bid) {
+            Some(blk) => blk,
+            None if expected_content.is_some() && !force => {
+                return Ok(GuardedTodoResult::Conflict {
                         message: format!(
                             "Conflict: to-do block '{bid}' no longer exists on remote page '{}'. Remote content preserved.",
                             detail.summary.title
                         ),
                         latest: detail,
                     });
-                }
-                None => bail!("Block '{bid}' not found on page."),
             }
-        } else {
-            let idx = todo_index.unwrap_or(0);
-            let todos: Vec<&OnenoteBlock> = detail
-                .blocks
-                .iter()
-                .filter(|b| b.tag.as_ref().is_some_and(OnenoteTagKind::is_todo))
-                .collect();
-            if todos.is_empty() {
-                bail!("This page has no OneNote to-do checkbox blocks to toggle.");
-            }
-            todos.get(idx).copied().with_context(|| {
-                format!(
-                    "To-do checkbox index {idx} out of range (total {}).",
-                    todos.len()
-                )
-            })?
-        };
+            None => bail!("Block '{bid}' not found on page."),
+        }
+    } else {
+        let idx = todo_index.unwrap_or(0);
+        let todos: Vec<&OnenoteBlock> = detail
+            .blocks
+            .iter()
+            .filter(|b| b.tag.as_ref().is_some_and(OnenoteTagKind::is_todo))
+            .collect();
+        if todos.is_empty() {
+            bail!("This page has no OneNote to-do checkbox blocks to toggle.");
+        }
+        todos.get(idx).copied().with_context(|| {
+            format!(
+                "To-do checkbox index {idx} out of range (total {}).",
+                todos.len()
+            )
+        })?
+    };
 
     if !force {
         if let Some(exp) = expected_content {
@@ -799,7 +794,10 @@ pub fn select_onenote_resource(
     prefer_image: bool,
 ) -> Result<(usize, &OnenoteResource)> {
     if detail.resources.is_empty() {
-        bail!("Page '{}' has no embedded images or file resources.", detail.summary.title);
+        bail!(
+            "Page '{}' has no embedded images or file resources.",
+            detail.summary.title
+        );
     }
     if let Some(idx) = index {
         let res = detail.resources.get(idx).with_context(|| {
@@ -811,7 +809,12 @@ pub fn select_onenote_resource(
         return Ok((idx, res));
     }
     if prefer_image {
-        if let Some((idx, res)) = detail.resources.iter().enumerate().find(|(_, r)| r.is_image) {
+        if let Some((idx, res)) = detail
+            .resources
+            .iter()
+            .enumerate()
+            .find(|(_, r)| r.is_image)
+        {
             return Ok((idx, res));
         }
     }
@@ -892,8 +895,7 @@ pub async fn download_onenote_resource_helper_with_options(
     let resolved_page =
         resolve_page_query_in_section(storage, graph, page_query, section_query, false).await?;
     let detail = load_onenote_page_detail(storage, graph, &resolved_page, false).await?;
-    let (resolved_idx, res) =
-        select_onenote_resource_by_index_or_url(&detail, index, url, false)?;
+    let (resolved_idx, res) = select_onenote_resource_by_index_or_url(&detail, index, url, false)?;
     let dest_dir = out_dir
         .map(PathBuf::from)
         .unwrap_or_else(|| cfg.resolved_download_dir());
@@ -977,4 +979,3 @@ pub async fn search_onenote_with_offset(
     let hits = raw.into_iter().skip(offset).take(limit).collect();
     Ok((hits, has_more))
 }
-

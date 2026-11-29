@@ -175,7 +175,11 @@ pub(super) async fn cmd_whoami(cfg: &AppConfig, json_out: bool) -> Result<()> {
             println!("Email:  {}", sanitize_terminal_inline(email));
         }
         if let Some(ref t) = tok {
-            println!("Auth:   {} (expires {})", t.auth_mode, format_unix_ts(t.expires_at));
+            println!(
+                "Auth:   {} (expires {})",
+                t.auth_mode,
+                format_unix_ts(t.expires_at)
+            );
         }
         if !diag.scopes.is_empty() {
             println!("Scopes: {}", diag.scopes.join(" "));
@@ -284,7 +288,11 @@ pub(super) async fn cmd_doctor(cfg: &AppConfig, online: bool, json_out: bool) ->
         println!("Image protocol: {:?}", img_caps.protocol);
         println!(
             "Daemon:         {}",
-            if daemon_st.running { "running" } else { "stopped" }
+            if daemon_st.running {
+                "running"
+            } else {
+                "stopped"
+            }
         );
         if let Some(ok) = online_ok {
             if ok {

@@ -173,10 +173,7 @@ pub(super) async fn append_page(
     let page = required_str(args, "page")?;
     let section = args.get("section").and_then(Value::as_str);
     let markdown = required_str(args, "markdown")?;
-    let compact = args
-        .get("compact")
-        .and_then(Value::as_bool)
-        .unwrap_or(true);
+    let compact = args.get("compact").and_then(Value::as_bool).unwrap_or(true);
     let paths = string_array(args, "image_paths")
         .into_iter()
         .map(PathBuf::from)
@@ -184,14 +181,9 @@ pub(super) async fn append_page(
     let inline_images = cli::load_inline_images_from_paths(&paths)?;
     let resolved_page =
         cli::resolve_page_query_in_section(storage, graph, page, section, false).await?;
-    let updated = cli::append_onenote_page_helper(
-        storage,
-        graph,
-        &resolved_page,
-        markdown,
-        &inline_images,
-    )
-    .await?;
+    let updated =
+        cli::append_onenote_page_helper(storage, graph, &resolved_page, markdown, &inline_images)
+            .await?;
     Ok(cli::write_result_json(&updated, None, None, !compact))
 }
 
@@ -222,10 +214,7 @@ pub(super) async fn update_page(
         .or_else(|| args.get("base_content"))
         .and_then(Value::as_str);
     let force = args.get("force").and_then(Value::as_bool).unwrap_or(false);
-    let compact = args
-        .get("compact")
-        .and_then(Value::as_bool)
-        .unwrap_or(true);
+    let compact = args.get("compact").and_then(Value::as_bool).unwrap_or(true);
     let resolved_page =
         cli::resolve_page_query_in_section(storage, graph, page, section, false).await?;
     let updated = cli::update_onenote_content_helper_with_guard(
@@ -270,10 +259,7 @@ pub(super) async fn toggle_todo(
         .or_else(|| args.get("base_content"))
         .and_then(Value::as_str);
     let force = args.get("force").and_then(Value::as_bool).unwrap_or(false);
-    let compact = args
-        .get("compact")
-        .and_then(Value::as_bool)
-        .unwrap_or(true);
+    let compact = args.get("compact").and_then(Value::as_bool).unwrap_or(true);
     let requested_completed = args
         .get("completed")
         .map(|value| value.as_bool().context("completed must be a boolean"))

@@ -24,13 +24,7 @@ use crate::{
     },
     storage::Storage,
     sync::SyncController,
-    ui::{
-        hitmap::HitMap,
-        keymap::KeyMap,
-        overlays::Overlay,
-        theme::Theme,
-        toast::ToastQueue,
-    },
+    ui::{hitmap::HitMap, keymap::KeyMap, overlays::Overlay, theme::Theme, toast::ToastQueue},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -293,9 +287,7 @@ impl UiState {
 
     pub fn accepts_text_input(&self) -> bool {
         if !self.overlays.is_empty() {
-            self.overlays
-                .last()
-                .is_some_and(Overlay::accepts_text)
+            self.overlays.last().is_some_and(Overlay::accepts_text)
         } else {
             self.inline_editor.is_some()
         }

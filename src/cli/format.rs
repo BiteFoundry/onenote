@@ -106,7 +106,10 @@ pub(super) fn read_json_is_compact(format_explicit: bool, compact: bool, full: b
 }
 
 /// Confirmation question for `onenote delete`, naming the page that was resolved.
-pub(super) fn delete_prompt_text(resolved_query: &str, cached: Option<&OnenotePageSummary>) -> String {
+pub(super) fn delete_prompt_text(
+    resolved_query: &str,
+    cached: Option<&OnenotePageSummary>,
+) -> String {
     match cached {
         Some(page) => {
             let notebook = page

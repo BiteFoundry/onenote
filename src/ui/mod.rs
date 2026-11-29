@@ -144,7 +144,11 @@ fn draw_vertical_divider(frame: &mut Frame, area: Rect, theme: &theme::Theme) {
 fn draw_narrow_bar(frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut HitMap) {
     let theme = &ui.theme;
     let pills = [
-        (" [1 Notebooks] ", NarrowPane::Notebooks, ButtonId::NarrowNotebooks),
+        (
+            " [1 Notebooks] ",
+            NarrowPane::Notebooks,
+            ButtonId::NarrowNotebooks,
+        ),
         (" [2 Pages] ", NarrowPane::Pages, ButtonId::NarrowPages),
         (" [3 Note] ", NarrowPane::Canvas, ButtonId::NarrowCanvas),
     ];
@@ -201,7 +205,10 @@ fn draw_status_bar(
         ));
     } else {
         let spin = if app.syncing || ui.poll_retrying {
-            format!("{} ", SPINNER_FRAMES[ui.spinner_tick % SPINNER_FRAMES.len()])
+            format!(
+                "{} ",
+                SPINNER_FRAMES[ui.spinner_tick % SPINNER_FRAMES.len()]
+            )
         } else {
             String::new()
         };
@@ -217,7 +224,10 @@ fn draw_status_bar(
             .map(|p| format!(" · {}", p.display_name))
             .unwrap_or_default();
         left_spans.push(Span::styled(
-            format!(" OneNote · {focus_tag}{user_tag} · {spin}{} ", app.sync_summary),
+            format!(
+                " OneNote · {focus_tag}{user_tag} · {spin}{} ",
+                app.sync_summary
+            ),
             Style::default().bg(bg).fg(theme.fg_secondary),
         ));
     }

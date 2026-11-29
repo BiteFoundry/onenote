@@ -1,6 +1,8 @@
 //! Terminal keyboard & mouse event -> `Action` translation.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{
+    KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
 
 use crate::ui::{
     action::Action,
@@ -31,10 +33,7 @@ pub fn key_to_action(
             KeyCommand::ToggleNavRail => Action::ToggleNavRail,
             KeyCommand::ToggleDensity => Action::ToggleDensity,
             KeyCommand::OpenFilePicker => Action::OpenFilePicker,
-            KeyCommand::OpenContextMenu => Action::OpenContextMenu {
-                col: 12,
-                row: 5,
-            },
+            KeyCommand::OpenContextMenu => Action::OpenContextMenu { col: 12, row: 5 },
             KeyCommand::OpenLinkExtractor => Action::OpenLinkExtractor,
             KeyCommand::ToggleShowLinkUrls => Action::ToggleShowLinkUrls,
             KeyCommand::OpenImagePreview => Action::OpenImagePreview,
@@ -152,12 +151,10 @@ pub fn mouse_to_action(mouse: MouseEvent, hitmap: &HitMap) -> Option<Action> {
                 row: mouse.row,
             })
         }
-        MouseEventKind::Down(MouseButton::Right) => {
-            Some(Action::MouseRightClick {
-                col: mouse.column,
-                row: mouse.row,
-            })
-        }
+        MouseEventKind::Down(MouseButton::Right) => Some(Action::MouseRightClick {
+            col: mouse.column,
+            row: mouse.row,
+        }),
         _ => None,
     }
 }

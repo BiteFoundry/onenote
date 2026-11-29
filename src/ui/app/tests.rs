@@ -153,12 +153,18 @@ fn test_recent_page_cache_reopens_evicted_details_and_isolates_late_updates() {
     ] {
         let detail = make_detail(summary.clone(), id, body);
         app.storage.upsert_onenote_page_detail(&detail).unwrap();
-        app.handle_core_event(&mut ui, CoreEvent::OnenotePageDetailUpdated(Box::new(detail)));
+        app.handle_core_event(
+            &mut ui,
+            CoreEvent::OnenotePageDetailUpdated(Box::new(detail)),
+        );
     }
     assert_eq!(app.active_page_key.as_deref(), Some("me|page-3"));
     assert!(app.loading_onenote_detail);
     assert_eq!(app.page_details.len(), 1);
-    assert_eq!(app.page_details["me|page-2"].body_plain, "Late previous update");
+    assert_eq!(
+        app.page_details["me|page-2"].body_plain,
+        "Late previous update"
+    );
     let Some(Overlay::OnenoteForm(form)) = ui.overlays.last() else {
         panic!("expected edit form");
     };
@@ -166,7 +172,10 @@ fn test_recent_page_cache_reopens_evicted_details_and_isolates_late_updates() {
     assert!(form.error.is_none());
 
     app.select_page(a.summary.page_key.clone(), &mut ui);
-    assert_eq!(app.active_page_detail().unwrap().body_plain, "Late evicted update");
+    assert_eq!(
+        app.active_page_detail().unwrap().body_plain,
+        "Late evicted update"
+    );
     assert!(!app.loading_onenote_detail);
     assert_eq!(app.page_details.len(), 1);
 
@@ -174,15 +183,25 @@ fn test_recent_page_cache_reopens_evicted_details_and_isolates_late_updates() {
         let detail = make_detail(summary.clone(), &format!("page-{i}"), "Visited body");
         app.select_page(detail.summary.page_key.clone(), &mut ui);
         app.storage.upsert_onenote_page_detail(&detail).unwrap();
-        app.handle_core_event(&mut ui, CoreEvent::OnenotePageDetailUpdated(Box::new(detail)));
+        app.handle_core_event(
+            &mut ui,
+            CoreEvent::OnenotePageDetailUpdated(Box::new(detail)),
+        );
         assert_eq!(app.page_details.len(), 2);
     }
     app.select_page(a.summary.page_key, &mut ui);
-    assert_eq!(app.active_page_detail().unwrap().body_plain, "Late evicted update");
+    assert_eq!(
+        app.active_page_detail().unwrap().body_plain,
+        "Late evicted update"
+    );
     assert_eq!(app.page_details.len(), 2);
     let stored_keys = app.storage.list_onenote_page_keys("me|sec-1").unwrap();
     assert_eq!(stored_keys.len(), 21);
-    assert!(stored_keys.iter().all(|key| app.storage.get_onenote_page_detail(key).unwrap().is_some()));
+    assert!(stored_keys.iter().all(|key| app
+        .storage
+        .get_onenote_page_detail(key)
+        .unwrap()
+        .is_some()));
 }
 
 #[test]
@@ -234,7 +253,10 @@ fn test_startup_pushes_focus_hydrates_initial_page_and_rehydrates_on_remote_edit
         primary_div_id: None,
         synced_at: Some("2026-11-18T10:00:00Z".to_string()),
     };
-    app.handle_core_event(&mut ui, CoreEvent::OnenotePageDetailUpdated(Box::new(detail_t1)));
+    app.handle_core_event(
+        &mut ui,
+        CoreEvent::OnenotePageDetailUpdated(Box::new(detail_t1)),
+    );
     assert!(!app.loading_onenote_detail);
     assert!(app.page_details.contains_key("me|page-1"));
 
@@ -326,7 +348,11 @@ fn test_draft_reopen_canonical_keys_conflict_preservation_and_inactive_section_e
     );
     app.storage.upsert_onenote_page_detail(&p2_detail).unwrap();
 
-    let p1_summary = app.storage.get_onenote_page_summary("me|page-1").unwrap().unwrap();
+    let p1_summary = app
+        .storage
+        .get_onenote_page_summary("me|page-1")
+        .unwrap()
+        .unwrap();
     let p1_detail = crate::parser::parse_onenote_page_xhtml(
         p1_summary,
         r#"<html><head><title>Initial Spec</title></head><body><div id="div:1"><p id="p:1">Alpha paragraph</p></div></body></html>"#,
@@ -457,13 +483,7 @@ fn test_draft_reopen_canonical_keys_conflict_preservation_and_inactive_section_e
 
 #[tokio::test]
 async fn test_tui_spawn_edit_block_and_toggle_todo_preflight_conflict_and_success() {
-    use axum::{
-        body::Bytes,
-        extract::State,
-        http::StatusCode,
-        routing::get,
-        Json, Router,
-    };
+    use axum::{body::Bytes, extract::State, http::StatusCode, routing::get, Json, Router};
     use serde_json::json;
     use std::sync::{
         atomic::{AtomicUsize, Ordering},
@@ -587,10 +607,13 @@ async fn test_tui_spawn_edit_block_and_toggle_todo_preflight_conflict_and_succes
         stale_summary.clone(),
         r#"<!DOCTYPE html><html><head><title>Initial Spec</title></head><body><div id="div:{root}"><p id="p:{b1}">Old local text</p><p id="p:{todo1}" data-tag="to-do">Ship sync audit</p></div></body></html>"#,
     );
-    app.storage.upsert_onenote_page_detail(&stale_detail).unwrap();
+    app.storage
+        .upsert_onenote_page_detail(&stale_detail)
+        .unwrap();
     app.pages = vec![stale_summary];
     app.active_page_key = Some("me|page-1".to_string());
-    app.page_details.insert("me|page-1".to_string(), stale_detail);
+    app.page_details
+        .insert("me|page-1".to_string(), stale_detail);
 
     // 1. Stale edit on p:{b1} -> EditConflict, 0 PATCH, remote preserved, draft preserved
     app.spawn_edit_block(
@@ -676,7 +699,11 @@ fn test_focus_gained_moved_page_reconnect_and_live_draft_preservation() {
         }])
         .unwrap();
 
-    let p1_summary = app.storage.get_onenote_page_summary("me|page-1").unwrap().unwrap();
+    let p1_summary = app
+        .storage
+        .get_onenote_page_summary("me|page-1")
+        .unwrap()
+        .unwrap();
     let p1_detail = parser::parse_onenote_page_xhtml(
         p1_summary.clone(),
         r#"<html><head><title>Initial Spec</title></head><body><div id="div:1"><p id="p:1">Alpha paragraph</p></div></body></html>"#,
@@ -745,7 +772,10 @@ fn test_focus_gained_moved_page_reconnect_and_live_draft_preservation() {
     assert_eq!(app.active_section_key.as_deref(), Some("me|sec-2"));
     assert_eq!(app.active_page_key.as_deref(), Some("me|page-1"));
     assert!(app.page_details.contains_key("me|page-1"));
-    assert_eq!(focus_rx.borrow_and_update().section_key.as_deref(), Some("me|sec-2"));
+    assert_eq!(
+        focus_rx.borrow_and_update().section_key.as_deref(),
+        Some("me|sec-2")
+    );
 }
 
 #[test]
@@ -793,7 +823,9 @@ async fn raw_image_cache_hit_skips_refetch_on_zoom_and_protocol_cycle() {
     }
     assert_eq!(lru_app.image_raw_cache.len(), MAX_RAW_IMAGE_CACHE_ENTRIES);
     assert_eq!(lru_app.image_raw_bytes, MAX_RAW_IMAGE_CACHE_ENTRIES * 1024);
-    assert!(!lru_app.image_raw_cache.contains_key("https://example.com/img-0.png"));
+    assert!(!lru_app
+        .image_raw_cache
+        .contains_key("https://example.com/img-0.png"));
 
     let six_mib = 6 * 1024 * 1024;
     for i in 0..4 {
@@ -809,7 +841,9 @@ async fn raw_image_cache_hit_skips_refetch_on_zoom_and_protocol_cycle() {
         "https://example.com/huge.png".to_string(),
         Arc::from(vec![0u8; MAX_RAW_IMAGE_CACHE_BYTES + 1]),
     );
-    assert!(!lru_app.image_raw_cache.contains_key("https://example.com/huge.png"));
+    assert!(!lru_app
+        .image_raw_cache
+        .contains_key("https://example.com/huge.png"));
     assert!(lru_app.image_raw_bytes <= MAX_RAW_IMAGE_CACHE_BYTES);
     lru_app.clear_raw_image_cache();
     assert_eq!(lru_app.image_raw_cache.len(), 0);
@@ -830,7 +864,11 @@ async fn raw_image_cache_hit_skips_refetch_on_zoom_and_protocol_cycle() {
             get(
                 |State((hits, body)): State<(Arc<AtomicUsize>, Arc<Vec<u8>>)>| async move {
                     hits.fetch_add(1, Ordering::SeqCst);
-                    (StatusCode::OK, [("content-type", "image/png")], (*body).clone())
+                    (
+                        StatusCode::OK,
+                        [("content-type", "image/png")],
+                        (*body).clone(),
+                    )
                 },
             ),
         )
@@ -916,7 +954,11 @@ async fn raw_image_cache_hit_skips_refetch_on_zoom_and_protocol_cycle() {
     app.page_details.insert("me|page-raw".to_string(), detail);
 
     // Open preview modal -> initial fetch (hits == 1)
-    crate::ui::action::dispatch(crate::ui::action::Action::OpenImagePreview, &mut app, &mut ui);
+    crate::ui::action::dispatch(
+        crate::ui::action::Action::OpenImagePreview,
+        &mut app,
+        &mut ui,
+    );
     let mut saw_bytes = false;
     let mut saw_loaded = false;
     while !saw_bytes || !saw_loaded {
@@ -958,7 +1000,11 @@ async fn raw_image_cache_hit_skips_refetch_on_zoom_and_protocol_cycle() {
     ui.term_width = 160;
     ui.term_height = 44;
     ui.graphics_caps.cell_px = (12, 24);
-    crate::ui::action::dispatch(crate::ui::action::Action::LoadPreviewImage, &mut app, &mut ui);
+    crate::ui::action::dispatch(
+        crate::ui::action::Action::LoadPreviewImage,
+        &mut app,
+        &mut ui,
+    );
     let msg_resize = tokio::time::timeout(std::time::Duration::from_secs(5), ui_rx.recv())
         .await
         .unwrap()
@@ -1058,5 +1104,8 @@ fn page_created_renders_preview_immediately_without_loading_blank() {
             saw_hydrate = true;
         }
     }
-    assert!(saw_hydrate, "background HydratePage must still be requested");
+    assert!(
+        saw_hydrate,
+        "background HydratePage must still be requested"
+    );
 }

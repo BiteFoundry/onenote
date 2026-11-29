@@ -250,16 +250,10 @@ async fn regression_onenote_bug_08_ambiguous_page_cli_and_http() {
             .unwrap_err();
         assert_ambiguous_msg(&err.to_string(), &format!("append '{query}'"));
 
-        let err = cli::update_onenote_page_helper(
-            &storage,
-            &graph,
-            query,
-            Some("Renamed"),
-            None,
-            None,
-        )
-        .await
-        .unwrap_err();
+        let err =
+            cli::update_onenote_page_helper(&storage, &graph, query, Some("Renamed"), None, None)
+                .await
+                .unwrap_err();
         assert_ambiguous_msg(&err.to_string(), &format!("update '{query}'"));
 
         let err = cli::delete_onenote_page_helper(&storage, &graph, query)
@@ -274,7 +268,11 @@ async fn regression_onenote_bug_08_ambiguous_page_cli_and_http() {
             .send()
             .await
             .unwrap();
-        assert_eq!(r_get.status(), StatusCode::BAD_REQUEST, "HTTP GET '{query}'");
+        assert_eq!(
+            r_get.status(),
+            StatusCode::BAD_REQUEST,
+            "HTTP GET '{query}'"
+        );
         let v_get: Value = r_get.json().await.unwrap();
         assert_ambiguous_msg(
             v_get["error"].as_str().unwrap_or(""),
@@ -282,11 +280,17 @@ async fn regression_onenote_bug_08_ambiguous_page_cli_and_http() {
         );
 
         let r_off = http
-            .get(format!("http://{api_addr}/v1/onenote/pages/{encoded}?offline=true"))
+            .get(format!(
+                "http://{api_addr}/v1/onenote/pages/{encoded}?offline=true"
+            ))
             .send()
             .await
             .unwrap();
-        assert_eq!(r_off.status(), StatusCode::BAD_REQUEST, "HTTP GET offline '{query}'");
+        assert_eq!(
+            r_off.status(),
+            StatusCode::BAD_REQUEST,
+            "HTTP GET offline '{query}'"
+        );
         let v_off: Value = r_off.json().await.unwrap();
         assert_ambiguous_msg(
             v_off["error"].as_str().unwrap_or(""),
@@ -298,7 +302,11 @@ async fn regression_onenote_bug_08_ambiguous_page_cli_and_http() {
             .send()
             .await
             .unwrap();
-        assert_eq!(r_del.status(), StatusCode::BAD_REQUEST, "HTTP DELETE '{query}'");
+        assert_eq!(
+            r_del.status(),
+            StatusCode::BAD_REQUEST,
+            "HTTP DELETE '{query}'"
+        );
         let v_del: Value = r_del.json().await.unwrap();
         assert_ambiguous_msg(
             v_del["error"].as_str().unwrap_or(""),
@@ -340,10 +348,9 @@ async fn regression_onenote_bug_08_ambiguous_page_cli_and_http() {
     assert_eq!(by_sub.summary.page_key, "me|page-unique");
 
     // 3. Unseen real remote ID still uses online fallback
-    let remote_only =
-        cli::load_onenote_page_detail(&storage, &graph, "page-remote-only", false)
-            .await
-            .unwrap();
+    let remote_only = cli::load_onenote_page_detail(&storage, &graph, "page-remote-only", false)
+        .await
+        .unwrap();
     assert_eq!(remote_only.summary.page_key, "me|page-remote-only");
     assert!(remote_only.body_plain.contains("Remote only body"));
 
@@ -509,16 +516,20 @@ async fn regression_onenote_bug_01_full_body_repeated_chars_and_failure_safety()
             .body_markdown
             .replace("Meeting agenda", "Meeting agendas");
         let count_before = patches.lock().unwrap().len();
-        let after1 = cli::update_onenote_page_helper(&storage, &graph, &key, None, Some(&md1), None)
-            .await
-            .unwrap_or_else(|e| panic!("{page_id} agenda->agendas failed: {e}"));
+        let after1 =
+            cli::update_onenote_page_helper(&storage, &graph, &key, None, Some(&md1), None)
+                .await
+                .unwrap_or_else(|e| panic!("{page_id} agenda->agendas failed: {e}"));
         {
             let log = patches.lock().unwrap();
             assert_eq!(log.len(), count_before + 1, "{page_id} expected 1 PATCH");
             let (pid, cmds) = log.last().unwrap();
             assert_eq!(pid, page_id);
             assert_eq!(cmds.len(), 1, "{page_id} expected 1 command");
-            assert_eq!(cmds[0]["target"], "p:agenda", "{page_id} must target p:agenda, not parent div");
+            assert_eq!(
+                cmds[0]["target"], "p:agenda",
+                "{page_id} must target p:agenda, not parent div"
+            );
             assert_eq!(cmds[0]["action"], "replace");
             assert_p_dom(
                 cmds[0]["content"].as_str().unwrap(),
@@ -532,15 +543,23 @@ async fn regression_onenote_bug_01_full_body_repeated_chars_and_failure_safety()
         // Edit 2: "40" -> "45" in sentence with repeated 0s
         let md2 = after1.body_markdown.replace("40 points", "45 points");
         let count_before = patches.lock().unwrap().len();
-        let after2 = cli::update_onenote_page_helper(&storage, &graph, &key, None, Some(&md2), None)
-            .await
-            .unwrap_or_else(|e| panic!("{page_id} 40->45 failed: {e}"));
+        let after2 =
+            cli::update_onenote_page_helper(&storage, &graph, &key, None, Some(&md2), None)
+                .await
+                .unwrap_or_else(|e| panic!("{page_id} 40->45 failed: {e}"));
         {
             let log = patches.lock().unwrap();
-            assert_eq!(log.len(), count_before + 1, "{page_id} expected 1 PATCH for 40->45");
+            assert_eq!(
+                log.len(),
+                count_before + 1,
+                "{page_id} expected 1 PATCH for 40->45"
+            );
             let (_, cmds) = log.last().unwrap();
             assert_eq!(cmds.len(), 1);
-            assert_eq!(cmds[0]["target"], "p:score", "{page_id} must target p:score, not parent div");
+            assert_eq!(
+                cmds[0]["target"], "p:score",
+                "{page_id} must target p:score, not parent div"
+            );
             assert_p_dom(
                 cmds[0]["content"].as_str().unwrap(),
                 "p:score",
@@ -577,9 +596,10 @@ async fn regression_onenote_bug_01_full_body_repeated_chars_and_failure_safety()
         let ambig_md = before
             .body_markdown
             .replacen("**alpha** alpha", "**alphas** alpha", 1);
-        let err = cli::update_onenote_page_helper(&storage, &graph, &key, None, Some(&ambig_md), None)
-            .await
-            .unwrap_err();
+        let err =
+            cli::update_onenote_page_helper(&storage, &graph, &key, None, Some(&ambig_md), None)
+                .await
+                .unwrap_err();
         assert!(
             err.to_string().contains("--block-id"),
             "{page_id} ambiguous cross-node edit must return edit guidance, got: {err}"
@@ -594,9 +614,10 @@ async fn regression_onenote_bug_01_full_body_repeated_chars_and_failure_safety()
         let cross_md = before
             .body_markdown
             .replacen("**alpha** alpha", "replaced", 1);
-        let err2 = cli::update_onenote_page_helper(&storage, &graph, &key, None, Some(&cross_md), None)
-            .await
-            .unwrap_err();
+        let err2 =
+            cli::update_onenote_page_helper(&storage, &graph, &key, None, Some(&cross_md), None)
+                .await
+                .unwrap_err();
         assert!(
             err2.to_string().contains("--block-id"),
             "{page_id} cross-boundary edit must return edit guidance, got: {err2}"
@@ -624,9 +645,16 @@ async fn regression_onenote_bug_01_full_body_repeated_chars_and_failure_safety()
     }
 
     let count_before = patches.lock().unwrap().len();
-    cli::update_onenote_page_helper(&storage, &graph, "me|page-ctrl", Some("New Control Title"), None, None)
-        .await
-        .unwrap();
+    cli::update_onenote_page_helper(
+        &storage,
+        &graph,
+        "me|page-ctrl",
+        Some("New Control Title"),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
     {
         let log = patches.lock().unwrap();
         assert_eq!(log.len(), count_before + 1);
@@ -743,9 +771,7 @@ async fn regression_onenote_bug_05_nested_table_cell_order_and_list_todos() {
 
     // First block must be outer table (NOT hoisted img:c!)
     assert_eq!(detail.blocks[0].element_id.as_deref(), Some("table:o"));
-    if let onenote_cli::models::OnenoteBlockKind::Table { headers, rows } =
-        &detail.blocks[0].kind
-    {
+    if let onenote_cli::models::OnenoteBlockKind::Table { headers, rows } = &detail.blocks[0].kind {
         assert!(headers.is_empty());
         assert_eq!(
             rows.len(),
@@ -754,7 +780,10 @@ async fn regression_onenote_bug_05_nested_table_cell_order_and_list_todos() {
             rows.len()
         );
     } else {
-        panic!("expected outer Table block first, got {:?}", detail.blocks[0]);
+        panic!(
+            "expected outer Table block first, got {:?}",
+            detail.blocks[0]
+        );
     }
 
     // Verify resource for cell image is still preserved
@@ -780,7 +809,9 @@ async fn regression_onenote_bug_05_nested_table_cell_order_and_list_todos() {
         let pos_77 = text[pos_zebra..]
             .find("77")
             .map(|offset| pos_zebra + offset)
-            .unwrap_or_else(|| panic!("{label} missing table cell '77' after INNERCELLZEBRA: {text}"));
+            .unwrap_or_else(|| {
+                panic!("{label} missing table cell '77' after INNERCELLZEBRA: {text}")
+            });
         let pos_back = text
             .find("뒤")
             .unwrap_or_else(|| panic!("{label} missing '뒤': {text}"));
@@ -1074,13 +1105,16 @@ async fn regression_onenote_bug_03_http_api_contract_and_compat() {
                     }]
                 }))
                 .into_response(),
-                ("GET", p) if p.starts_with("/v1.0/me/onenote/pages/") && p.ends_with("/content") => {
+                ("GET", p)
+                    if p.starts_with("/v1.0/me/onenote/pages/") && p.ends_with("/content") =>
+                {
                     let id = p
                         .trim_start_matches("/v1.0/me/onenote/pages/")
                         .trim_end_matches("/content");
                     match xhtml.lock().unwrap().get(id).cloned() {
-                        Some(html) => (StatusCode::OK, [("content-type", "text/html")], html)
-                            .into_response(),
+                        Some(html) => {
+                            (StatusCode::OK, [("content-type", "text/html")], html).into_response()
+                        }
                         None => StatusCode::NOT_FOUND.into_response(),
                     }
                 }
@@ -1099,19 +1133,26 @@ async fn regression_onenote_bug_03_http_api_contract_and_compat() {
                     }))
                     .into_response()
                 }
-                ("PATCH", p) if p.starts_with("/v1.0/me/onenote/pages/") && p.ends_with("/content") => {
+                ("PATCH", p)
+                    if p.starts_with("/v1.0/me/onenote/pages/") && p.ends_with("/content") =>
+                {
                     let id = p
                         .trim_start_matches("/v1.0/me/onenote/pages/")
                         .trim_end_matches("/content")
                         .to_string();
                     let raw = String::from_utf8_lossy(&body).into_owned();
-                    patch_log.lock().unwrap().push((id.clone(), ct, raw.clone()));
+                    patch_log
+                        .lock()
+                        .unwrap()
+                        .push((id.clone(), ct, raw.clone()));
                     let mut map = xhtml.lock().unwrap();
                     if let Some(html) = map.get_mut(&id) {
                         if raw.contains("to-do:completed") {
-                            *html = html.replace(r#"data-tag="to-do""#, r#"data-tag="to-do:completed""#);
+                            *html = html
+                                .replace(r#"data-tag="to-do""#, r#"data-tag="to-do:completed""#);
                         } else if raw.contains(r#"data-tag=\"to-do\""#) {
-                            *html = html.replace(r#"data-tag="to-do:completed""#, r#"data-tag="to-do""#);
+                            *html = html
+                                .replace(r#"data-tag="to-do:completed""#, r#"data-tag="to-do""#);
                         }
                     }
                     StatusCode::NO_CONTENT.into_response()
@@ -1167,7 +1208,11 @@ async fn regression_onenote_bug_03_http_api_contract_and_compat() {
                 .send()
                 .await
                 .unwrap();
-            assert_eq!(resp.status(), StatusCode::OK, "route={route} desired={desired}");
+            assert_eq!(
+                resp.status(),
+                StatusCode::OK,
+                "route={route} desired={desired}"
+            );
             let val: Value = resp.json().await.unwrap();
             assert_eq!(val["ok"], true);
             assert_eq!(val["block_id"], "p:todo-1");
@@ -1184,7 +1229,9 @@ async fn regression_onenote_bug_03_http_api_contract_and_compat() {
     // Omitting `completed` still toggles, and existing index/expected_content/force still work
     let writes_before = patches.lock().unwrap().len();
     let tog1: Value = http
-        .post(format!("http://{api_addr}/v1/onenote/pages/me%7Cpage-1/todo"))
+        .post(format!(
+            "http://{api_addr}/v1/onenote/pages/me%7Cpage-1/todo"
+        ))
         .json(&json!({ "index": 0 }))
         .send()
         .await
@@ -1196,7 +1243,9 @@ async fn regression_onenote_bug_03_http_api_contract_and_compat() {
     assert_eq!(patches.lock().unwrap().len(), writes_before + 1);
 
     let conflict_resp = http
-        .post(format!("http://{api_addr}/v1/onenote/pages/me%7Cpage-1/todo"))
+        .post(format!(
+            "http://{api_addr}/v1/onenote/pages/me%7Cpage-1/todo"
+        ))
         .json(&json!({
             "block_id": "p:todo-1",
             "completed": false,
@@ -1209,7 +1258,9 @@ async fn regression_onenote_bug_03_http_api_contract_and_compat() {
     assert_eq!(patches.lock().unwrap().len(), writes_before + 1);
 
     let forced_resp = http
-        .post(format!("http://{api_addr}/v1/onenote/pages/me%7Cpage-1/todo"))
+        .post(format!(
+            "http://{api_addr}/v1/onenote/pages/me%7Cpage-1/todo"
+        ))
         .json(&json!({
             "block_id": "p:todo-1",
             "completed": false,
@@ -1382,7 +1433,9 @@ async fn regression_onenote_bug_03_http_api_contract_and_compat() {
 
     let p_before = patches.lock().unwrap().len();
     let r_images = http
-        .post(format!("http://{api_addr}/v1/onenote/pages/me%7Cpage-1/append"))
+        .post(format!(
+            "http://{api_addr}/v1/onenote/pages/me%7Cpage-1/append"
+        ))
         .json(&json!({ "markdown": "Photo via images", "images": [img_str] }))
         .send()
         .await
@@ -1390,7 +1443,9 @@ async fn regression_onenote_bug_03_http_api_contract_and_compat() {
     assert_eq!(r_images.status(), StatusCode::OK);
 
     let r_image_paths = http
-        .post(format!("http://{api_addr}/v1/onenote/pages/me%7Cpage-1/append"))
+        .post(format!(
+            "http://{api_addr}/v1/onenote/pages/me%7Cpage-1/append"
+        ))
         .json(&json!({ "markdown": "Photo via image_paths", "image_paths": [img_str] }))
         .send()
         .await
@@ -1416,7 +1471,9 @@ async fn regression_onenote_bug_03_http_api_contract_and_compat() {
 
     let p_before_dup = patches.lock().unwrap().len();
     let r_dup = http
-        .post(format!("http://{api_addr}/v1/onenote/pages/me%7Cpage-1/append"))
+        .post(format!(
+            "http://{api_addr}/v1/onenote/pages/me%7Cpage-1/append"
+        ))
         .json(&json!({
             "markdown": "Both keys",
             "images": [img_str],
@@ -1430,7 +1487,9 @@ async fn regression_onenote_bug_03_http_api_contract_and_compat() {
 
     // 4. Notebooks `include_teams`: omitted and false return personal only; true includes group notebooks
     let nb_default: Value = http
-        .get(format!("http://{api_addr}/v1/onenote/notebooks?refresh=true"))
+        .get(format!(
+            "http://{api_addr}/v1/onenote/notebooks?refresh=true"
+        ))
         .send()
         .await
         .unwrap()
@@ -1483,15 +1542,14 @@ async fn regression_onenote_bug_03_http_api_contract_and_compat() {
     assert_eq!(true_ids, vec!["nb-ops", "nb-personal"]);
 
     // Verify docs/API.md and docs/openapi.yaml reflect include_teams default: false
-    let api_md = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/API.md"))
-        .unwrap();
+    let api_md =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/API.md")).unwrap();
     assert!(
         api_md.contains("?include_teams=false"),
         "docs/API.md must document include_teams=false default"
     );
     let openapi_yaml =
-        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/openapi.yaml"))
-            .unwrap();
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/openapi.yaml")).unwrap();
     let include_teams_block = openapi_yaml
         .split("name: include_teams")
         .nth(1)

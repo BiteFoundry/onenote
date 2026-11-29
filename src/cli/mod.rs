@@ -17,11 +17,7 @@ mod tests;
 use anyhow::Result;
 use serde_json::json;
 
-use crate::{
-    config::AppConfig,
-    safe_text::sanitize_terminal_inline,
-    serve, sync,
-};
+use crate::{config::AppConfig, safe_text::sanitize_terminal_inline, serve, sync};
 
 pub use args::{Cli, Command, DaemonCommand};
 pub(crate) use format::{page_content_json, write_result_json, PageSurface};
@@ -37,9 +33,8 @@ pub use helpers_write::{
     delete_onenote_page_helper, download_onenote_resource_helper,
     download_onenote_resource_helper_with_options, load_inline_images_from_paths,
     rename_onenote_section_helper, resolve_page_query_in_section, search_onenote_helper,
-    search_onenote_with_offset, select_onenote_resource,
-    select_onenote_resource_by_index_or_url, toggle_onenote_todo_guarded,
-    toggle_onenote_todo_helper, toggle_onenote_todo_helper_with_guard,
+    search_onenote_with_offset, select_onenote_resource, select_onenote_resource_by_index_or_url,
+    toggle_onenote_todo_guarded, toggle_onenote_todo_helper, toggle_onenote_todo_helper_with_guard,
     update_onenote_content_helper_with_guard, update_onenote_page_guarded,
     update_onenote_page_helper, update_onenote_page_helper_with_guard, GuardedTodoResult,
     GuardedUpdateResult,
@@ -193,7 +188,19 @@ pub async fn dispatch_command(cfg: &mut AppConfig, cmd: Option<Command>) -> Resu
             offline,
             cached,
             json,
-        }) => cmd_notebooks(cfg, include_teams, limit, cursor, refresh, offline, cached, json).await,
+        }) => {
+            cmd_notebooks(
+                cfg,
+                include_teams,
+                limit,
+                cursor,
+                refresh,
+                offline,
+                cached,
+                json,
+            )
+            .await
+        }
         Some(Command::CreateNotebook {
             name,
             group,
@@ -207,9 +214,14 @@ pub async fn dispatch_command(cfg: &mut AppConfig, cmd: Option<Command>) -> Resu
             json,
         }) => {
             let (_auth, graph, _storage) = open_runtime(cfg, true).await?;
-            let item = graph.rename_notebook_storage(&drive_id, &item_id, &name).await?;
+            let item = graph
+                .rename_notebook_storage(&drive_id, &item_id, &name)
+                .await?;
             if json {
-                println!("{}", serde_json::to_string_pretty(&json!({ "ok": true, "drive_item": item }))?);
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({ "ok": true, "drive_item": item }))?
+                );
             } else {
                 println!(
                     "Notebook storage item '{}' is named '{}'.",
@@ -227,7 +239,19 @@ pub async fn dispatch_command(cfg: &mut AppConfig, cmd: Option<Command>) -> Resu
             offline,
             cached,
             json,
-        }) => cmd_sections(cfg, notebook.as_deref(), limit, cursor, refresh, offline, cached, json).await,
+        }) => {
+            cmd_sections(
+                cfg,
+                notebook.as_deref(),
+                limit,
+                cursor,
+                refresh,
+                offline,
+                cached,
+                json,
+            )
+            .await
+        }
         Some(Command::CreateSection {
             notebook,
             name,
@@ -237,11 +261,13 @@ pub async fn dispatch_command(cfg: &mut AppConfig, cmd: Option<Command>) -> Resu
             section,
             name,
             json,
-        }) => {
-            cmd_rename_section(cfg, &section, &name, json).await
-        }
+        }) => cmd_rename_section(cfg, &section, &name, json).await,
         #[cfg(windows)]
-        Some(Command::DesktopSetPageLevel { page_id, level, json }) => {
+        Some(Command::DesktopSetPageLevel {
+            page_id,
+            level,
+            json,
+        }) => {
             let result = crate::desktop::set_page_level(&page_id, level).await?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&result)?);
@@ -254,7 +280,11 @@ pub async fn dispatch_command(cfg: &mut AppConfig, cmd: Option<Command>) -> Resu
             Ok(())
         }
         #[cfg(windows)]
-        Some(Command::DesktopRenameSection { section_id, name, json }) => {
+        Some(Command::DesktopRenameSection {
+            section_id,
+            name,
+            json,
+        }) => {
             let result = crate::desktop::rename_section(&section_id, &name).await?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&result)?);
@@ -490,7 +520,18 @@ pub async fn dispatch_command(cfg: &mut AppConfig, cmd: Option<Command>) -> Resu
             limit,
             cursor,
             json,
-        }) => cmd_search(cfg, &query, section.as_deref(), refresh, limit, cursor, json).await,
+        }) => {
+            cmd_search(
+                cfg,
+                &query,
+                section.as_deref(),
+                refresh,
+                limit,
+                cursor,
+                json,
+            )
+            .await
+        }
         Some(Command::Resource {
             page,
             index,
@@ -549,4 +590,3 @@ pub async fn dispatch_command(cfg: &mut AppConfig, cmd: Option<Command>) -> Resu
         Some(Command::Mcp) => crate::mcp::run(cfg.clone()).await,
     }
 }
-

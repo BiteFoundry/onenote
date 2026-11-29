@@ -31,33 +31,81 @@ pub struct PaletteItem {
 
 fn palette_commands() -> Vec<PaletteItem> {
     let cmds = [
-        ("New OneNote Page", "n", Action::OpenOnenoteCreatePage { level: 0 }),
+        (
+            "New OneNote Page",
+            "n",
+            Action::OpenOnenoteCreatePage { level: 0 },
+        ),
         ("Append Markdown Block", "a", Action::OpenOnenoteAppend),
         ("Edit Selected Block", "e", Action::OpenOnenoteEditBlock),
-        ("Toggle Selected To-Do Checkbox", "Space / x", Action::OnenoteToggleTodo(None)),
+        (
+            "Toggle Selected To-Do Checkbox",
+            "Space / x",
+            Action::OnenoteToggleTodo(None),
+        ),
         ("New Notebook", "B", Action::OpenOnenoteCreateNotebook),
         ("New Section", "S", Action::OpenOnenoteCreateSection),
-        ("Delete Active Page", "D / Del", Action::ConfirmDeleteOnenotePage),
+        (
+            "Delete Active Page",
+            "D / Del",
+            Action::ConfirmDeleteOnenotePage,
+        ),
         ("Open Active Page in Browser", "o", Action::OnenoteOpenWeb),
         ("Copy Page Markdown", "y", Action::CopyActivePageMarkdown),
         ("Search OneNote Pages (FTS5)", "/", Action::OpenSearch),
         ("Extract Links from Page", "u", Action::OpenLinkExtractor),
-        ("Toggle Inline Link URLs (href)", "h", Action::ToggleShowLinkUrls),
-        ("Inspect Page HTML (Interactive)", "H", Action::OpenHtmlPreview),
-        ("Preview Embedded Images", "v / Alt+v", Action::OpenImagePreview),
-        ("Page Resources & Attachments", "A", Action::OpenOverlay(OverlayKind::Attachments)),
-        ("Open File Picker (zoxide)", "Ctrl+F", Action::OpenFilePicker),
+        (
+            "Toggle Inline Link URLs (href)",
+            "h",
+            Action::ToggleShowLinkUrls,
+        ),
+        (
+            "Inspect Page HTML (Interactive)",
+            "H",
+            Action::OpenHtmlPreview,
+        ),
+        (
+            "Preview Embedded Images",
+            "v / Alt+v",
+            Action::OpenImagePreview,
+        ),
+        (
+            "Page Resources & Attachments",
+            "A",
+            Action::OpenOverlay(OverlayKind::Attachments),
+        ),
+        (
+            "Open File Picker (zoxide)",
+            "Ctrl+F",
+            Action::OpenFilePicker,
+        ),
         ("Sync / Refresh All", "Ctrl+R / F5", Action::RefreshAll),
         ("Toggle Left Sidebar", "Ctrl+B", Action::ToggleNavRail),
-        ("Toggle Density (Cozy / Compact)", "Ctrl+D", Action::ToggleDensity),
+        (
+            "Toggle Density (Cozy / Compact)",
+            "Ctrl+D",
+            Action::ToggleDensity,
+        ),
         ("Cycle Color Theme", "", Action::CycleTheme),
         ("Cycle Image Protocol", "", Action::CycleImageProtocol),
-        ("Toggle Inline Image Previews", "", Action::ToggleInlineImages),
+        (
+            "Toggle Inline Image Previews",
+            "",
+            Action::ToggleInlineImages,
+        ),
         ("Toggle Notifications", "", Action::ToggleNotify),
         ("Check for Updates", "", Action::CheckForUpdates),
         ("Install Self-Update", "", Action::ApplySelfUpdate),
-        ("Settings", "Ctrl+,", Action::OpenOverlay(OverlayKind::Settings)),
-        ("Keyboard Shortcuts Help", "?", Action::OpenOverlay(OverlayKind::Help)),
+        (
+            "Settings",
+            "Ctrl+,",
+            Action::OpenOverlay(OverlayKind::Settings),
+        ),
+        (
+            "Keyboard Shortcuts Help",
+            "?",
+            Action::OpenOverlay(OverlayKind::Help),
+        ),
         ("Quit OneNote", "Ctrl+Q", Action::QuitConfirm),
     ];
 
@@ -241,7 +289,12 @@ impl CommandPalette {
 
         frame.render_widget(
             Paragraph::new(Line::from(vec![
-                Span::styled(" > ", Style::default().fg(theme.accent).add_modifier(Modifier::BOLD)),
+                Span::styled(
+                    " > ",
+                    Style::default()
+                        .fg(theme.accent)
+                        .add_modifier(Modifier::BOLD),
+                ),
                 Span::styled(self.query.clone(), Style::default().fg(theme.fg)),
                 Span::styled("▌", Style::default().fg(theme.accent)),
             ])),
@@ -257,7 +310,10 @@ impl CommandPalette {
 
         if items.is_empty() {
             frame.render_widget(
-                Paragraph::new(Span::styled("No matching commands or items.", theme.muted_style())),
+                Paragraph::new(Span::styled(
+                    "No matching commands or items.",
+                    theme.muted_style(),
+                )),
                 Rect::new(inner.x, list_y, inner.width, 1),
             );
             return;
@@ -296,7 +352,12 @@ impl CommandPalette {
                 Paragraph::new(line).style(style),
                 Rect::new(inner.x, row_y, inner.width, 1),
             );
-            hitmap.add_line(inner.x, row_y, inner.width, HitTarget::OverlayItem { index: idx });
+            hitmap.add_line(
+                inner.x,
+                row_y,
+                inner.width,
+                HitTarget::OverlayItem { index: idx },
+            );
         }
     }
 }

@@ -129,8 +129,8 @@ impl Storage {
 
     /// Opens an existing database with a single read-only connection without creating an empty DB file.
     pub fn open_readonly(path: &Path) -> Result<Self> {
-        let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
-            | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let flags =
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
         let conn = rusqlite::Connection::open_with_flags(path, flags)?;
         db::init_reader_connection(&conn)?;
         let trigram_enabled: bool = conn
@@ -334,9 +334,9 @@ impl Storage {
     }
 
     fn lock_conn(&self) -> Result<std::sync::MutexGuard<'_, rusqlite::Connection>> {
-        self.writer
-            .lock()
-            .map_err(|_| anyhow::anyhow!("Failed to acquire SQLite connection lock (poisoned mutex)"))
+        self.writer.lock().map_err(|_| {
+            anyhow::anyhow!("Failed to acquire SQLite connection lock (poisoned mutex)")
+        })
     }
 
     fn read_conn(&self) -> Result<ReadConnGuard<'_>> {
@@ -658,9 +658,7 @@ impl Storage {
         onenote::list_onenote_page_lookup_candidates(&conn, query)
     }
 
-    pub fn list_onenote_page_section_refs(
-        &self,
-    ) -> Result<Vec<(String, String, Option<String>)>> {
+    pub fn list_onenote_page_section_refs(&self) -> Result<Vec<(String, String, Option<String>)>> {
         let conn = self.read_conn()?;
         onenote::list_onenote_page_section_refs(&conn)
     }
@@ -801,7 +799,9 @@ mod tests {
                         assert_eq!(notebooks.len(), 1);
                         let pages = storage.list_onenote_pages("me|sec-1").unwrap();
                         assert_eq!(pages.len(), 1);
-                        let hits = storage.search_onenote_pages("verification", None, 10).unwrap();
+                        let hits = storage
+                            .search_onenote_pages("verification", None, 10)
+                            .unwrap();
                         assert_eq!(hits.len(), 1);
                         assert_eq!(hits[0].page_id, "p-1");
                     });
@@ -814,7 +814,11 @@ mod tests {
 
         let ro = Storage::open_readonly(&db_file).unwrap();
         assert_eq!(
-            ro.get_onenote_page_detail("me|p-1").unwrap().unwrap().summary.title,
+            ro.get_onenote_page_detail("me|p-1")
+                .unwrap()
+                .unwrap()
+                .summary
+                .title,
             "WAL Concurrency Spec"
         );
         storage.shrink_memory();

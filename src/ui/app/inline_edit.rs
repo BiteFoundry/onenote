@@ -54,12 +54,10 @@ impl AppState {
 
         let unchanged = match &target {
             crate::ui::inline_editor::InlineEditTarget::PageBody { base_markdown } => {
-                edited_md.replace("\r\n", "\n").trim()
-                    == base_markdown.replace("\r\n", "\n").trim()
+                edited_md.replace("\r\n", "\n").trim() == base_markdown.replace("\r\n", "\n").trim()
             }
             crate::ui::inline_editor::InlineEditTarget::Block { base_content, .. } => {
-                edited_md.replace("\r\n", "\n").trim()
-                    == base_content.replace("\r\n", "\n").trim()
+                edited_md.replace("\r\n", "\n").trim() == base_content.replace("\r\n", "\n").trim()
             }
             crate::ui::inline_editor::InlineEditTarget::Append => edited_md.trim().is_empty(),
         };
@@ -143,9 +141,9 @@ impl AppState {
             if let Some(detail) = self.page_details.get(&page_key) {
                 if !detail.blocks.is_empty() {
                     let target_blk = match &target {
-                        crate::ui::inline_editor::InlineEditTarget::Block { block_index, .. } => {
-                            (*block_index).min(detail.blocks.len() - 1)
-                        }
+                        crate::ui::inline_editor::InlineEditTarget::Block {
+                            block_index, ..
+                        } => (*block_index).min(detail.blocks.len() - 1),
                         crate::ui::inline_editor::InlineEditTarget::Append => {
                             detail.blocks.len() - 1
                         }
@@ -325,5 +323,4 @@ impl AppState {
             }
         });
     }
-
 }

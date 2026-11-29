@@ -778,8 +778,9 @@ async fn create_notebook(
     if body.name.trim().is_empty() {
         return Err(ApiError::bad_request("Notebook name is required."));
     }
-    let scope = cli::build_onenote_scope_from_args(body.group_id.as_deref(), body.site_id.as_deref())
-        .map_err(onenote_api_error)?;
+    let scope =
+        cli::build_onenote_scope_from_args(body.group_id.as_deref(), body.site_id.as_deref())
+            .map_err(onenote_api_error)?;
     let created = state
         .graph
         .create_onenote_notebook(&scope, body.name.trim())
@@ -884,10 +885,11 @@ async fn create_page(
     crate::graph::onenote::validate_page_creation_level(body.level)
         .map_err(|err| ApiError::bad_request(err.to_string()))?;
     let paths: Vec<PathBuf> = body.image_paths.iter().map(PathBuf::from).collect();
-    let inline_images = tokio::task::spawn_blocking(move || cli::load_inline_images_from_paths(&paths))
-        .await
-        .map_err(|err| ApiError::internal(format!("Failed to load inline images: {err}")))?
-        .map_err(onenote_api_error)?;
+    let inline_images =
+        tokio::task::spawn_blocking(move || cli::load_inline_images_from_paths(&paths))
+            .await
+            .map_err(|err| ApiError::internal(format!("Failed to load inline images: {err}")))?
+            .map_err(onenote_api_error)?;
     let (section, page) = cli::create_onenote_page_helper(
         &state.storage,
         &state.graph,
@@ -920,9 +922,10 @@ async fn get_page(
     )
     .await
     .map_err(onenote_api_error)?;
-    let page = cli::load_onenote_page_detail(&state.storage, &state.graph, &resolved, query.offline)
-        .await
-        .map_err(onenote_api_error)?;
+    let page =
+        cli::load_onenote_page_detail(&state.storage, &state.graph, &resolved, query.offline)
+            .await
+            .map_err(onenote_api_error)?;
     Ok(Json(json!({ "ok": true, "page": page })))
 }
 
@@ -1025,10 +1028,11 @@ async fn append_page(
     }
     let raw_image_paths = body.image_paths.or(body.images).unwrap_or_default();
     let paths: Vec<PathBuf> = raw_image_paths.iter().map(PathBuf::from).collect();
-    let inline_images = tokio::task::spawn_blocking(move || cli::load_inline_images_from_paths(&paths))
-        .await
-        .map_err(|err| ApiError::internal(format!("Failed to load inline images: {err}")))?
-        .map_err(onenote_api_error)?;
+    let inline_images =
+        tokio::task::spawn_blocking(move || cli::load_inline_images_from_paths(&paths))
+            .await
+            .map_err(|err| ApiError::internal(format!("Failed to load inline images: {err}")))?
+            .map_err(onenote_api_error)?;
     let target_page = cli::resolve_page_query_in_section(
         &state.storage,
         &state.graph,
@@ -1136,7 +1140,9 @@ async fn download_resource(
     )
     .await
     .map_err(onenote_api_error)?;
-    Ok(Json(serde_json::to_value(downloaded).unwrap_or_else(|_| json!({ "ok": true }))))
+    Ok(Json(
+        serde_json::to_value(downloaded).unwrap_or_else(|_| json!({ "ok": true })),
+    ))
 }
 
 async fn download_resource_by_body(
@@ -1159,7 +1165,9 @@ async fn download_resource_by_body(
     )
     .await
     .map_err(onenote_api_error)?;
-    Ok(Json(serde_json::to_value(downloaded).unwrap_or_else(|_| json!({ "ok": true }))))
+    Ok(Json(
+        serde_json::to_value(downloaded).unwrap_or_else(|_| json!({ "ok": true })),
+    ))
 }
 
 async fn search_pages(

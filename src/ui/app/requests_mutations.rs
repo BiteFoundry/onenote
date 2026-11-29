@@ -15,7 +15,10 @@ impl AppState {
         let storage = self.storage.clone();
         let tx = self.ui_tx.clone();
         tokio::spawn(async move {
-            match graph.create_onenote_notebook(&OnenoteScope::Me, &name).await {
+            match graph
+                .create_onenote_notebook(&OnenoteScope::Me, &name)
+                .await
+            {
                 Ok(nb) => {
                     let _ = storage.upsert_onenote_notebooks(std::slice::from_ref(&nb));
                     storage.record_notebook_created(&nb.notebook_key);
@@ -394,5 +397,4 @@ impl AppState {
             }
         });
     }
-
 }

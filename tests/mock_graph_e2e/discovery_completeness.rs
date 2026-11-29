@@ -60,7 +60,9 @@ fn runtime_with_token(
         auth_mode: "pkce".to_string(),
     };
     let auth = AuthManager::from_tokens(cfg.clone(), tokens);
-    let graph = GraphClient::new(cfg, auth).unwrap().with_my_user_id("user-1");
+    let graph = GraphClient::new(cfg, auth)
+        .unwrap()
+        .with_my_user_id("user-1");
     (graph, Storage::open_in_memory().unwrap())
 }
 
@@ -172,7 +174,11 @@ async fn partial_section_fetch_keeps_cached_sections_and_pages() {
             .unwrap();
     assert_eq!(pages.len(), 1);
     let hits = storage.search_onenote_pages("runbook", None, 10).unwrap();
-    assert_eq!(hits.len(), 1, "page title must be searchable before the partial fetch");
+    assert_eq!(
+        hits.len(),
+        1,
+        "page title must be searchable before the partial fetch"
+    );
 
     // 2. The section group's sections fail (HTTP 500): nothing is pruned.
     group_sections_fail.store(true, Ordering::SeqCst);
@@ -189,8 +195,17 @@ async fn partial_section_fetch_keeps_cached_sections_and_pages() {
     assert_eq!(section_keys(&sections), ["me|sec-direct", "me|sec-grouped"]);
     assert_eq!(warnings.len(), 1);
     assert!(warnings[0].contains("could not be fetched"), "{warnings:?}");
-    assert_eq!(storage.list_onenote_pages("me|sec-grouped").unwrap().len(), 1);
-    assert_eq!(storage.search_onenote_pages("runbook", None, 10).unwrap().len(), 1);
+    assert_eq!(
+        storage.list_onenote_pages("me|sec-grouped").unwrap().len(),
+        1
+    );
+    assert_eq!(
+        storage
+            .search_onenote_pages("runbook", None, 10)
+            .unwrap()
+            .len(),
+        1
+    );
     // The plain helper used by HTTP/MCP behaves the same way.
     let (_nb, sections) =
         cli::load_onenote_sections(&storage, &graph, Some("me|nb-1"), true, false)
@@ -213,8 +228,14 @@ async fn partial_section_fetch_keeps_cached_sections_and_pages() {
     .unwrap();
     assert_eq!(section_keys(&sections), ["me|sec-direct"]);
     assert!(warnings.is_empty(), "{warnings:?}");
-    assert!(storage.list_onenote_pages("me|sec-grouped").unwrap().is_empty());
-    assert!(storage.search_onenote_pages("runbook", None, 10).unwrap().is_empty());
+    assert!(storage
+        .list_onenote_pages("me|sec-grouped")
+        .unwrap()
+        .is_empty());
+    assert!(storage
+        .search_onenote_pages("runbook", None, 10)
+        .unwrap()
+        .is_empty());
 
     server.abort();
 }

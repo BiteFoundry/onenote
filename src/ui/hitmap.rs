@@ -70,7 +70,9 @@ pub enum HitTarget {
     /// Modal / overlay outer frame (prevents clicks inside modal padding from closing the modal).
     OverlayBody,
     /// Item inside the top overlay.
-    OverlayItem { index: usize },
+    OverlayItem {
+        index: usize,
+    },
     /// Direct inline canvas text editor area.
     InlineEditorBody,
 }

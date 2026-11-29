@@ -66,14 +66,9 @@ pub async fn run(config: AppConfig) -> Result<()> {
                     .trim();
                 let args = params.and_then(|p| p.get("arguments"));
                 let is_search_local = matches!(tool_name, "search_pages" | "onenote_search_pages")
-                    && args
-                        .and_then(|a| a.get("refresh"))
-                        .and_then(Value::as_bool)
-                        != Some(true);
-                let is_offline = args
-                    .and_then(|a| a.get("offline"))
-                    .and_then(Value::as_bool)
-                    == Some(true);
+                    && args.and_then(|a| a.get("refresh")).and_then(Value::as_bool) != Some(true);
+                let is_offline =
+                    args.and_then(|a| a.get("offline")).and_then(Value::as_bool) == Some(true);
                 let mode = if is_search_local || is_offline {
                     cli::IdentityMode::LocalOnly
                 } else {
@@ -308,9 +303,7 @@ mod tests {
             "method": "bogus/method",
             "params": {}
         }));
-        let bogus_val = bogus
-            .expect("bogus handled")
-            .expect("bogus returns error");
+        let bogus_val = bogus.expect("bogus handled").expect("bogus returns error");
         assert!(bogus_val["error"].is_object());
     }
 
@@ -361,7 +354,10 @@ mod tests {
             ("list_notebooks".into(), s(&[])),
             ("list_pages".into(), s(&["section"])),
             ("list_sections".into(), s(&[])),
-            ("rename_notebook".into(), s(&["drive_id", "item_id", "name"])),
+            (
+                "rename_notebook".into(),
+                s(&["drive_id", "item_id", "name"]),
+            ),
             ("rename_section".into(), s(&["section", "name"])),
             ("search_pages".into(), s(&["query"])),
             ("toggle_todo".into(), s(&["page"])),
@@ -427,10 +423,12 @@ mod tests {
             .unwrap()
             .to_string();
         assert!(sections.contains("pass notebook"), "{sections}");
-        assert!(find("copy_page")["inputSchema"]["properties"]["wait_seconds"]["description"]
-            .as_str()
-            .unwrap()
-            .contains("blocks"));
+        assert!(
+            find("copy_page")["inputSchema"]["properties"]["wait_seconds"]["description"]
+                .as_str()
+                .unwrap()
+                .contains("blocks")
+        );
         assert!(find("download_resource")["description"]
             .as_str()
             .unwrap()
@@ -541,8 +539,8 @@ mod tests {
 
     fn sample_page_detail() -> crate::models::OnenotePageDetail {
         use crate::models::{
-            OnenoteBlock, OnenoteBlockKind, OnenotePageDetail, OnenotePageSummary,
-            OnenoteResource, OnenoteScope, OnenoteTagKind, RichSpan,
+            OnenoteBlock, OnenoteBlockKind, OnenotePageDetail, OnenotePageSummary, OnenoteResource,
+            OnenoteScope, OnenoteTagKind, RichSpan,
         };
         OnenotePageDetail {
             summary: OnenotePageSummary {

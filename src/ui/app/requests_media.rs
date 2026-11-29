@@ -29,7 +29,8 @@ impl AppState {
     /// preserving the last cached view while refreshing.
     pub fn on_terminal_focus_gained(&mut self) {
         if let Some(pk) = self.active_page_key.clone() {
-            self.sync_ctrl.request(SyncCommand::HydratePage { page_key: pk });
+            self.sync_ctrl
+                .request(SyncCommand::HydratePage { page_key: pk });
         } else if let Some(sk) = self.active_section_key.clone() {
             self.sync_ctrl
                 .request(SyncCommand::RefreshSectionPages { section_key: sk });
@@ -260,12 +261,9 @@ impl AppState {
                     let _ = tx.send(UiMsg::HtmlServed { url });
                 }
                 Err(err) => {
-                    let _ = tx.send(UiMsg::Error(format!(
-                        "Failed to serve HTML locally: {err}"
-                    )));
+                    let _ = tx.send(UiMsg::Error(format!("Failed to serve HTML locally: {err}")));
                 }
             }
         });
     }
-
 }

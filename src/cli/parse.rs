@@ -51,7 +51,9 @@ fn is_known_short_token(subcmd: &clap::Command, short_rest: &str) -> bool {
 
 fn is_known_flag_token(subcmd: &clap::Command, raw: &str) -> bool {
     if let Some(long_body) = raw.strip_prefix("--") {
-        let name = long_body.split_once('=').map_or(long_body, |(name, _)| name);
+        let name = long_body
+            .split_once('=')
+            .map_or(long_body, |(name, _)| name);
         return matches!(name, "help" | "version") || find_long_arg(subcmd, name).is_some();
     }
     if let Some(short_rest) = raw.strip_prefix('-') {
@@ -64,7 +66,9 @@ fn looks_like_long_flag(long_body: &str) -> bool {
     if long_body.contains(['\n', '\r']) {
         return false;
     }
-    let name = long_body.split_once('=').map_or(long_body, |(name, _)| name);
+    let name = long_body
+        .split_once('=')
+        .map_or(long_body, |(name, _)| name);
     let mut chars = name.chars();
     matches!(chars.next(), Some(c) if c.is_ascii_alphabetic())
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')

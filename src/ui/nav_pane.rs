@@ -70,13 +70,7 @@ pub fn selection_offset(selected: usize, height: usize, total: usize) -> usize {
     }
 }
 
-pub fn draw(
-    frame: &mut Frame,
-    area: Rect,
-    app: &AppState,
-    ui: &UiState,
-    hitmap: &mut HitMap,
-) {
+pub fn draw(frame: &mut Frame, area: Rect, app: &AppState, ui: &UiState, hitmap: &mut HitMap) {
     let theme = &ui.theme;
     let focused = ui.focus == Focus::Nav;
 
@@ -138,7 +132,16 @@ pub fn draw(
             let idx = offset + row_offset;
             let row_y = list_y + row_offset as u16;
             let is_active = app.active_notebook_key.as_deref() == Some(nb.notebook_key.as_str());
-            draw_notebook_row(frame, Rect::new(area.x, row_y, area.width, 1), nb, idx, is_active, focused, app, ui);
+            draw_notebook_row(
+                frame,
+                Rect::new(area.x, row_y, area.width, 1),
+                nb,
+                idx,
+                is_active,
+                focused,
+                app,
+                ui,
+            );
             hitmap.add_line(area.x, row_y, area.width, HitTarget::NavRow(idx));
         }
     }
@@ -151,14 +154,17 @@ pub fn draw(
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
                 truncate_width(btn_label, area.width as usize),
-                Style::default()
-                    .bg(theme.bg_sidebar)
-                    .fg(theme.accent_soft),
+                Style::default().bg(theme.bg_sidebar).fg(theme.accent_soft),
             )))
             .style(Style::default().bg(theme.bg_sidebar)),
             Rect::new(area.x, footer_y, area.width, 1),
         );
-        hitmap.add_line(area.x, footer_y, w, HitTarget::Button(ButtonId::OnenoteNewNotebook));
+        hitmap.add_line(
+            area.x,
+            footer_y,
+            w,
+            HitTarget::Button(ButtonId::OnenoteNewNotebook),
+        );
     }
 }
 
@@ -190,7 +196,11 @@ fn draw_notebook_row(
     };
 
     let marker = if is_active { "▌" } else { " " };
-    let scope_tag = if nb.scope.is_personal() { "" } else { " [Team]" };
+    let scope_tag = if nb.scope.is_personal() {
+        ""
+    } else {
+        " [Team]"
+    };
     let count_suffix = if sec_count > 0 {
         format!(" ({sec_count})")
     } else {

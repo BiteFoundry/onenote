@@ -32,7 +32,10 @@ impl AppState {
 
     pub fn load_cached_initial(&mut self) {
         self.notebooks = self.storage.list_onenote_notebooks().unwrap_or_default();
-        self.section_groups = self.storage.list_onenote_section_groups().unwrap_or_default();
+        self.section_groups = self
+            .storage
+            .list_onenote_section_groups()
+            .unwrap_or_default();
         self.sections = self.storage.list_onenote_sections(None).unwrap_or_default();
 
         if self.active_notebook_key.is_none() {
@@ -116,7 +119,10 @@ impl AppState {
             self.active_section_key = nb_sections.into_iter().next();
         }
         if let Some(sec_key) = self.active_section_key.clone() {
-            self.pages = self.storage.list_onenote_pages(&sec_key).unwrap_or_default();
+            self.pages = self
+                .storage
+                .list_onenote_pages(&sec_key)
+                .unwrap_or_default();
             let valid_page = valid_sec
                 && self
                     .active_page_key
@@ -200,11 +206,7 @@ impl AppState {
             self.flush_inline_editor(ui, true);
         }
         self.active_html_resource_req = None;
-        if let Some(sec) = self
-            .sections
-            .iter()
-            .find(|s| s.section_key == section_key)
-        {
+        if let Some(sec) = self.sections.iter().find(|s| s.section_key == section_key) {
             if let Some(nb_id) = sec.notebook_id.as_deref() {
                 self.active_notebook_key = Some(sec.scope.make_entity_key(nb_id));
             }
@@ -239,7 +241,6 @@ impl AppState {
         self.request_page_detail(page_key);
         self.push_focus_to_sync();
     }
-
 
     pub fn build_context_menu(
         &self,

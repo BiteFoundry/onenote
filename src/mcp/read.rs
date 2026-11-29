@@ -140,10 +140,7 @@ pub(super) async fn get_page(
     let page_json = match fields {
         Some(ref selected) if !selected.is_empty() => project_page_fields(&detail, selected),
         _ => {
-            let compact = args
-                .get("compact")
-                .and_then(Value::as_bool)
-                .unwrap_or(true);
+            let compact = args.get("compact").and_then(Value::as_bool).unwrap_or(true);
             cli::page_content_json(&detail, compact, cli::PageSurface::Mcp)
         }
     };

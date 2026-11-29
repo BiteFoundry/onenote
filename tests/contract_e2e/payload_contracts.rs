@@ -28,7 +28,6 @@ use tokio::{
     process::Command,
 };
 
-
 use crate::harness::*;
 
 #[tokio::test]
@@ -235,7 +234,9 @@ async fn read_selector_errors() {
     assert!(cold.stdout.is_empty());
     let cold_err = String::from_utf8_lossy(&cold.stderr);
     assert!(
-        cold_err.contains("OneNote page not found: 'Cold Cache Spec' is neither a cached title nor a page ID."),
+        cold_err.contains(
+            "OneNote page not found: 'Cold Cache Spec' is neither a cached title nor a page ID."
+        ),
         "stderr={cold_err}"
     );
     assert!(cold_err.contains("--section"), "stderr={cold_err}");
@@ -404,7 +405,14 @@ async fn write_json_is_compact_by_default_and_supports_full() {
         &cfg_dir,
         &data_dir,
         Some("opaque-a"),
-        &["check", "me|page-1", "--block-id", "p:todo1", "--done", "--json"],
+        &[
+            "check",
+            "me|page-1",
+            "--block-id",
+            "p:todo1",
+            "--done",
+            "--json",
+        ],
     )
     .await;
     assert!(
@@ -516,4 +524,3 @@ async fn mcp_write_tool_is_compact_by_default_and_supports_full() {
 // ===========================================================================
 // Lists (U3), whoami (U4), HTTP (U5)
 // ===========================================================================
-

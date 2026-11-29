@@ -118,7 +118,11 @@ pub(crate) fn pages_cache_synced_at(storage: &Storage, section_key: &str) -> Opt
     latest_sync_at(storage, &[page_cursor.as_str()])
 }
 
-pub(super) fn record_sync_cursor(storage: &Storage, scope_key: impl Into<String>, delta_link: Option<String>) {
+pub(super) fn record_sync_cursor(
+    storage: &Storage,
+    scope_key: impl Into<String>,
+    delta_link: Option<String>,
+) {
     let _ = storage.upsert_sync_cursor(&crate::models::SyncCursor {
         scope_key: scope_key.into(),
         delta_link,
@@ -129,7 +133,10 @@ pub(super) fn record_sync_cursor(storage: &Storage, scope_key: impl Into<String>
 
 pub(crate) fn page_slice<T>(items: Vec<T>, offset: usize, limit: usize) -> (Vec<T>, bool) {
     let has_more = items.len() > offset.saturating_add(limit);
-    (items.into_iter().skip(offset).take(limit).collect(), has_more)
+    (
+        items.into_iter().skip(offset).take(limit).collect(),
+        has_more,
+    )
 }
 
 pub(crate) fn next_cursor(offset: usize, limit: usize, has_more: Option<bool>) -> Option<String> {
@@ -140,7 +147,9 @@ pub(crate) fn parse_mcp_cursor(args: &serde_json::Value) -> Result<usize> {
     match args.get("cursor") {
         None | Some(serde_json::Value::Null) => Ok(0),
         Some(serde_json::Value::String(s)) => s.trim().parse::<usize>().map_err(|_| {
-            anyhow::anyhow!("Invalid cursor: pass the next_cursor value from the previous response.")
+            anyhow::anyhow!(
+                "Invalid cursor: pass the next_cursor value from the previous response."
+            )
         }),
         Some(serde_json::Value::Number(n)) => n
             .as_u64()
@@ -154,7 +163,11 @@ pub(crate) fn parse_mcp_cursor(args: &serde_json::Value) -> Result<usize> {
     }
 }
 
-pub(crate) async fn nudge_live_daemon(cfg: &AppConfig, graph: &GraphClient, cmd: sync::SyncCommand) {
+pub(crate) async fn nudge_live_daemon(
+    cfg: &AppConfig,
+    graph: &GraphClient,
+    cmd: sync::SyncCommand,
+) {
     if daemon::is_daemon_alive_fast(cfg, graph.my_user_id()) {
         let _ = daemon::nudge_daemon(cfg, Some(cmd), None).await;
     }

@@ -16,9 +16,7 @@ use onenote_cli::{
     config::{AppConfig, DensityMode, ThemePreset},
     graph::GraphClient,
     img_preview::{TerminalGraphicsCaps, TerminalImageProtocol},
-    models::{
-        OnenoteNotebook, OnenotePageSummary, OnenoteScope, OnenoteSection, UserProfile,
-    },
+    models::{OnenoteNotebook, OnenotePageSummary, OnenoteScope, OnenoteSection, UserProfile},
     parser::parse_onenote_page_xhtml,
     storage::Storage,
     sync::{FocusTarget, SyncCommand, SyncController},
@@ -207,7 +205,12 @@ fn buffer_to_rows(buf: &Buffer) -> Value {
                 cur_text.push(ch);
             } else {
                 if let Some((fg, bg, flags)) = cur_style.take() {
-                    runs.push(json!([cur_text, color_to_json(fg), color_to_json(bg), flags]));
+                    runs.push(json!([
+                        cur_text,
+                        color_to_json(fg),
+                        color_to_json(bg),
+                        flags
+                    ]));
                     cur_text.clear();
                 }
                 cur_text.push(ch);
@@ -215,7 +218,12 @@ fn buffer_to_rows(buf: &Buffer) -> Value {
             }
         }
         if let Some((fg, bg, flags)) = cur_style {
-            runs.push(json!([cur_text, color_to_json(fg), color_to_json(bg), flags]));
+            runs.push(json!([
+                cur_text,
+                color_to_json(fg),
+                color_to_json(bg),
+                flags
+            ]));
         }
         rows.push(Value::Array(runs));
     }
@@ -486,7 +494,9 @@ fn build_demo_state() -> Result<(AppState, UiState)> {
         last_modified_at: Some("2026-11-19T16:40:00Z".to_string()),
         content_url: None,
         web_url: Some("https://acme.example/onenote/pages/q4-platform-rfc".to_string()),
-        preview_text: Some("Edge cache topology, WAL replication, and rollout checklist".to_string()),
+        preview_text: Some(
+            "Edge cache topology, WAL replication, and rollout checklist".to_string(),
+        ),
         has_todo: true,
     };
 
@@ -756,11 +766,8 @@ fn main() -> Result<()> {
 
     // Frame 5: Open New Page / Quick Note form (n)
     ui.show_inline_hrefs = false;
-    let mut form = OnenoteFormOverlay::create_page(
-        "me|sec-arch".to_string(),
-        "Architecture".to_string(),
-        0,
-    );
+    let mut form =
+        OnenoteFormOverlay::create_page("me|sec-arch".to_string(), "Architecture".to_string(), 0);
     form.title = "Incident 2026-11 Postmortem".to_string();
     form.body = "## Summary\nEdge cache failback completed in 14s with zero dropped requests.\n\n## Action Items\n- [x] Verify WAL checkpoint latency across replicas\n- [ ] Add automated synthetic probe for Graph delta sync\n- [ ] Attach latency flamegraph (Ctrl+V image / Ctrl+F file)".to_string();
     form.field = 1;
@@ -775,7 +782,8 @@ fn main() -> Result<()> {
     )?);
 
     // Frame 6: Open File Picker overlay (Ctrl+F) on top of composer
-    ui.overlays.push(Overlay::FilePicker(build_demo_file_picker()));
+    ui.overlays
+        .push(Overlay::FilePicker(build_demo_file_picker()));
     frames.push(capture_frame(
         &mut terminal,
         &mut app,
@@ -802,7 +810,8 @@ fn main() -> Result<()> {
     ui.overlays.clear();
 
     // Frame 8: Open Settings overlay (Ctrl+,)
-    ui.overlays.push(Overlay::Settings(SettingsState { selected: 4 }));
+    ui.overlays
+        .push(Overlay::Settings(SettingsState { selected: 4 }));
     frames.push(capture_frame(
         &mut terminal,
         &mut app,

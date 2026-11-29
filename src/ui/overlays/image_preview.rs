@@ -409,12 +409,11 @@ impl ImagePreviewOverlay {
                 let pad_y = avail_h.saturating_sub(view_h) / 2;
                 let draw_rect = Rect::new(inner.x + pad_x, inner.y + pad_y, view_w, view_h);
                 let start_row = (sy as usize).min(rendered.lines.len());
-                let end_row = start_row.saturating_add(view_h as usize).min(rendered.lines.len());
+                let end_row = start_row
+                    .saturating_add(view_h as usize)
+                    .min(rendered.lines.len());
                 let visible_lines = rendered.lines[start_row..end_row].to_vec();
-                frame.render_widget(
-                    Paragraph::new(visible_lines).scroll((0, sx)),
-                    draw_rect,
-                );
+                frame.render_widget(Paragraph::new(visible_lines).scroll((0, sx)), draw_rect);
             }
 
             if show_scrollbar {
@@ -555,7 +554,10 @@ mod tests {
         let png = make_tall_png(400, 2000);
         let area = Rect::new(0, 0, 100, 30);
 
-        for proto in [TerminalImageProtocol::Halfblock, TerminalImageProtocol::Sixel] {
+        for proto in [
+            TerminalImageProtocol::Halfblock,
+            TerminalImageProtocol::Sixel,
+        ] {
             let (mut app, mut ui) = make_test_state();
             ui.graphics_caps = TerminalGraphicsCaps {
                 protocol: proto,
@@ -690,7 +692,9 @@ mod tests {
         assert_eq!(ov.index, 1);
         assert_eq!(
             ov.handle(&Action::OnenoteOpenWeb),
-            OverlayOutcome::Dispatch(Action::OpenUrl("https://example.com/second.png".to_string()))
+            OverlayOutcome::Dispatch(Action::OpenUrl(
+                "https://example.com/second.png".to_string()
+            ))
         );
     }
 
@@ -723,8 +727,14 @@ mod tests {
             (10, 20),
             TerminalImageProtocol::Kitty,
         );
-        assert_ne!(k1, k2, "different cell_px must produce distinct preview cache keys");
-        assert_ne!(k1, k3, "different zoom_pct must produce distinct preview cache keys");
+        assert_ne!(
+            k1, k2,
+            "different cell_px must produce distinct preview cache keys"
+        );
+        assert_ne!(
+            k1, k3,
+            "different zoom_pct must produce distinct preview cache keys"
+        );
         assert!(k1.contains("10x20"));
         assert!(k2.contains("16x32"));
         assert!(k3.contains("150%"));

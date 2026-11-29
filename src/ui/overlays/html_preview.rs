@@ -168,7 +168,9 @@ impl HtmlPreviewOverlay {
             self.last_width.max(20)
         };
         let html_theme = ui.theme.to_html_theme();
-        let _ = self.session.render(width, &html_theme, ui.show_inline_hrefs);
+        let _ = self
+            .session
+            .render(width, &html_theme, ui.show_inline_hrefs);
     }
 
     pub fn toggle_raw_mode(&mut self) -> bool {
@@ -268,9 +270,7 @@ impl HtmlPreviewOverlay {
         }
 
         match action {
-            Action::CloseOverlay | Action::Input('q') | Action::Input('Q') => {
-                OverlayOutcome::Close
-            }
+            Action::CloseOverlay | Action::Input('q') | Action::Input('Q') => OverlayOutcome::Close,
             Action::Tab => {
                 self.ensure_rendered(ui);
                 self.session.focus_next_control();
@@ -386,10 +386,7 @@ impl HtmlPreviewOverlay {
             (serve_pill, ButtonId::HtmlServeBrowser),
             (close_pill, ButtonId::ConfirmCancel),
         ];
-        let pills_total_w: u16 = pills
-            .iter()
-            .map(|(lbl, _)| lbl.width() as u16 + 1)
-            .sum();
+        let pills_total_w: u16 = pills.iter().map(|(lbl, _)| lbl.width() as u16 + 1).sum();
         let show_pills = rect.width > pills_total_w + 10;
         let title_budget = rect
             .width
@@ -407,11 +404,7 @@ impl HtmlPreviewOverlay {
         } else {
             "RENDERED"
         };
-        let js_badge = if self.session.js_active {
-            " · JS"
-        } else {
-            ""
-        };
+        let js_badge = if self.session.js_active { " · JS" } else { "" };
         let title = format!(
             " {kind_badge} · {} [{mode_badge}{js_badge}] ",
             crate::ui::truncate_width(&self.title(), 32)
@@ -508,7 +501,9 @@ impl HtmlPreviewOverlay {
 
         // Slice ONLY the visible viewport rows (O(viewport_h) instead of cloning the full document).
         let scroll_top = self.session.scroll_y as usize;
-        let scroll_bottom = scroll_top.saturating_add(viewport_h as usize).min(total_lines);
+        let scroll_bottom = scroll_top
+            .saturating_add(viewport_h as usize)
+            .min(total_lines);
         let (mut visible_lines, visible_graphics) = {
             let rendered = self
                 .session
@@ -597,30 +592,26 @@ impl HtmlPreviewOverlay {
                 let crop_y = vis_start.saturating_sub(g.line_start) as u16;
                 if vis_rows > 0 {
                     let crop_key = (crop_y, avail_w, vis_rows);
-                    let cached_crop = if cached
-                        .last_crop
-                        .as_ref()
-                        .is_some_and(|c| c.key == crop_key)
-                    {
-                        cached
-                            .last_crop
-                            .as_ref()
-                            .map(|c| (c.payload.clone(), c.draw_cols, c.draw_rows))
-                    } else if let Some((payload, draw_cols, draw_rows)) =
-                        cached
+                    let cached_crop =
+                        if cached.last_crop.as_ref().is_some_and(|c| c.key == crop_key) {
+                            cached
+                                .last_crop
+                                .as_ref()
+                                .map(|c| (c.payload.clone(), c.draw_cols, c.draw_rows))
+                        } else if let Some((payload, draw_cols, draw_rows)) = cached
                             .rendered
                             .viewport_pixel_payload(0, crop_y, avail_w, vis_rows)
-                    {
-                        cached.last_crop = Some(CachedGraphicCrop {
-                            key: crop_key,
-                            payload: payload.clone(),
-                            draw_cols,
-                            draw_rows,
-                        });
-                        Some((payload, draw_cols, draw_rows))
-                    } else {
-                        None
-                    };
+                        {
+                            cached.last_crop = Some(CachedGraphicCrop {
+                                key: crop_key,
+                                payload: payload.clone(),
+                                draw_cols,
+                                draw_rows,
+                            });
+                            Some((payload, draw_cols, draw_rows))
+                        } else {
+                            None
+                        };
                     if let Some((payload, draw_cols, draw_rows)) = cached_crop {
                         let fit_cols = draw_cols.min(avail_w);
                         let fit_rows = draw_rows.min(vis_rows);
@@ -696,7 +687,9 @@ impl HtmlPreviewOverlay {
             let footer_y = inner.y + viewport_h;
             let footer_rect = Rect::new(inner.x, footer_y, inner.width, 1);
             let footer_text = if let Some(ref status) = self.session.last_status {
-                format!(" {status} · Tab Focus · Enter/Space Activate · m Raw · o Browser · Esc Close")
+                format!(
+                    " {status} · Tab Focus · Enter/Space Activate · m Raw · o Browser · Esc Close"
+                )
             } else if self.session.editing_input.is_some() {
                 " Editing input — type text · Backspace delete · Enter/Esc finish ".to_string()
             } else if let Some(lbl) = focused_label {
@@ -786,16 +779,25 @@ mod tests {
         "#;
         let mut ui = UiState::from_config(&AppConfig::default());
         let mut overlay = HtmlPreviewOverlay::new(None, html.to_string());
-        assert!(overlay.session.js_active, "onclick handler should activate on-demand QuickJS");
+        assert!(
+            overlay.session.js_active,
+            "onclick handler should activate on-demand QuickJS"
+        );
 
         let (hitmap, screen0) = render_overlay(&mut overlay, &mut ui, 100, 28);
         assert!(screen0.contains("Clicks: 0"));
         assert!(screen0.contains("[ Increment ]"));
 
         // Header pills & backdrop must be registered
-        assert!(hitmap.region_of(HitTarget::Button(ButtonId::HtmlToggleRaw)).is_some());
-        assert!(hitmap.region_of(HitTarget::Button(ButtonId::HtmlServeBrowser)).is_some());
-        assert!(hitmap.region_of(HitTarget::Button(ButtonId::ConfirmCancel)).is_some());
+        assert!(hitmap
+            .region_of(HitTarget::Button(ButtonId::HtmlToggleRaw))
+            .is_some());
+        assert!(hitmap
+            .region_of(HitTarget::Button(ButtonId::HtmlServeBrowser))
+            .is_some());
+        assert!(hitmap
+            .region_of(HitTarget::Button(ButtonId::ConfirmCancel))
+            .is_some());
         assert_eq!(hitmap.hit(0, 0), Some(HitTarget::OverlayBackdrop));
 
         // Locate button control coordinate and click via handle_click (which dispatches click_at)
@@ -817,12 +819,18 @@ mod tests {
         );
 
         // Press 'm' to toggle Rendered -> Raw HTML -> Rendered
-        assert_eq!(overlay.handle(&Action::Input('m'), &ui), OverlayOutcome::Handled);
+        assert_eq!(
+            overlay.handle(&Action::Input('m'), &ui),
+            OverlayOutcome::Handled
+        );
         assert!(overlay.session.raw_mode);
         let (_, raw_screen) = render_overlay(&mut overlay, &mut ui, 100, 28);
         assert!(raw_screen.contains("<button") && raw_screen.contains("RAW HTML"));
 
-        assert_eq!(overlay.handle(&Action::Input('m'), &ui), OverlayOutcome::Handled);
+        assert_eq!(
+            overlay.handle(&Action::Input('m'), &ui),
+            OverlayOutcome::Handled
+        );
         assert!(!overlay.session.raw_mode);
 
         // Press 'o' to request native Axum serving in browser
@@ -836,8 +844,14 @@ mod tests {
         );
 
         // Esc / q close modal
-        assert_eq!(overlay.handle(&Action::Input('q'), &ui), OverlayOutcome::Close);
-        assert_eq!(overlay.handle(&Action::CloseOverlay, &ui), OverlayOutcome::Close);
+        assert_eq!(
+            overlay.handle(&Action::Input('q'), &ui),
+            OverlayOutcome::Close
+        );
+        assert_eq!(
+            overlay.handle(&Action::CloseOverlay, &ui),
+            OverlayOutcome::Close
+        );
     }
 
     #[test]
@@ -850,7 +864,10 @@ mod tests {
         }
         let mut ui = UiState::from_config(&AppConfig::default());
         let mut overlay = HtmlPreviewOverlay::new(Some("Static Doc".into()), long_body);
-        assert!(!overlay.session.js_active, "static HTML must keep QuickJS at 0 MB idle");
+        assert!(
+            !overlay.session.js_active,
+            "static HTML must keep QuickJS at 0 MB idle"
+        );
 
         let _ = render_overlay(&mut overlay, &mut ui, 90, 20);
         assert!(overlay.total_lines > overlay.content_rect.height as usize);
@@ -871,7 +888,9 @@ mod tests {
         overlay.handle(&Action::Tab, &ui);
         assert_eq!(overlay.session.focused_control, Some(1));
         let submit = overlay.handle(&Action::OnenoteToggleTodo(None), &ui);
-        assert!(matches!(submit, OverlayOutcome::Dispatch(Action::ShowToast(ref s)) if s.contains("note=v12")));
+        assert!(
+            matches!(submit, OverlayOutcome::Dispatch(Action::ShowToast(ref s)) if s.contains("note=v12"))
+        );
 
         // Scroll down/bottom/up
         overlay.handle(&Action::Input('j'), &ui);
@@ -879,7 +898,14 @@ mod tests {
         overlay.handle(&Action::ScrollBottom, &ui);
         let _ = render_overlay(&mut overlay, &mut ui, 90, 20);
         assert!(overlay.session.scroll_y > 0);
-        overlay.handle(&Action::MouseScroll { delta: -3, column: 20, row: 10 }, &ui);
+        overlay.handle(
+            &Action::MouseScroll {
+                delta: -3,
+                column: 20,
+                row: 10,
+            },
+            &ui,
+        );
         overlay.handle(&Action::ScrollTop, &ui);
         assert_eq!(overlay.session.scroll_y, 0);
     }
@@ -935,11 +961,12 @@ mod tests {
         );
 
         let buf = terminal.backend().buffer();
-        let slot_has_halfblock = (graphic_slot.0..graphic_slot.0 + graphic_slot.1).any(|line_idx| {
-            let y = overlay.content_rect.y + line_idx as u16;
-            (overlay.content_rect.x..overlay.content_rect.right())
-                .any(|x| buf[(x, y)].symbol() == "▀")
-        });
+        let slot_has_halfblock =
+            (graphic_slot.0..graphic_slot.0 + graphic_slot.1).any(|line_idx| {
+                let y = overlay.content_rect.y + line_idx as u16;
+                (overlay.content_rect.x..overlay.content_rect.right())
+                    .any(|x| buf[(x, y)].symbol() == "▀")
+            });
         assert!(
             slot_has_halfblock,
             "expected halfblock '▀' inside reserved graphic slot {:?}",

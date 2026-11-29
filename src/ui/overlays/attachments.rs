@@ -92,7 +92,11 @@ impl AttachmentsState {
         self.selected = index;
     }
 
-    pub fn handle(&mut self, action: &Action, detail: Option<&OnenotePageDetail>) -> OverlayOutcome {
+    pub fn handle(
+        &mut self,
+        action: &Action,
+        detail: Option<&OnenotePageDetail>,
+    ) -> OverlayOutcome {
         let items = detail.map(rows_from_onenote_page).unwrap_or_default();
         match action {
             Action::MoveUp => {
@@ -108,9 +112,11 @@ impl AttachmentsState {
             Action::Activate => {
                 let idx = self.selected.min(items.len().saturating_sub(1));
                 match items.get(idx) {
-                    Some(row) if row.is_html || row.is_markdown => OverlayOutcome::CloseAndDispatch(
-                        Action::OpenHtmlResource(row.resource_index),
-                    ),
+                    Some(row) if row.is_html || row.is_markdown => {
+                        OverlayOutcome::CloseAndDispatch(Action::OpenHtmlResource(
+                            row.resource_index,
+                        ))
+                    }
                     Some(row) => OverlayOutcome::CloseAndDispatch(Action::DownloadResource(
                         row.resource_index,
                     )),
@@ -132,9 +138,11 @@ impl AttachmentsState {
             | Action::Input('H') => {
                 let idx = self.selected.min(items.len().saturating_sub(1));
                 match items.get(idx) {
-                    Some(row) if row.is_html || row.is_markdown => OverlayOutcome::CloseAndDispatch(
-                        Action::OpenHtmlResource(row.resource_index),
-                    ),
+                    Some(row) if row.is_html || row.is_markdown => {
+                        OverlayOutcome::CloseAndDispatch(Action::OpenHtmlResource(
+                            row.resource_index,
+                        ))
+                    }
                     Some(row) if row.is_image => OverlayOutcome::CloseAndDispatch(
                         Action::OpenImagePreviewAt(row.resource_index),
                     ),
@@ -207,7 +215,12 @@ impl AttachmentsState {
                 Paragraph::new(Span::styled(text, style)).style(style),
                 Rect::new(inner.x, y, inner.width, 1),
             );
-            hitmap.add_line(inner.x, y, inner.width, HitTarget::OverlayItem { index: idx });
+            hitmap.add_line(
+                inner.x,
+                y,
+                inner.width,
+                HitTarget::OverlayItem { index: idx },
+            );
         }
     }
 }
