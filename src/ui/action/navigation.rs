@@ -231,6 +231,7 @@ pub(super) fn try_dispatch(
             Ok(false)
         }
         Action::SelectPage(key) => {
+            ui.page_list_scroll = None;
             app.select_page(key, ui);
             Ok(false)
         }
@@ -348,6 +349,7 @@ pub(super) fn move_page_selection(app: &mut AppState, ui: &mut UiState, delta: i
     };
     if let Some(p) = app.pages.get(next) {
         let key = p.page_key.clone();
+        ui.page_list_scroll = None;
         if app.active_page_key.as_deref() != Some(key.as_str()) {
             app.select_page(key, ui);
         }

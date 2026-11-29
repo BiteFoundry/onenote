@@ -18,7 +18,10 @@ pub(super) fn try_dispatch(
     match action {
         Action::CloseOverlay => {
             app.cancel_pending_html_resource_load();
-            ui.overlays.pop();
+            if matches!(ui.overlays.pop(), Some(Overlay::ThemePicker(_))) {
+                ui.theme_picker_hover = None;
+                ui.theme_picker_layout = bitefoundry_theme::ThemePickerLayout::default();
+            }
             Ok(false)
         }
         Action::OpenOverlay(kind) => {

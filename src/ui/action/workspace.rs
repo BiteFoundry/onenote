@@ -109,6 +109,20 @@ pub(super) fn try_dispatch(
             ui.info(format!("List density: {}", ui.density.label()));
             Ok(false)
         }
+        Action::ToggleMouseCapture => {
+            let enabled = ui.hover.toggle_capture();
+            ui.mouse_capture_sync_needed = true;
+            if !enabled {
+                ui.drag_selection.clear();
+                ui.divider_drag.cancel();
+                ui.scrollbar_drag.cancel();
+                ui.theme_picker_hover = None;
+                ui.info("Mouse capture OFF (native terminal selection) · Alt+M to restore");
+            } else {
+                ui.info("Mouse capture ON · Alt+M to toggle");
+            }
+            Ok(false)
+        }
         Action::OpenThemePicker => {
             let dirs = bitefoundry_theme::default_theme_dirs(&crate::config::config_dir());
             let dir_refs: Vec<&std::path::Path> = dirs.iter().map(PathBuf::as_path).collect();
@@ -116,6 +130,8 @@ pub(super) fn try_dispatch(
             let current_id = ui.active_theme_id();
             let picker = bitefoundry_theme::ThemePickerState::new(catalog, &current_id);
             ui.theme_before_picker = Some(ui.theme.clone());
+            ui.theme_picker_hover = None;
+            ui.theme_picker_layout = bitefoundry_theme::ThemePickerLayout::default();
             ui.overlays.push(Overlay::theme_picker(picker));
             Ok(false)
         }
@@ -128,6 +144,8 @@ pub(super) fn try_dispatch(
             ui.theme_name = Some(id);
             ui.cli_theme_override = None;
             ui.theme_before_picker = None;
+            ui.theme_picker_hover = None;
+            ui.theme_picker_layout = bitefoundry_theme::ThemePickerLayout::default();
             app.image_cache.clear();
             app.persist_config(ui);
             ui.success(format!("Theme saved: {label}"));
@@ -139,6 +157,8 @@ pub(super) fn try_dispatch(
             } else if let Some(tokens) = fallback_tokens {
                 ui.theme = Theme::from_tokens(&tokens);
             }
+            ui.theme_picker_hover = None;
+            ui.theme_picker_layout = bitefoundry_theme::ThemePickerLayout::default();
             Ok(false)
         }
         Action::CycleTheme => {

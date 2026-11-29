@@ -2,7 +2,23 @@
 //!
 //! Rebuilt every frame; later registrations (drawn on top) win on overlap.
 
+use bitefoundry_tui_mouse::ScrollbarGeom;
 use ratatui::layout::{Position, Rect};
+
+/// Identifies a draggable vertical pane divider (`│`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DividerId {
+    NavRail,
+    PageList,
+}
+
+/// Identifies a clickable / draggable vertical scrollbar track.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScrollbarId {
+    Canvas,
+    PageList,
+    ImagePreview,
+}
 
 /// Toolbar, header, and modal button identifiers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,6 +42,12 @@ pub enum ButtonId {
     OnenoteToggleHrefs,
     Attachments,
     ImagePreview,
+    ImagePrev,
+    ImageNext,
+    ImageZoomOut,
+    ImageZoomIn,
+    ImageFit,
+    ImageProtocol,
     HtmlPreview,
     HtmlToggleRaw,
     HtmlServeBrowser,
@@ -42,6 +64,8 @@ pub enum ButtonId {
     InlineToggleMode,
     InlineSave,
     InlineDone,
+    // Mouse capture status pill
+    MouseCaptureToggle,
 }
 
 /// Clickable targets on the screen.
@@ -51,6 +75,13 @@ pub enum HitTarget {
     PaneNav,
     PanePages,
     PaneCanvas,
+    /// Draggable vertical pane divider (`│`).
+    PaneDivider(DividerId),
+    /// Clickable / draggable vertical scrollbar track.
+    Scrollbar {
+        id: ScrollbarId,
+        geom: ScrollbarGeom,
+    },
     /// A notebook row in the left sidebar (`nav_pane`).
     NavRow(usize),
     /// A section tab in the OneNote top section ribbon.

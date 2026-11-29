@@ -42,28 +42,20 @@ use crate::ui::{
 
 static KITTY_USED_GLOBAL: AtomicBool = AtomicBool::new(false);
 
-/// VT DECSET sequences for X10 + button-motion + SGR mouse reporting.
+/// VT DECSET sequences for X10 + button-motion + any-event hover (`?1003h`) + SGR mouse reporting.
 /// `crossterm 0.28` skips ANSI mouse codes on Windows, so writing these explicitly
-/// ensures ConPTY / Windows Terminal / xterm.js report mouse wheel events cleanly.
-#[cfg_attr(not(windows), allow(dead_code))]
-pub(crate) const VT_ENABLE_MOUSE: &str = "\x1b[?1000h\x1b[?1002h\x1b[?1006h";
-#[cfg_attr(not(windows), allow(dead_code))]
-pub(crate) const VT_DISABLE_MOUSE: &str = "\x1b[?1006l\x1b[?1002l\x1b[?1000l";
+/// ensures ConPTY / Windows Terminal / xterm.js report mouse wheel, drag, and hover events cleanly.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) const VT_ENABLE_FOCUS: &str = "\x1b[?1004h";
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) const VT_DISABLE_FOCUS: &str = "\x1b[?1004l";
 
-#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn write_vt_mouse_enable(w: &mut impl io::Write) -> io::Result<()> {
-    w.write_all(VT_ENABLE_MOUSE.as_bytes())?;
-    w.flush()
+    bitefoundry_tui_mouse::write_enable_mouse_any(w)
 }
 
-#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn write_vt_mouse_disable(w: &mut impl io::Write) -> io::Result<()> {
-    w.write_all(VT_DISABLE_MOUSE.as_bytes())?;
-    w.flush()
+    bitefoundry_tui_mouse::write_disable_mouse(w)
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -92,6 +84,7 @@ mod win_console {
 
     const ENABLE_WINDOW_INPUT: u32 = 0x0008;
     const ENABLE_MOUSE_INPUT: u32 = 0x0010;
+    const ENABLE_QUICK_EDIT_MODE: u32 = 0x0040;
     pub const ENABLE_EXTENDED_FLAGS: u32 = 0x0080;
 
     /// Raw-mode + ConPTY mouse capture console input mode (`0x0098`):
@@ -100,6 +93,13 @@ mod win_console {
     /// `ENABLE_LINE_INPUT`, `ENABLE_ECHO_INPUT`, and `ENABLE_PROCESSED_INPUT`.
     pub const TUI_MOUSE_CAPTURE_MODE: u32 =
         ENABLE_WINDOW_INPUT | ENABLE_MOUSE_INPUT | ENABLE_EXTENDED_FLAGS;
+
+    /// Raw-mode console input mode when mouse capture is toggled OFF (`Alt+M`, `0x00C8`):
+    /// enables `ENABLE_WINDOW_INPUT | ENABLE_QUICK_EDIT_MODE | ENABLE_EXTENDED_FLAGS`
+    /// and clears `ENABLE_MOUSE_INPUT` so native terminal text selection works while raw
+    /// keyboard shortcuts (including `Alt+M` to restore) continue working.
+    pub const TUI_MOUSE_DISABLED_QUICK_EDIT_MODE: u32 =
+        ENABLE_WINDOW_INPUT | ENABLE_QUICK_EDIT_MODE | ENABLE_EXTENDED_FLAGS;
 
     #[link(name = "kernel32")]
     extern "system" {
@@ -169,6 +169,15 @@ mod win_console {
         let _ = with_conin_handle(|h| {
             unsafe {
                 SetConsoleMode(h, TUI_MOUSE_CAPTURE_MODE);
+            }
+            Some(())
+        });
+    }
+
+    pub fn enable_windows_quick_edit() {
+        let _ = with_conin_handle(|h| {
+            unsafe {
+                SetConsoleMode(h, TUI_MOUSE_DISABLED_QUICK_EDIT_MODE);
             }
             Some(())
         });
@@ -337,13 +346,16 @@ impl TerminalGuard {
 
         let mut stdout = io::stdout();
         #[cfg(not(windows))]
-        execute!(
-            stdout,
-            EnterAlternateScreen,
-            EnableMouseCapture,
-            EnableFocusChange,
-            EnableBracketedPaste
-        )?;
+        {
+            execute!(
+                stdout,
+                EnterAlternateScreen,
+                EnableMouseCapture,
+                EnableFocusChange,
+                EnableBracketedPaste
+            )?;
+            write_vt_mouse_enable(&mut stdout)?;
+        }
         #[cfg(windows)]
         {
             execute!(
@@ -406,13 +418,16 @@ impl TerminalGuard {
             let _ = execute!(stdout, PopKeyboardEnhancementFlags);
         }
         #[cfg(not(windows))]
-        let _ = execute!(
-            stdout,
-            DisableBracketedPaste,
-            DisableFocusChange,
-            DisableMouseCapture,
-            LeaveAlternateScreen
-        );
+        {
+            let _ = write_vt_mouse_disable(&mut stdout);
+            let _ = execute!(
+                stdout,
+                DisableBracketedPaste,
+                DisableFocusChange,
+                DisableMouseCapture,
+                LeaveAlternateScreen
+            );
+        }
         #[cfg(windows)]
         {
             let _ = write_vt_focus_disable(&mut stdout);
@@ -452,13 +467,16 @@ fn install_panic_hook(keyboard_enhanced: bool, orig_conin_mode: Option<u32>) {
             let _ = execute!(stdout, PopKeyboardEnhancementFlags);
         }
         #[cfg(not(windows))]
-        let _ = execute!(
-            stdout,
-            DisableBracketedPaste,
-            DisableFocusChange,
-            DisableMouseCapture,
-            LeaveAlternateScreen
-        );
+        {
+            let _ = write_vt_mouse_disable(&mut stdout);
+            let _ = execute!(
+                stdout,
+                DisableBracketedPaste,
+                DisableFocusChange,
+                DisableMouseCapture,
+                LeaveAlternateScreen
+            );
+        }
         #[cfg(windows)]
         {
             let _ = write_vt_focus_disable(&mut stdout);
@@ -655,7 +673,11 @@ struct UiLayoutSnapshot {
     top_overlay_kind: Option<ui::overlays::OverlayKind>,
     focus: ui::app::Focus,
     inline_editing: bool,
+    inline_editor_scroll: usize,
     show_nav_rail: bool,
+    nav_rail_width: Option<u16>,
+    page_list_width: Option<u16>,
+    page_list_scroll: Option<usize>,
     density: crate::config::DensityMode,
     onenote_scroll: usize,
     onenote_selected_block: usize,
@@ -674,7 +696,11 @@ impl UiLayoutSnapshot {
             top_overlay_kind: ui.overlays.last().map(ui::overlays::Overlay::kind),
             focus: ui.focus,
             inline_editing: ui.inline_editor.is_some(),
+            inline_editor_scroll: ui.inline_editor.as_ref().map_or(0, |ed| ed.scroll_offset),
             show_nav_rail: ui.show_nav_rail,
+            nav_rail_width: ui.nav_rail_width,
+            page_list_width: ui.page_list_width,
+            page_list_scroll: ui.page_list_scroll,
             density: ui.density,
             onenote_scroll: ui.onenote_scroll,
             onenote_selected_block: ui.onenote_selected_block,
@@ -693,9 +719,47 @@ fn event_invalidates_hitmap(ev: &CrosstermEvent) -> bool {
         CrosstermEvent::Resize(_, _) => true,
         CrosstermEvent::Mouse(m) => matches!(
             m.kind,
-            MouseEventKind::Down(_) | MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
+            MouseEventKind::Down(_)
+                | MouseEventKind::Up(_)
+                | MouseEventKind::ScrollUp
+                | MouseEventKind::ScrollDown
         ),
         _ => false,
+    }
+}
+
+fn apply_mouse_capture_state(enabled: bool) {
+    let mut stdout = io::stdout();
+    if enabled {
+        #[cfg(not(windows))]
+        {
+            let _ = execute!(stdout, EnableMouseCapture);
+            let _ = write_vt_mouse_enable(&mut stdout);
+        }
+        #[cfg(windows)]
+        {
+            let _ = execute!(stdout, EnableMouseCapture);
+            win_console::enforce_windows_mouse_capture();
+            let _ = write_vt_mouse_enable(&mut stdout);
+        }
+    } else {
+        let _ = write_vt_mouse_disable(&mut stdout);
+        let _ = execute!(stdout, DisableMouseCapture);
+        #[cfg(windows)]
+        win_console::enable_windows_quick_edit();
+    }
+}
+
+fn flush_pending_terminal_side_effects(ui: &mut UiState) {
+    use std::io::Write;
+    if ui.mouse_capture_sync_needed {
+        ui.mouse_capture_sync_needed = false;
+        apply_mouse_capture_state(ui.hover.capture_enabled);
+    }
+    if let Some(seq) = ui.pending_osc52.take() {
+        let mut stdout = io::stdout();
+        let _ = stdout.write_all(seq.as_bytes());
+        let _ = stdout.flush();
     }
 }
 
@@ -866,6 +930,11 @@ fn draw_frame(
                 }
             }
         })?;
+        if ui.drag_selection.is_pending() || ui.drag_selection.is_active() {
+            ui.last_frame_buf = Some(terminal.current_buffer_mut().clone());
+        } else {
+            ui.last_frame_buf = None;
+        }
 
         // Resolve lightweight pixel descriptors with overlay Z-order and bottom-row safety guards.
         // Defer expensive `viewport_pixel_payload` encoding until AFTER `plan_transition` confirms
@@ -1118,47 +1187,127 @@ fn handle_terminal_event(
                 }
             }
         }
-        CrosstermEvent::Mouse(mouse) => match mouse.kind {
-            MouseEventKind::ScrollUp => {
-                notify_activity_throttled(app, last_activity_sent);
-                *dirty = true;
-                if action::dispatch(
-                    Action::MouseScroll {
-                        delta: -3,
-                        column: mouse.column,
-                        row: mouse.row,
-                    },
-                    app,
-                    ui,
-                ) {
-                    return LoopStep::Quit;
-                }
+        CrosstermEvent::Mouse(mouse) => {
+            if !ui.hover.capture_enabled {
+                return LoopStep::Continue;
             }
-            MouseEventKind::ScrollDown => {
-                notify_activity_throttled(app, last_activity_sent);
-                *dirty = true;
-                if action::dispatch(
-                    Action::MouseScroll {
-                        delta: 3,
-                        column: mouse.column,
-                        row: mouse.row,
-                    },
-                    app,
-                    ui,
-                ) {
-                    return LoopStep::Quit;
-                }
-            }
-            _ => {
-                if let Some(act) = event::mouse_to_action(mouse, &ui.hitmap) {
+            match mouse.kind {
+                MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
+                    let delta = if matches!(mouse.kind, MouseEventKind::ScrollUp) {
+                        -3
+                    } else {
+                        3
+                    };
+                    let act = if mouse.modifiers.contains(KeyModifiers::CONTROL) {
+                        Action::MouseZoom {
+                            delta,
+                            column: mouse.column,
+                            row: mouse.row,
+                        }
+                    } else if mouse.modifiers.contains(KeyModifiers::SHIFT) {
+                        Action::MouseScrollHorizontal {
+                            delta,
+                            column: mouse.column,
+                            row: mouse.row,
+                        }
+                    } else {
+                        Action::MouseScroll {
+                            delta,
+                            column: mouse.column,
+                            row: mouse.row,
+                        }
+                    };
                     notify_activity_throttled(app, last_activity_sent);
                     *dirty = true;
                     if action::dispatch(act, app, ui) {
                         return LoopStep::Quit;
                     }
                 }
+                MouseEventKind::Moved => {
+                    let prev_pos = ui.hover.pos;
+                    if !ui.hover.set_coords(mouse.column, mouse.row) {
+                        return LoopStep::Continue;
+                    }
+                    let prev_picker_hover = ui.theme_picker_hover;
+                    let prev_target = prev_pos.and_then(|p| ui.hitmap.hit(p.y, p.x));
+                    let next_target = ui.hitmap.hit(mouse.row, mouse.column);
+                    let prev_link = ui.link_hits.hovered_url(prev_pos).map(str::to_string);
+                    let next_link = ui.link_hits.hovered_url(ui.hover.pos).map(str::to_string);
+                    if action::dispatch(
+                        Action::MouseMove {
+                            col: mouse.column,
+                            row: mouse.row,
+                        },
+                        app,
+                        ui,
+                    ) {
+                        return LoopStep::Quit;
+                    }
+                    let is_hover_visual = |t: Option<ui::hitmap::HitTarget>| {
+                        matches!(
+                            t,
+                            Some(
+                                ui::hitmap::HitTarget::PaneDivider(_)
+                                    | ui::hitmap::HitTarget::Scrollbar { .. }
+                                    | ui::hitmap::HitTarget::Button(
+                                        ui::hitmap::ButtonId::ImagePrev
+                                            | ui::hitmap::ButtonId::ImageNext
+                                            | ui::hitmap::ButtonId::ImageZoomOut
+                                            | ui::hitmap::ButtonId::ImageZoomIn
+                                            | ui::hitmap::ButtonId::ImageFit
+                                            | ui::hitmap::ButtonId::ImageProtocol
+                                    )
+                            )
+                        )
+                    };
+                    if prev_picker_hover != ui.theme_picker_hover
+                        || prev_link != next_link
+                        || (prev_target != next_target
+                            && (is_hover_visual(prev_target) || is_hover_visual(next_target)))
+                    {
+                        *dirty = true;
+                    }
+                }
+                MouseEventKind::Drag(crossterm::event::MouseButton::Left) => {
+                    let had_drag = ui.divider_drag.is_dragging()
+                        || ui.scrollbar_drag.is_dragging()
+                        || ui.drag_selection.is_pending()
+                        || ui.drag_selection.is_active();
+                    if had_drag {
+                        if let Some(act) = event::mouse_to_action(mouse, &ui.hitmap) {
+                            notify_activity_throttled(app, last_activity_sent);
+                            *dirty = true;
+                            if action::dispatch(act, app, ui) {
+                                return LoopStep::Quit;
+                            }
+                        }
+                    }
+                }
+                MouseEventKind::Up(crossterm::event::MouseButton::Left) => {
+                    let had_active = ui.divider_drag.is_dragging()
+                        || ui.scrollbar_drag.is_dragging()
+                        || ui.drag_selection.is_pending()
+                        || ui.drag_selection.is_active();
+                    if had_active {
+                        if let Some(act) = event::mouse_to_action(mouse, &ui.hitmap) {
+                            *dirty = true;
+                            if action::dispatch(act, app, ui) {
+                                return LoopStep::Quit;
+                            }
+                        }
+                    }
+                }
+                _ => {
+                    if let Some(act) = event::mouse_to_action(mouse, &ui.hitmap) {
+                        notify_activity_throttled(app, last_activity_sent);
+                        *dirty = true;
+                        if action::dispatch(act, app, ui) {
+                            return LoopStep::Quit;
+                        }
+                    }
+                }
             }
-        },
+        }
         CrosstermEvent::Paste(text) => {
             notify_activity_throttled(app, last_activity_sent);
             *dirty = true;
@@ -1177,10 +1326,16 @@ fn handle_terminal_event(
             {
                 events.pause();
                 let _ = img_preview::refresh_cell_pixel_size(&mut ui.graphics_caps);
-                win_console::enforce_windows_mouse_capture();
-                let mut stdout = io::stdout();
-                let _ = write_vt_mouse_enable(&mut stdout);
-                let _ = write_vt_focus_enable(&mut stdout);
+                if ui.hover.capture_enabled {
+                    win_console::enforce_windows_mouse_capture();
+                    let mut stdout = io::stdout();
+                    let _ = write_vt_mouse_enable(&mut stdout);
+                    let _ = write_vt_focus_enable(&mut stdout);
+                } else {
+                    win_console::enable_windows_quick_edit();
+                    let mut stdout = io::stdout();
+                    let _ = write_vt_focus_enable(&mut stdout);
+                }
                 events.resume();
             }
             #[cfg(not(windows))]
@@ -1437,22 +1592,25 @@ pub async fn run_with_persona_and_theme(
             let mut stdout = io::stdout();
             enable_raw_mode()?;
             #[cfg(not(windows))]
-            execute!(
-                stdout,
-                EnterAlternateScreen,
-                EnableMouseCapture,
-                EnableFocusChange,
-                EnableBracketedPaste
-            )?;
-            #[cfg(windows)]
             {
                 execute!(
                     stdout,
                     EnterAlternateScreen,
-                    EnableMouseCapture,
-                    EnableFocusChange
+                    EnableFocusChange,
+                    EnableBracketedPaste
                 )?;
-                write_vt_mouse_enable(&mut stdout)?;
+                if ui.hover.capture_enabled {
+                    execute!(stdout, EnableMouseCapture)?;
+                    write_vt_mouse_enable(&mut stdout)?;
+                }
+            }
+            #[cfg(windows)]
+            {
+                execute!(stdout, EnterAlternateScreen, EnableFocusChange)?;
+                if ui.hover.capture_enabled {
+                    execute!(stdout, EnableMouseCapture)?;
+                    write_vt_mouse_enable(&mut stdout)?;
+                }
                 write_vt_focus_enable(&mut stdout)?;
             }
             if guard.keyboard_enhanced {
@@ -1466,8 +1624,12 @@ pub async fn run_with_persona_and_theme(
             }
             #[cfg(windows)]
             {
-                win_console::enforce_windows_mouse_capture();
-                let _ = write_vt_mouse_enable(&mut stdout);
+                if ui.hover.capture_enabled {
+                    win_console::enforce_windows_mouse_capture();
+                    let _ = write_vt_mouse_enable(&mut stdout);
+                } else {
+                    win_console::enable_windows_quick_edit();
+                }
             }
             terminal.clear()?;
             events.resume();
@@ -1491,6 +1653,8 @@ pub async fn run_with_persona_and_theme(
                 }
             }
         }
+
+        flush_pending_terminal_side_effects(&mut ui);
 
         if dirty {
             draw_frame(&mut terminal, &mut app, &mut ui, &mut guard)?;
@@ -1724,6 +1888,12 @@ mod tests {
         assert_eq!(win_console::TUI_MOUSE_CAPTURE_MODE, 0x0098);
         assert_eq!(win_console::TUI_MOUSE_CAPTURE_MODE & 0x0040, 0); // QuickEdit cleared
         assert_eq!(win_console::TUI_MOUSE_CAPTURE_MODE & 0x0200, 0); // VTInput cleared
+
+        // 0x00C8 = ENABLE_WINDOW_INPUT (0x0008) | ENABLE_QUICK_EDIT_MODE (0x0040) | ENABLE_EXTENDED_FLAGS (0x0080)
+        assert_eq!(win_console::TUI_MOUSE_DISABLED_QUICK_EDIT_MODE, 0x00C8);
+        assert_ne!(win_console::TUI_MOUSE_DISABLED_QUICK_EDIT_MODE & 0x0040, 0); // QuickEdit restored
+        assert_eq!(win_console::TUI_MOUSE_DISABLED_QUICK_EDIT_MODE & 0x0010, 0);
+        // MouseInput cleared
     }
 
     #[test]
@@ -1732,14 +1902,14 @@ mod tests {
         write_vt_mouse_enable(&mut enable_buf).unwrap();
         assert_eq!(
             String::from_utf8(enable_buf).unwrap(),
-            "\x1b[?1000h\x1b[?1002h\x1b[?1006h"
+            "\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h"
         );
 
         let mut disable_buf = Vec::new();
         write_vt_mouse_disable(&mut disable_buf).unwrap();
         assert_eq!(
             String::from_utf8(disable_buf).unwrap(),
-            "\x1b[?1006l\x1b[?1002l\x1b[?1000l"
+            "\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?1006l"
         );
 
         let mut focus_en = Vec::new();

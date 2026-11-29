@@ -1,8 +1,14 @@
-//! Mouse click, right-click context menu, and scroll wheel dispatching.
+//! Mouse click, right-click context menu, drag, hover, scrollbar, divider, and scroll wheel dispatching.
+
+use bitefoundry_tui_mouse::{
+    encode_osc52, encode_osc52_tmux, extract_selection_text, ScrollbarAction,
+};
+use ratatui::layout::Position;
 
 use crate::ui::{
     app::{AppState, Focus, UiState},
-    hitmap::{ButtonId, HitTarget},
+    composer,
+    hitmap::{ButtonId, DividerId, HitTarget, ScrollbarId},
     overlays::{context_menu::ContextTarget, Overlay, OverlayKind, OverlayOutcome},
 };
 
@@ -15,12 +21,133 @@ use super::{
     Action,
 };
 
+fn apply_scrollbar_offset(id: ScrollbarId, offset: usize, ui: &mut UiState) {
+    match id {
+        ScrollbarId::Canvas => {
+            if let Some(ref mut ed) = ui.inline_editor {
+                ed.scroll_offset = offset;
+                ed.follow_cursor = false;
+            } else {
+                ui.onenote_scroll = offset;
+                ui.onenote_follow_selection = false;
+            }
+        }
+        ScrollbarId::PageList => {
+            ui.page_list_scroll = Some(offset);
+        }
+        ScrollbarId::ImagePreview => {
+            if let Some(Overlay::ImagePreview(preview)) = ui.overlays.last_mut() {
+                preview.scroll_y = offset.min(u16::MAX as usize) as u16;
+            }
+        }
+    }
+}
+
+fn current_scrollbar_offset(id: ScrollbarId, ui: &UiState) -> usize {
+    match id {
+        ScrollbarId::Canvas => {
+            if let Some(ref ed) = ui.inline_editor {
+                ed.scroll_offset
+            } else {
+                ui.onenote_scroll
+            }
+        }
+        ScrollbarId::PageList => ui.page_list_scroll.unwrap_or(0),
+        ScrollbarId::ImagePreview => {
+            if let Some(Overlay::ImagePreview(preview)) = ui.overlays.last() {
+                preview.scroll_y as usize
+            } else {
+                0
+            }
+        }
+    }
+}
+
 pub(super) fn try_dispatch(
     action: Action,
     app: &mut AppState,
     ui: &mut UiState,
 ) -> Result<bool, Action> {
     match action {
+        Action::MouseMove { col, row } => {
+            if !ui.hover.capture_enabled {
+                return Ok(false);
+            }
+            ui.hover.set_coords(col, row);
+            if matches!(ui.overlays.last(), Some(Overlay::ThemePicker(_))) {
+                ui.theme_picker_hover = ui.theme_picker_layout.row_at(col, row);
+            } else {
+                ui.theme_picker_hover = None;
+            }
+            Ok(false)
+        }
+        Action::MouseDrag { col, row } => {
+            if let Some(div_id) = ui.divider_drag.active_id() {
+                match div_id {
+                    DividerId::NavRail => {
+                        let max_w = (ui.term_width / 2).max(16);
+                        if let Some(new_w) = ui.divider_drag.update(col, 16, max_w) {
+                            ui.nav_rail_width = Some(new_w);
+                        }
+                    }
+                    DividerId::PageList => {
+                        let max_w = ui.last_body_width.saturating_sub(30).max(16);
+                        if let Some(new_w) = ui.divider_drag.update(col, 16, max_w) {
+                            ui.page_list_width = Some(new_w);
+                        }
+                    }
+                }
+                return Ok(false);
+            }
+            if let (Some(sb_id), Some(new_offset)) =
+                (ui.scrollbar_drag.active_id(), ui.scrollbar_drag.update(row))
+            {
+                apply_scrollbar_offset(sb_id, new_offset, ui);
+                return Ok(false);
+            }
+            let _ = ui.drag_selection.on_drag(Position::new(col, row));
+            Ok(false)
+        }
+        Action::MouseUp { col, row } => {
+            if let Some(div_id) = ui.divider_drag.active_id() {
+                if let Some(final_w) = ui.divider_drag.end() {
+                    match div_id {
+                        DividerId::NavRail => ui.nav_rail_width = Some(final_w),
+                        DividerId::PageList => ui.page_list_width = Some(final_w),
+                    }
+                }
+                return Ok(false);
+            }
+            if ui.scrollbar_drag.end().is_some() {
+                return Ok(false);
+            }
+            if let Some((pane, anchor, cursor)) = ui.drag_selection.on_up(Position::new(col, row)) {
+                if let Some(ref buf) = ui.last_frame_buf {
+                    let text = extract_selection_text(buf, pane, anchor, cursor);
+                    if !text.is_empty() {
+                        let _ = composer::copy_to_clipboard(&text);
+                        let seq = if std::env::var_os("TMUX").is_some() {
+                            encode_osc52_tmux(&text)
+                        } else {
+                            encode_osc52(&text)
+                        };
+                        ui.pending_osc52 = Some(seq);
+                        let chars = text.chars().count();
+                        ui.success(format!("Copied selection ({chars} chars)"));
+                    }
+                }
+                ui.last_frame_buf = None;
+            }
+            Ok(false)
+        }
+        Action::MouseMiddleClick { col, row } => {
+            if ui.overlays.is_empty() {
+                if let Some(url) = ui.link_hits.hit(col, row).map(str::to_string) {
+                    return Ok(dispatch_inner(Action::OpenUrl(url), app, ui));
+                }
+            }
+            Ok(false)
+        }
         Action::MouseRightClick { col, row } => {
             if !ui.overlays.is_empty() {
                 return Ok(false);
@@ -95,6 +222,21 @@ pub(super) fn try_dispatch(
         Action::MouseClick { target, col, row } => {
             Ok(handle_mouse_click(target, col, row, app, ui))
         }
+        Action::MouseScrollHorizontal { delta, column, row } => {
+            if let Some(Overlay::ImagePreview(preview)) = ui.overlays.last_mut() {
+                let _ = preview.handle(&Action::MouseScrollHorizontal { delta, column, row });
+            }
+            Ok(false)
+        }
+        Action::MouseZoom { delta, column, row } => {
+            if let Some(Overlay::ImagePreview(preview)) = ui.overlays.last_mut() {
+                let outcome = preview.handle(&Action::MouseZoom { delta, column, row });
+                if let OverlayOutcome::Dispatch(next) = outcome {
+                    return Ok(dispatch_inner(next, app, ui));
+                }
+            }
+            Ok(false)
+        }
         Action::MouseScroll { delta, column, row } => {
             if let Some(Overlay::ImagePreview(preview)) = ui.overlays.last_mut() {
                 let _ = preview.handle(&Action::MouseScroll { delta, column, row });
@@ -129,20 +271,96 @@ pub(super) fn try_dispatch(
                     move_section_selection(app, ui, if delta < 0 { -1 } else { 1 });
                 }
                 _ => {
-                    if delta < 0 {
-                        ui.onenote_scroll = ui
-                            .onenote_scroll
-                            .saturating_sub(delta.unsigned_abs() as usize);
+                    if let Some(ref mut ed) = ui.inline_editor {
+                        ed.handle_scroll(delta);
                     } else {
-                        ui.onenote_scroll = ui.onenote_scroll.saturating_add(delta as usize);
+                        if delta < 0 {
+                            ui.onenote_scroll = ui
+                                .onenote_scroll
+                                .saturating_sub(delta.unsigned_abs() as usize);
+                        } else {
+                            ui.onenote_scroll = ui.onenote_scroll.saturating_add(delta as usize);
+                        }
+                        ui.onenote_follow_selection = false;
                     }
-                    ui.onenote_follow_selection = false;
                 }
             }
             Ok(false)
         }
         other => Err(other),
     }
+}
+
+fn handle_theme_picker_click(col: u16, row: u16, app: &mut AppState, ui: &mut UiState) -> bool {
+    let layout = ui.theme_picker_layout.clone();
+    if !layout.is_in_modal(col, row) {
+        let fallback = match ui.overlays.pop() {
+            Some(Overlay::ThemePicker(picker)) => picker
+                .original_entry()
+                .map(|entry| Box::new(entry.tokens.clone())),
+            other => {
+                if let Some(ov) = other {
+                    ui.overlays.push(ov);
+                }
+                None
+            }
+        };
+        ui.theme_picker_hover = None;
+        ui.theme_picker_layout = bitefoundry_theme::ThemePickerLayout::default();
+        return dispatch_inner(Action::RevertThemePreview(fallback), app, ui);
+    }
+
+    if layout.is_in_filter(col, row) {
+        if let Some(Overlay::ThemePicker(picker)) = ui.overlays.last_mut() {
+            picker.filter_active = true;
+        }
+        return false;
+    }
+
+    if let Some(idx) = layout.row_at(col, row) {
+        let click_kind = ui.clicks.record(Position::new(col, row));
+        enum ThemeClickOutcome {
+            None,
+            Preview(Box<bitefoundry_theme::ThemeTokens>),
+            Confirm {
+                id: String,
+                label: String,
+                tokens: Box<bitefoundry_theme::ThemeTokens>,
+            },
+        }
+        let outcome = if let Some(Overlay::ThemePicker(picker)) = ui.overlays.last_mut() {
+            if picker.selected == idx || click_kind.is_double() {
+                let _ = picker.select_filtered(idx);
+                if let Some(entry) = picker.confirm() {
+                    ThemeClickOutcome::Confirm {
+                        id: entry.id.clone(),
+                        label: entry.label.clone(),
+                        tokens: Box::new(entry.tokens.clone()),
+                    }
+                } else {
+                    ThemeClickOutcome::None
+                }
+            } else if let Some(entry) = picker.select_filtered(idx) {
+                ThemeClickOutcome::Preview(Box::new(entry.tokens.clone()))
+            } else {
+                ThemeClickOutcome::None
+            }
+        } else {
+            ThemeClickOutcome::None
+        };
+
+        match outcome {
+            ThemeClickOutcome::Preview(tokens) => {
+                return dispatch_inner(Action::PreviewThemeTokens(tokens), app, ui);
+            }
+            ThemeClickOutcome::Confirm { id, label, tokens } => {
+                ui.overlays.pop();
+                return dispatch_inner(Action::ApplyTheme { id, label, tokens }, app, ui);
+            }
+            ThemeClickOutcome::None => {}
+        }
+    }
+    false
 }
 
 fn handle_mouse_click(
@@ -152,7 +370,53 @@ fn handle_mouse_click(
     app: &mut AppState,
     ui: &mut UiState,
 ) -> bool {
+    // Active ThemePicker handles all clicks inside/outside modal via ThemePickerLayout.
+    if matches!(ui.overlays.last(), Some(Overlay::ThemePicker(_))) {
+        return handle_theme_picker_click(col, row, app, ui);
+    }
+
     match target {
+        HitTarget::PaneDivider(id) => {
+            ui.clicks.reset();
+            let initial_w = match id {
+                DividerId::NavRail => {
+                    ui.nav_rail_width
+                        .unwrap_or(if ui.term_width >= 120 { 26 } else { 22 })
+                }
+                DividerId::PageList => ui.page_list_width.unwrap_or_else(|| {
+                    if ui.last_page_col_width > 0 {
+                        ui.last_page_col_width
+                    } else {
+                        ((ui.last_body_width as usize * 30) / 100).clamp(26, 32) as u16
+                    }
+                }),
+            };
+            ui.divider_drag.start(id, col, initial_w);
+            false
+        }
+        HitTarget::Scrollbar { id, geom } => {
+            ui.clicks.reset();
+            let cur = current_scrollbar_offset(id, ui);
+            match geom.click_action(row) {
+                ScrollbarAction::ThumbGrab { grab_offset } => {
+                    ui.scrollbar_drag.start(id, geom, grab_offset);
+                }
+                ScrollbarAction::PageUp => {
+                    apply_scrollbar_offset(id, cur.saturating_sub(geom.page_step()), ui);
+                }
+                ScrollbarAction::PageDown => {
+                    apply_scrollbar_offset(
+                        id,
+                        cur.saturating_add(geom.page_step()).min(geom.max_scroll()),
+                        ui,
+                    );
+                }
+                ScrollbarAction::JumpTo(offset) => {
+                    apply_scrollbar_offset(id, offset, ui);
+                }
+            }
+            false
+        }
         HitTarget::OverlayBackdrop => dispatch(Action::CloseOverlay, app, ui),
         HitTarget::OverlayBody => {
             if matches!(ui.overlays.last(), Some(Overlay::HtmlPreview(_))) {
@@ -172,6 +436,9 @@ fn handle_mouse_click(
                     }
                     _ => {}
                 }
+            } else if ui.modal_body_rect.width > 0 && ui.modal_body_rect.height > 0 {
+                ui.drag_selection
+                    .on_down(ui.modal_body_rect, Position::new(col, row));
             }
             false
         }
@@ -192,20 +459,30 @@ fn handle_mouse_click(
             ui.overlays.clear();
             ui.focus = Focus::Nav;
             sync_narrow_from_focus(ui);
+            ui.drag_selection
+                .on_down(ui.pane_nav_rect, Position::new(col, row));
             false
         }
         HitTarget::PanePages => {
             ui.overlays.clear();
             ui.focus = Focus::Pages;
             sync_narrow_from_focus(ui);
+            ui.drag_selection
+                .on_down(ui.pane_pages_rect, Position::new(col, row));
             false
         }
         HitTarget::PaneCanvas => {
             ui.overlays.clear();
             ui.focus = Focus::Canvas;
             sync_narrow_from_focus(ui);
-            if app.active_page_detail().is_some() {
-                app.open_inline_editor(ui, None);
+            let click_kind = ui.clicks.record(Position::new(col, row));
+            if click_kind.is_double() {
+                if app.active_page_detail().is_some() {
+                    app.open_inline_editor(ui, None);
+                }
+            } else {
+                ui.drag_selection
+                    .on_down(ui.pane_canvas_rect, Position::new(col, row));
             }
             false
         }
@@ -214,6 +491,11 @@ fn handle_mouse_click(
             sync_narrow_from_focus(ui);
             if let Some(ref mut ed) = ui.inline_editor {
                 ed.handle_click(col, row);
+                let editor_area = ed.last_editor_area;
+                if editor_area.width > 0 && editor_area.height > 0 {
+                    ui.drag_selection
+                        .on_down(editor_area, Position::new(col, row));
+                }
             }
             false
         }
@@ -221,14 +503,23 @@ fn handle_mouse_click(
             ui.overlays.clear();
             ui.focus = Focus::Nav;
             sync_narrow_from_focus(ui);
+            let click_kind = ui.clicks.record(Position::new(col, row));
             if let Some(nb) = app.notebooks.get(idx) {
                 let key = nb.notebook_key.clone();
                 app.select_notebook(key, ui);
+            }
+            if click_kind.is_double() {
+                ui.focus = Focus::Pages;
+                sync_narrow_from_focus(ui);
+            } else {
+                ui.drag_selection
+                    .on_down(ui.pane_nav_rect, Position::new(col, row));
             }
             false
         }
         HitTarget::OnenoteSectionTab(idx) => {
             ui.overlays.clear();
+            let click_kind = ui.clicks.record(Position::new(col, row));
             let secs: Vec<String> = app
                 .sections_for_active_notebook()
                 .into_iter()
@@ -237,15 +528,31 @@ fn handle_mouse_click(
             if let Some(sk) = secs.get(idx) {
                 app.select_section(sk.clone(), ui);
             }
+            if click_kind.is_double() {
+                ui.focus = Focus::Pages;
+                sync_narrow_from_focus(ui);
+            }
             false
         }
         HitTarget::OnenotePageItem(idx) => {
             ui.overlays.clear();
             ui.focus = Focus::Pages;
             sync_narrow_from_focus(ui);
+            ui.page_list_scroll = None;
+            let click_kind = ui.clicks.record(Position::new(col, row));
             if let Some(p) = app.pages.get(idx) {
                 let key = p.page_key.clone();
                 app.select_page(key, ui);
+            }
+            if click_kind.is_double() {
+                ui.focus = Focus::Canvas;
+                sync_narrow_from_focus(ui);
+                if app.active_page_detail().is_some() {
+                    app.open_inline_editor(ui, None);
+                }
+            } else {
+                ui.drag_selection
+                    .on_down(ui.pane_pages_rect, Position::new(col, row));
             }
             false
         }
@@ -254,7 +561,13 @@ fn handle_mouse_click(
             ui.focus = Focus::Canvas;
             sync_narrow_from_focus(ui);
             ui.onenote_selected_block = idx;
-            app.open_inline_editor(ui, Some(idx));
+            let click_kind = ui.clicks.record(Position::new(col, row));
+            if click_kind.is_double() {
+                app.open_inline_editor(ui, Some(idx));
+            } else {
+                ui.drag_selection
+                    .on_down(ui.pane_canvas_rect, Position::new(col, row));
+            }
             false
         }
         HitTarget::OnenoteTodoToggle(idx) => {
@@ -293,6 +606,13 @@ fn handle_mouse_click(
                     | ButtonId::FormCancel
                     | ButtonId::HtmlToggleRaw
                     | ButtonId::HtmlServeBrowser
+                    | ButtonId::ImagePrev
+                    | ButtonId::ImageNext
+                    | ButtonId::ImageZoomOut
+                    | ButtonId::ImageZoomIn
+                    | ButtonId::ImageFit
+                    | ButtonId::ImageProtocol
+                    | ButtonId::MouseCaptureToggle
             ) {
                 ui.overlays.clear();
             }
@@ -333,6 +653,13 @@ fn handle_mouse_click(
                     app.flush_inline_editor(ui, true);
                     false
                 }
+                ButtonId::ImagePrev => dispatch(Action::CursorLeft, app, ui),
+                ButtonId::ImageNext => dispatch(Action::CursorRight, app, ui),
+                ButtonId::ImageZoomOut => dispatch(Action::Input('-'), app, ui),
+                ButtonId::ImageZoomIn => dispatch(Action::Input('+'), app, ui),
+                ButtonId::ImageFit => dispatch(Action::Input('0'), app, ui),
+                ButtonId::ImageProtocol => dispatch_inner(Action::CycleImageProtocol, app, ui),
+                ButtonId::MouseCaptureToggle => dispatch(Action::ToggleMouseCapture, app, ui),
                 ButtonId::HtmlPreview => dispatch(Action::OpenHtmlPreview, app, ui),
                 ButtonId::HtmlToggleRaw => {
                     if let Some(Overlay::HtmlPreview(ref mut preview)) = ui.overlays.last_mut() {

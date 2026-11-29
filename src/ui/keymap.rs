@@ -13,6 +13,7 @@ pub enum KeyCommand {
     Refresh,
     ToggleNavRail,
     ToggleDensity,
+    ToggleMouseCapture,
     OpenThemePicker,
     OpenFilePicker,
     OpenContextMenu,
@@ -67,6 +68,7 @@ impl KeyMap {
         if alt {
             return match key.code {
                 KeyCode::Char('v') | KeyCode::Char('V') => Some(KeyCommand::OpenImagePreview),
+                KeyCode::Char('m') | KeyCode::Char('M') => Some(KeyCommand::ToggleMouseCapture),
                 _ => None,
             };
         }

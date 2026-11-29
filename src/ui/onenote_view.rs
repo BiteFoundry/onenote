@@ -22,7 +22,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Paragraph},
+    widgets::{Block, Borders, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState},
     Frame,
 };
 use unicode_width::UnicodeWidthStr;
@@ -36,7 +36,7 @@ use crate::{
     ui::{
         app::{AppState, Focus, UiState},
         chrome::selection_offset,
-        hitmap::{ButtonId, HitMap, HitTarget},
+        hitmap::{ButtonId, DividerId, HitMap, HitTarget, ScrollbarId},
         nav_pane::{onenote_badge_color, ONENOTE_BRAND_BG, ONENOTE_PURPLE},
         theme::Theme,
     },
@@ -209,16 +209,39 @@ pub fn draw(
         inner.width,
         inner.height.saturating_sub(2),
     );
+    ui.last_body_width = body_area.width;
 
     if body_area.width >= SPLIT_MIN_WIDTH {
-        let page_col_w = ((body_area.width as usize * 30) / 100).clamp(26, 32) as u16;
+        let default_page_w = ((body_area.width as usize * 30) / 100).clamp(26, 32) as u16;
+        let max_page_w = body_area.width.saturating_sub(30).max(16);
+        let page_col_w = ui
+            .page_list_width
+            .unwrap_or(default_page_w)
+            .clamp(16, max_page_w);
+        ui.last_page_col_width = page_col_w;
         let cols = Layout::default()
             .direction(Direction::Horizontal)
             .constraints([Constraint::Length(page_col_w), Constraint::Min(30)])
             .split(body_area);
 
         draw_page_list_column(frame, cols[0], app, ui, &theme, hitmap);
-        draw_note_canvas(frame, cols[1], app, ui, &theme, hitmap)
+        let cursor = draw_note_canvas(frame, cols[1], app, ui, &theme, hitmap);
+        if cols[0].width > 0 && cols[0].height > 1 {
+            let divider_x = cols[0].right().saturating_sub(1);
+            let div_y = cols[0].y.saturating_add(1);
+            let div_h = cols[0].height.saturating_sub(1);
+            let div_hit = bitefoundry_tui_mouse::divider_hit_rect(divider_x, div_y, div_h, 1);
+            if ui.divider_drag.active_id() == Some(DividerId::PageList)
+                || ui.hover.is_hovered(div_hit)
+            {
+                let lines: Vec<Line<'static>> = (0..div_h)
+                    .map(|_| Line::from(Span::styled("│", Style::default().fg(theme.accent))))
+                    .collect();
+                frame.render_widget(Paragraph::new(lines), Rect::new(divider_x, div_y, 1, div_h));
+            }
+            hitmap.add(div_hit, HitTarget::PaneDivider(DividerId::PageList));
+        }
+        cursor
     } else {
         // Narrow mode (< 76 cols): compact active-page selector bar + full-width Note Canvas
         if body_area.height >= 3 {
@@ -515,7 +538,7 @@ fn draw_page_list_column(
     frame: &mut Frame,
     area: Rect,
     app: &AppState,
-    _ui: &UiState,
+    ui: &mut UiState,
     theme: &Theme,
     hitmap: &mut HitMap,
 ) {
@@ -532,6 +555,7 @@ fn draw_page_list_column(
     let inner = block.inner(area);
     frame.render_widget(block, area);
     hitmap.add(area, HitTarget::PanePages);
+    ui.pane_pages_rect = inner;
 
     if inner.width == 0 || inner.height == 0 {
         return;
@@ -558,7 +582,11 @@ fn draw_page_list_column(
         .and_then(|k| app.pages.iter().position(|p| p.page_key == k))
         .unwrap_or(0);
     let height = inner.height as usize;
-    let offset = selection_offset(active_idx, height, app.pages.len());
+    let max_off = app.pages.len().saturating_sub(height);
+    let offset = ui
+        .page_list_scroll
+        .map(|s| s.min(max_off))
+        .unwrap_or_else(|| selection_offset(active_idx, height, app.pages.len()));
     let width = inner.width as usize;
 
     let mut lines = Vec::with_capacity(height);
@@ -600,6 +628,28 @@ fn draw_page_list_column(
     }
 
     frame.render_widget(Paragraph::new(lines), inner);
+
+    if app.pages.len() > height && inner.width >= 4 {
+        let track = Rect::new(inner.right().saturating_sub(1), inner.y, 1, inner.height);
+        let geom =
+            bitefoundry_tui_mouse::ScrollbarGeom::new(track, app.pages.len(), height, offset);
+        if ui.scrollbar_drag.active_id() == Some(ScrollbarId::PageList)
+            || ui.hover.is_hovered(track)
+        {
+            let mut sb_state = ScrollbarState::new(max_off.saturating_add(1)).position(offset);
+            let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
+                .thumb_style(Style::default().fg(theme.accent))
+                .track_style(theme.muted_style());
+            frame.render_stateful_widget(scrollbar, track, &mut sb_state);
+        }
+        hitmap.add(
+            track,
+            HitTarget::Scrollbar {
+                id: ScrollbarId::PageList,
+                geom,
+            },
+        );
+    }
 }
 
 fn draw_compact_page_bar(
@@ -682,6 +732,7 @@ fn draw_note_canvas(
         area.width.saturating_sub(2),
         area.height,
     );
+    ui.pane_canvas_rect = inner;
     if inner.width == 0 || inner.height == 0 {
         return None;
     }
@@ -856,6 +907,27 @@ fn draw_note_canvas(
     ui.onenote_scroll = offset;
 
     render_scrolled_lines(frame, inner, &cache.lines, offset, height, hitmap);
+
+    if total_lines > height && area.width >= 3 {
+        let track = Rect::new(area.right().saturating_sub(1), area.y, 1, area.height);
+        let geom = bitefoundry_tui_mouse::ScrollbarGeom::new(track, total_lines, height, offset);
+        if ui.scrollbar_drag.active_id() == Some(ScrollbarId::Canvas) || ui.hover.is_hovered(track)
+        {
+            let mut sb_state = ScrollbarState::new(max_off.saturating_add(1)).position(offset);
+            let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
+                .thumb_style(Style::default().fg(theme.accent))
+                .track_style(theme.muted_style());
+            frame.render_stateful_widget(scrollbar, track, &mut sb_state);
+        }
+        hitmap.add(
+            track,
+            HitTarget::Scrollbar {
+                id: ScrollbarId::Canvas,
+                geom,
+            },
+        );
+    }
+
     None
 }
 

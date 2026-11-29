@@ -92,6 +92,9 @@ pub struct OnenoteInlineEditor {
     pub saving: bool,
     pub save_status: InlineSaveStatus,
     pub last_editor_area: Rect,
+    pub scroll_offset: usize,
+    pub follow_cursor: bool,
+    pub last_total_rows: usize,
 }
 
 impl OnenoteInlineEditor {
@@ -152,7 +155,27 @@ impl OnenoteInlineEditor {
             saving: false,
             save_status: InlineSaveStatus::Saved,
             last_editor_area: Rect::default(),
+            scroll_offset: 0,
+            follow_cursor: true,
+            last_total_rows: 0,
         }
+    }
+
+    /// Scrolls the inline editor viewport vertically without disturbing background reader scroll.
+    pub fn handle_scroll(&mut self, delta: i32) {
+        if delta < 0 {
+            self.scroll_offset = self
+                .scroll_offset
+                .saturating_sub(delta.unsigned_abs() as usize);
+        } else {
+            self.scroll_offset = self.scroll_offset.saturating_add(delta as usize);
+        }
+        let height = self.last_editor_area.height as usize;
+        if height > 0 && self.last_total_rows > 0 {
+            let max_off = self.last_total_rows.saturating_sub(height);
+            self.scroll_offset = self.scroll_offset.min(max_off);
+        }
+        self.follow_cursor = false;
     }
 
     /// Cycles editor mode: `Rendered` -> `LivePreview` -> `Source` -> `Rendered`.
@@ -218,6 +241,17 @@ impl OnenoteInlineEditor {
     }
 
     pub fn handle_action(&mut self, action: &Action) -> InlineEditEvent {
+        let ev = self.handle_action_inner(action);
+        if matches!(
+            ev,
+            InlineEditEvent::TextChanged | InlineEditEvent::CursorChanged
+        ) {
+            self.follow_cursor = true;
+        }
+        ev
+    }
+
+    fn handle_action_inner(&mut self, action: &Action) -> InlineEditEvent {
         match action {
             Action::InlineToggleMode => {
                 self.toggle_mode();
@@ -616,7 +650,17 @@ impl OnenoteInlineEditor {
             &Theme::default(),
         );
         let height = area.height as usize;
-        let offset = compute_scroll_offset(layout.cursor_row, height, layout.rows.len());
+        let max_off = layout.rows.len().saturating_sub(height);
+        let offset = if self.follow_cursor {
+            adjust_scroll_for_cursor(
+                self.scroll_offset,
+                layout.cursor_row,
+                height,
+                layout.rows.len(),
+            )
+        } else {
+            self.scroll_offset.min(max_off)
+        };
         let target_vis_row = offset + (row - area.y) as usize;
         let target_col = (col - area.x) as usize;
 
@@ -626,9 +670,11 @@ impl OnenoteInlineEditor {
             if self.mode == EditorMode::Rendered {
                 self.snap_cursor_out_of_rendered_prefix();
             }
+            self.follow_cursor = true;
             return true;
         }
         self.composer.move_doc_end(false);
+        self.follow_cursor = true;
         true
     }
 
@@ -804,7 +850,15 @@ impl OnenoteInlineEditor {
             theme,
         );
         let height = editor_area.height as usize;
-        let offset = compute_scroll_offset(layout.cursor_row, height, layout.rows.len());
+        let total_rows = layout.rows.len();
+        self.last_total_rows = total_rows;
+        let max_off = total_rows.saturating_sub(height);
+        let offset = if self.follow_cursor {
+            adjust_scroll_for_cursor(self.scroll_offset, layout.cursor_row, height, total_rows)
+        } else {
+            self.scroll_offset.min(max_off)
+        };
+        self.scroll_offset = offset;
 
         let visible_lines: Vec<Line<'static>> = layout
             .rows
@@ -818,6 +872,26 @@ impl OnenoteInlineEditor {
             editor_area,
         );
 
+        if total_rows > height && editor_area.width >= 3 {
+            let track = Rect::new(
+                editor_area.right().saturating_sub(1),
+                editor_area.y,
+                1,
+                editor_area.height,
+            );
+            let geom = bitefoundry_tui_mouse::ScrollbarGeom::new(track, total_rows, height, offset);
+            hitmap.add(
+                track,
+                HitTarget::Scrollbar {
+                    id: crate::ui::hitmap::ScrollbarId::Canvas,
+                    geom,
+                },
+            );
+        }
+
+        if layout.cursor_row < offset || layout.cursor_row >= offset.saturating_add(height) {
+            return None;
+        }
         let cursor_y = editor_area
             .y
             .saturating_add(layout.cursor_row.saturating_sub(offset) as u16)
@@ -923,16 +997,23 @@ impl Glyph {
     }
 }
 
-fn compute_scroll_offset(cursor_row: usize, viewport_h: usize, total_rows: usize) -> usize {
-    if viewport_h == 0 {
+fn adjust_scroll_for_cursor(
+    current: usize,
+    cursor_row: usize,
+    viewport_h: usize,
+    total_rows: usize,
+) -> usize {
+    if viewport_h == 0 || total_rows <= viewport_h {
         return 0;
     }
-    let raw = if cursor_row >= viewport_h {
-        cursor_row + 1 - viewport_h
-    } else {
-        0
-    };
-    raw.min(total_rows.saturating_sub(viewport_h))
+    let max_off = total_rows.saturating_sub(viewport_h);
+    let mut offset = current.min(max_off);
+    if cursor_row < offset {
+        offset = cursor_row;
+    } else if cursor_row >= offset + viewport_h {
+        offset = cursor_row + 1 - viewport_h;
+    }
+    offset.min(max_off)
 }
 
 fn logical_line_ranges(text: &str) -> Vec<(usize, usize)> {

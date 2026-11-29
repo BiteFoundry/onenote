@@ -11,7 +11,7 @@ use unicode_width::UnicodeWidthStr;
 
 use super::{
     app::{AppState, Focus, NarrowPane, UiState},
-    hitmap::{ButtonId, HitMap, HitTarget},
+    hitmap::{ButtonId, DividerId, HitMap, HitTarget},
     nav_pane, onenote_view, theme,
     toast::ToastKind,
 };
@@ -23,6 +23,11 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
     ui.term_width = area.width;
     ui.term_height = area.height;
     ui.pending_pixel_graphics.clear();
+    ui.link_hits.clear();
+    ui.pane_nav_rect = Rect::default();
+    ui.pane_pages_rect = Rect::default();
+    ui.pane_canvas_rect = Rect::default();
+    ui.modal_body_rect = Rect::default();
 
     let mut hitmap = HitMap::new();
     let theme = ui.theme.clone();
@@ -58,13 +63,21 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
             .split(body);
         draw_narrow_bar(frame, split[0], ui, &mut hitmap);
         match ui.narrow_pane {
-            NarrowPane::Notebooks => nav_pane::draw(frame, split[1], app, ui, &mut hitmap),
+            NarrowPane::Notebooks => {
+                ui.pane_nav_rect = split[1];
+                nav_pane::draw(frame, split[1], app, ui, &mut hitmap);
+            }
             NarrowPane::Pages | NarrowPane::Canvas => {
                 cursor_pos = onenote_view::draw(frame, split[1], app, ui, &mut hitmap);
             }
         }
     } else if ui.show_nav_rail {
-        let nav_w = if area.width >= 120 { 26 } else { 22 };
+        let default_nav_w = if area.width >= 120 { 26 } else { 22 };
+        let max_nav_w = (area.width / 2).max(16);
+        let nav_w = ui
+            .nav_rail_width
+            .unwrap_or(default_nav_w)
+            .clamp(16, max_nav_w);
         let cols = Layout::default()
             .direction(Direction::Horizontal)
             .constraints([
@@ -73,9 +86,15 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
                 Constraint::Min(30),
             ])
             .split(body);
+        ui.pane_nav_rect = cols[0];
         nav_pane::draw(frame, cols[0], app, ui, &mut hitmap);
-        draw_vertical_divider(frame, cols[1], &theme);
+        let div_hit =
+            bitefoundry_tui_mouse::divider_hit_rect(cols[1].x, cols[1].y, cols[1].height, 1);
+        let div_highlighted =
+            ui.divider_drag.active_id() == Some(DividerId::NavRail) || ui.hover.is_hovered(div_hit);
+        draw_vertical_divider(frame, cols[1], &theme, div_highlighted);
         cursor_pos = onenote_view::draw(frame, cols[2], app, ui, &mut hitmap);
+        hitmap.add(div_hit, HitTarget::PaneDivider(DividerId::NavRail));
     } else {
         cursor_pos = onenote_view::draw(frame, body, app, ui, &mut hitmap);
     }
@@ -95,13 +114,29 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
     }
     ui.overlays = overlays;
 
+    // Last pass: render active universal drag text selection highlight without affecting default frames.
+    if let Some((pane, anchor, cursor)) = ui.drag_selection.active_range() {
+        bitefoundry_tui_mouse::render_selection_highlight(
+            frame.buffer_mut(),
+            pane,
+            anchor,
+            cursor,
+            Style::default(),
+        );
+    }
+
     ui.hitmap = hitmap;
     cursor_pos
 }
 
-fn draw_vertical_divider(frame: &mut Frame, area: Rect, theme: &theme::Theme) {
+fn draw_vertical_divider(frame: &mut Frame, area: Rect, theme: &theme::Theme, highlighted: bool) {
+    let color = if highlighted {
+        theme.accent
+    } else {
+        theme.border
+    };
     let lines: Vec<Line<'static>> = (0..area.height)
-        .map(|_| Line::from(Span::styled("│", Style::default().fg(theme.border))))
+        .map(|_| Line::from(Span::styled("│", Style::default().fg(color))))
         .collect();
     frame.render_widget(Paragraph::new(lines), area);
 }
@@ -201,14 +236,18 @@ fn draw_status_bar(
         crate::config::DensityMode::Cozy => " [Cozy]",
         crate::config::DensityMode::Compact => " [Cmpct]",
     };
-    let right_buttons = [
+    let mut right_buttons: Vec<(&str, ButtonId)> = Vec::with_capacity(7);
+    if !ui.hover.capture_enabled {
+        right_buttons.push((" [Mouse: OFF]", ButtonId::MouseCaptureToggle));
+    }
+    right_buttons.extend_from_slice(&[
         (" [r Sync]", ButtonId::Refresh),
         (density_label, ButtonId::DensityToggle),
         (" [/ Search]", ButtonId::Search),
         (" [Ctrl+P]", ButtonId::CommandPalette),
         (" [Ctrl+,]", ButtonId::Settings),
         (" [? Help] ", ButtonId::Help),
-    ];
+    ]);
     let right_total: u16 = right_buttons.iter().map(|(l, _)| l.len() as u16).sum();
     let left_w = area.width.saturating_sub(right_total);
 

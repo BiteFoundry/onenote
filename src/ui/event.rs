@@ -32,6 +32,7 @@ pub fn key_to_action(
             KeyCommand::Refresh => Action::RefreshAll,
             KeyCommand::ToggleNavRail => Action::ToggleNavRail,
             KeyCommand::ToggleDensity => Action::ToggleDensity,
+            KeyCommand::ToggleMouseCapture => Action::ToggleMouseCapture,
             KeyCommand::OpenThemePicker => Action::OpenThemePicker,
             KeyCommand::OpenFilePicker => Action::OpenFilePicker,
             KeyCommand::OpenContextMenu => Action::OpenContextMenu { col: 12, row: 5 },
@@ -153,6 +154,22 @@ pub fn mouse_to_action(mouse: MouseEvent, hitmap: &HitMap) -> Option<Action> {
             })
         }
         MouseEventKind::Down(MouseButton::Right) => Some(Action::MouseRightClick {
+            col: mouse.column,
+            row: mouse.row,
+        }),
+        MouseEventKind::Down(MouseButton::Middle) => Some(Action::MouseMiddleClick {
+            col: mouse.column,
+            row: mouse.row,
+        }),
+        MouseEventKind::Drag(MouseButton::Left) => Some(Action::MouseDrag {
+            col: mouse.column,
+            row: mouse.row,
+        }),
+        MouseEventKind::Up(MouseButton::Left) => Some(Action::MouseUp {
+            col: mouse.column,
+            row: mouse.row,
+        }),
+        MouseEventKind::Moved => Some(Action::MouseMove {
             col: mouse.column,
             row: mouse.row,
         }),

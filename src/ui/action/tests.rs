@@ -1520,3 +1520,646 @@ fn test_theme_picker_live_preview_filter_confirm_esc_revert_and_cli_override() {
         "unrelated setting save must not overwrite config with CLI --theme override"
     );
 }
+
+fn make_long_page_detail(
+    summary: OnenotePageSummary,
+    line_count: usize,
+) -> crate::models::OnenotePageDetail {
+    let mut md = String::new();
+    let mut blocks = Vec::new();
+    for i in 1..=line_count {
+        if i > 1 {
+            md.push('\n');
+        }
+        let text = format!("Line {i:02}: OneNote mouse parity verification body text");
+        md.push_str(&text);
+        blocks.push(crate::models::OnenoteBlock {
+            element_id: Some(format!("p:{i}")),
+            tag: None,
+            raw_html: Some(format!("<p id=\"p:{i}\">{text}</p>")),
+            kind: crate::models::OnenoteBlockKind::Paragraph {
+                spans: vec![crate::models::RichSpan::plain(text)],
+            },
+        });
+    }
+    crate::models::OnenotePageDetail {
+        summary,
+        raw_xhtml: format!(
+            "<html><body><div id=\"div:main\">{}</div></body></html>",
+            md
+        ),
+        body_markdown: md.clone(),
+        body_plain: md,
+        blocks,
+        resources: Vec::new(),
+        primary_div_id: Some("div:main".to_string()),
+        synced_at: None,
+    }
+}
+
+#[test]
+fn test_inline_editor_wheel_scroll_moves_editor_not_background_canvas() {
+    let (mut app, mut ui, _nudge_rx) = make_ui_test_harness();
+    let summary = app.pages[0].clone();
+    app.page_details
+        .insert(summary.page_key.clone(), make_long_page_detail(summary, 60));
+
+    app.open_inline_editor(&mut ui, None);
+    assert!(ui.inline_editor.is_some());
+    ui.inline_editor
+        .as_mut()
+        .unwrap()
+        .composer
+        .set_cursor_byte(0);
+    assert_eq!(ui.onenote_scroll, 0);
+
+    let mut terminal = Terminal::new(TestBackend::new(120, 34)).unwrap();
+    terminal
+        .draw(|frame| {
+            ui::draw(frame, &mut app, &mut ui);
+        })
+        .unwrap();
+
+    let ed_area = ui.inline_editor.as_ref().unwrap().last_editor_area;
+    assert!(ed_area.width > 10 && ed_area.height > 5);
+    assert_eq!(ui.inline_editor.as_ref().unwrap().scroll_offset, 0);
+
+    // Wheel down over inline editor scrolls inline_editor, NOT background ui.onenote_scroll
+    let col = ed_area.x + 4;
+    let row = ed_area.y + 2;
+    dispatch(
+        Action::MouseScroll {
+            delta: 6,
+            column: col,
+            row,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert_eq!(ui.inline_editor.as_ref().unwrap().scroll_offset, 6);
+    assert_eq!(
+        ui.onenote_scroll, 0,
+        "background onenote_scroll must stay untouched while scrolling inline editor"
+    );
+
+    // Redrawing preserves manual wheel scroll instead of snapping back to cursor row 0
+    terminal
+        .draw(|frame| {
+            ui::draw(frame, &mut app, &mut ui);
+        })
+        .unwrap();
+    assert_eq!(ui.inline_editor.as_ref().unwrap().scroll_offset, 6);
+    assert_eq!(ui.onenote_scroll, 0);
+
+    // Wheel up moves inline editor back up
+    dispatch(
+        Action::MouseScroll {
+            delta: -3,
+            column: col,
+            row,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert_eq!(ui.inline_editor.as_ref().unwrap().scroll_offset, 3);
+    assert_eq!(ui.onenote_scroll, 0);
+}
+
+#[test]
+fn test_theme_picker_mouse_hover_filter_preview_confirm_and_outside_cancel() {
+    let (mut app, mut ui, _nudge_rx) = make_ui_test_harness();
+    ui.theme = Theme::midnight_dark();
+    let original = ui.theme.clone();
+
+    let catalog = bitefoundry_theme::discover_themes(&[]);
+    ui.theme_before_picker = Some(original.clone());
+    ui.overlays.push(Overlay::theme_picker(
+        bitefoundry_theme::ThemePickerState::new(catalog.clone(), "midnight-dark"),
+    ));
+
+    let mut terminal = Terminal::new(TestBackend::new(120, 36)).unwrap();
+    terminal
+        .draw(|frame| {
+            ui::draw(frame, &mut app, &mut ui);
+        })
+        .unwrap();
+
+    assert!(!ui.theme_picker_layout.row_rects.is_empty());
+
+    // Hover a non-selected row
+    let (hover_idx, hover_rect) = ui.theme_picker_layout.row_rects[4];
+    dispatch(
+        Action::MouseMove {
+            col: hover_rect.x + 2,
+            row: hover_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert_eq!(ui.theme_picker_hover, Some(hover_idx));
+
+    // Clicking filter bar activates filter typing
+    let filter = ui.theme_picker_layout.filter_area;
+    dispatch(
+        Action::MouseClick {
+            target: HitTarget::OverlayBody,
+            col: filter.x + 1,
+            row: filter.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    if let Some(Overlay::ThemePicker(ref picker)) = ui.overlays.last() {
+        assert!(picker.filter_active);
+    } else {
+        panic!("expected ThemePicker to remain open");
+    }
+
+    // Single-clicking a different theme row live-previews it
+    let (target_idx, target_rect) = ui.theme_picker_layout.row_rects[3];
+    dispatch(
+        Action::MouseClick {
+            target: HitTarget::OverlayBody,
+            col: target_rect.x + 2,
+            row: target_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(matches!(ui.overlays.last(), Some(Overlay::ThemePicker(_))));
+    if let Some(Overlay::ThemePicker(ref picker)) = ui.overlays.last() {
+        assert_eq!(picker.selected, target_idx);
+        let expected_accent = picker.selected_entry().unwrap().tokens.accent;
+        assert_eq!(ui.theme.accent, expected_accent);
+    }
+
+    // Clicking outside the modal cancels and reverts to original theme
+    dispatch(
+        Action::MouseClick {
+            target: HitTarget::OverlayBackdrop,
+            col: 0,
+            row: 0,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.overlays.is_empty());
+    assert_eq!(ui.theme, original);
+    assert_eq!(ui.theme_picker_hover, None);
+
+    // Reopen, single-click a row to preview, then click same row again to confirm
+    ui.theme_before_picker = Some(original);
+    ui.overlays.push(Overlay::theme_picker(
+        bitefoundry_theme::ThemePickerState::new(catalog, "midnight-dark"),
+    ));
+    terminal
+        .draw(|frame| {
+            ui::draw(frame, &mut app, &mut ui);
+        })
+        .unwrap();
+    let (_, row_rect) = ui.theme_picker_layout.row_rects[5];
+    let expected_id = if let Some(Overlay::ThemePicker(ref p)) = ui.overlays.last() {
+        p.entries[p.filtered[5]].id.clone()
+    } else {
+        unreachable!()
+    };
+    dispatch(
+        Action::MouseClick {
+            target: HitTarget::OverlayBody,
+            col: row_rect.x + 2,
+            row: row_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(matches!(ui.overlays.last(), Some(Overlay::ThemePicker(_))));
+    // Second click on already-selected row confirms & saves
+    dispatch(
+        Action::MouseClick {
+            target: HitTarget::OverlayBody,
+            col: row_rect.x + 2,
+            row: row_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.overlays.is_empty());
+    assert_eq!(ui.theme_name.as_deref(), Some(expected_id.as_str()));
+}
+
+#[tokio::test]
+async fn test_image_preview_toolbar_pills_mouse_controls() {
+    let (mut app, mut ui, _nudge_rx) = make_ui_test_harness();
+    let summary = app.pages[0].clone();
+    let detail = crate::models::OnenotePageDetail {
+        summary: summary.clone(),
+        raw_xhtml: String::new(),
+        body_markdown: String::new(),
+        body_plain: String::new(),
+        blocks: Vec::new(),
+        resources: vec![
+            crate::models::OnenoteResource {
+                element_id: Some("img:1".to_string()),
+                resource_url: "https://example.com/a.png".to_string(),
+                fullres_url: None,
+                mime_type: "image/png".to_string(),
+                file_name: Some("a.png".to_string()),
+                is_image: true,
+                alt_text: None,
+            },
+            crate::models::OnenoteResource {
+                element_id: Some("img:2".to_string()),
+                resource_url: "https://example.com/b.png".to_string(),
+                fullres_url: None,
+                mime_type: "image/png".to_string(),
+                file_name: Some("b.png".to_string()),
+                is_image: true,
+                alt_text: None,
+            },
+        ],
+        primary_div_id: None,
+        synced_at: None,
+    };
+    let preview = ImagePreviewOverlay::from_onenote_page(&detail, Some(0)).unwrap();
+    ui.overlays.push(Overlay::ImagePreview(preview));
+
+    let mut terminal = Terminal::new(TestBackend::new(120, 34)).unwrap();
+    terminal
+        .draw(|frame| {
+            ui::draw(frame, &mut app, &mut ui);
+        })
+        .unwrap();
+
+    for btn in [
+        ButtonId::ImagePrev,
+        ButtonId::ImageNext,
+        ButtonId::ImageZoomOut,
+        ButtonId::ImageZoomIn,
+        ButtonId::ImageFit,
+        ButtonId::ImageProtocol,
+    ] {
+        assert!(
+            ui.hitmap.region_of(HitTarget::Button(btn)).is_some(),
+            "expected ImagePreview toolbar pill {btn:?}"
+        );
+    }
+
+    let click_btn = |btn: ButtonId, app: &mut AppState, ui: &mut UiState| {
+        let r = ui.hitmap.region_of(HitTarget::Button(btn)).unwrap();
+        dispatch(
+            Action::MouseClick {
+                target: HitTarget::Button(btn),
+                col: r.x,
+                row: r.y,
+            },
+            app,
+            ui,
+        );
+    };
+
+    click_btn(ButtonId::ImageNext, &mut app, &mut ui);
+    let Some(Overlay::ImagePreview(ref ov)) = ui.overlays.last() else {
+        panic!("ImagePreview should stay open");
+    };
+    assert_eq!(ov.index, 1);
+
+    click_btn(ButtonId::ImagePrev, &mut app, &mut ui);
+    let Some(Overlay::ImagePreview(ref ov)) = ui.overlays.last() else {
+        panic!("ImagePreview should stay open");
+    };
+    assert_eq!(ov.index, 0);
+
+    click_btn(ButtonId::ImageZoomIn, &mut app, &mut ui);
+    let Some(Overlay::ImagePreview(ref ov)) = ui.overlays.last() else {
+        panic!("ImagePreview should stay open");
+    };
+    assert_eq!(ov.zoom_pct, 125);
+
+    click_btn(ButtonId::ImageZoomOut, &mut app, &mut ui);
+    let Some(Overlay::ImagePreview(ref ov)) = ui.overlays.last() else {
+        panic!("ImagePreview should stay open");
+    };
+    assert_eq!(ov.zoom_pct, 100);
+
+    click_btn(ButtonId::ImageZoomIn, &mut app, &mut ui);
+    click_btn(ButtonId::ImageFit, &mut app, &mut ui);
+    let Some(Overlay::ImagePreview(ref ov)) = ui.overlays.last() else {
+        panic!("ImagePreview should stay open");
+    };
+    assert_eq!(ov.zoom_pct, 100);
+
+    let prev_proto = ui.graphics_caps.protocol;
+    click_btn(ButtonId::ImageProtocol, &mut app, &mut ui);
+    assert_ne!(ui.graphics_caps.protocol, prev_proto);
+    assert!(matches!(ui.overlays.last(), Some(Overlay::ImagePreview(_))));
+}
+
+#[test]
+fn test_drag_selection_highlight_extract_osc52_and_toast() {
+    let (mut app, mut ui, _nudge_rx) = make_ui_test_harness();
+    let summary = app.pages[0].clone();
+    app.page_details
+        .insert(summary.page_key.clone(), make_long_page_detail(summary, 10));
+
+    let mut terminal = Terminal::new(TestBackend::new(120, 36)).unwrap();
+    terminal
+        .draw(|frame| {
+            ui::draw(frame, &mut app, &mut ui);
+        })
+        .unwrap();
+
+    let block_rect = ui
+        .hitmap
+        .region_of(HitTarget::OnenoteBlock(0))
+        .expect("expected OnenoteBlock(0) in hitmap");
+    ui.last_frame_buf = Some(terminal.backend().buffer().clone());
+
+    // Down arms pending selection without immediately opening inline editor
+    dispatch(
+        Action::MouseClick {
+            target: HitTarget::OnenoteBlock(0),
+            col: block_rect.x + 2,
+            row: block_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.inline_editor.is_none());
+    assert!(ui.drag_selection.is_pending());
+
+    // Drag activates selection and renders highlight on next draw
+    dispatch(
+        Action::MouseDrag {
+            col: block_rect.x + 15,
+            row: block_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.drag_selection.is_active());
+
+    terminal
+        .draw(|frame| {
+            ui::draw(frame, &mut app, &mut ui);
+        })
+        .unwrap();
+    assert!(
+        terminal.backend().buffer()[(block_rect.x + 5, block_rect.y)]
+            .modifier
+            .contains(ratatui::style::Modifier::REVERSED),
+        "active drag selection must apply REVERSED highlight"
+    );
+
+    // Release extracts text, emits OSC 52, and shows toast
+    dispatch(
+        Action::MouseUp {
+            col: block_rect.x + 15,
+            row: block_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(!ui.drag_selection.is_active());
+    let osc = ui
+        .pending_osc52
+        .as_deref()
+        .expect("expected OSC 52 clipboard sequence");
+    assert!(osc.contains("]52;c;"));
+    assert!(
+        ui.toasts
+            .latest()
+            .is_some_and(|t| t.message.starts_with("Copied selection (")),
+        "expected Copied selection toast"
+    );
+}
+
+#[test]
+fn test_click_tracker_double_click_blocks_pages_and_450ms_window() {
+    use std::time::{Duration, Instant};
+
+    // Deterministic 450ms ClickTracker boundary check
+    let mut tracker = bitefoundry_tui_mouse::ClickTracker::new();
+    let t0 = Instant::now();
+    let p = ratatui::layout::Position::new(10, 5);
+    assert_eq!(
+        tracker.record_at(p, t0),
+        bitefoundry_tui_mouse::ClickKind::Single
+    );
+    assert_eq!(
+        tracker.record_at(p, t0 + Duration::from_millis(450)),
+        bitefoundry_tui_mouse::ClickKind::Double
+    );
+    assert_eq!(
+        tracker.record_at(p, t0 + Duration::from_millis(901)),
+        bitefoundry_tui_mouse::ClickKind::Single
+    );
+
+    // Double-clicking a canvas block opens inline editor while single-click only selects
+    let (mut app, mut ui, _nudge_rx) = make_ui_test_harness();
+    let summary = app.pages[0].clone();
+    app.page_details
+        .insert(summary.page_key.clone(), make_long_page_detail(summary, 5));
+
+    let mut terminal = Terminal::new(TestBackend::new(120, 36)).unwrap();
+    terminal
+        .draw(|frame| {
+            ui::draw(frame, &mut app, &mut ui);
+        })
+        .unwrap();
+
+    let blk = ui.hitmap.region_of(HitTarget::OnenoteBlock(1)).unwrap();
+    dispatch(
+        Action::MouseClick {
+            target: HitTarget::OnenoteBlock(1),
+            col: blk.x + 2,
+            row: blk.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert_eq!(ui.onenote_selected_block, 1);
+    assert!(ui.inline_editor.is_none());
+
+    dispatch(
+        Action::MouseClick {
+            target: HitTarget::OnenoteBlock(1),
+            col: blk.x + 2,
+            row: blk.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.inline_editor.is_some());
+}
+
+#[test]
+fn test_pane_divider_drag_scrollbar_and_alt_m_mouse_capture_toggle() {
+    let (mut app, mut ui, _nudge_rx) = make_ui_test_harness();
+    let summary = app.pages[0].clone();
+    app.page_details
+        .insert(summary.page_key.clone(), make_long_page_detail(summary, 60));
+
+    let mut terminal = Terminal::new(TestBackend::new(120, 36)).unwrap();
+    terminal
+        .draw(|frame| {
+            ui::draw(frame, &mut app, &mut ui);
+        })
+        .unwrap();
+
+    // 1. NavRail divider drag resize + clamp
+    let nav_div = ui
+        .hitmap
+        .region_of(HitTarget::PaneDivider(
+            crate::ui::hitmap::DividerId::NavRail,
+        ))
+        .expect("expected NavRail PaneDivider in hitmap");
+    dispatch(
+        Action::MouseClick {
+            target: HitTarget::PaneDivider(crate::ui::hitmap::DividerId::NavRail),
+            col: nav_div.x + 1,
+            row: nav_div.y + 2,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.divider_drag.is_dragging());
+    dispatch(
+        Action::MouseDrag {
+            col: nav_div.x + 11,
+            row: nav_div.y + 2,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert_eq!(ui.nav_rail_width, Some(36));
+    dispatch(
+        Action::MouseDrag {
+            col: 119,
+            row: nav_div.y + 2,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert_eq!(ui.nav_rail_width, Some(60));
+    dispatch(
+        Action::MouseUp {
+            col: 119,
+            row: nav_div.y + 2,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(!ui.divider_drag.is_dragging());
+    assert_eq!(ui.nav_rail_width, Some(60));
+
+    // 2. PageList divider registered & draggable
+    let page_div = ui
+        .hitmap
+        .region_of(HitTarget::PaneDivider(
+            crate::ui::hitmap::DividerId::PageList,
+        ))
+        .expect("expected PageList PaneDivider in hitmap");
+    dispatch(
+        Action::MouseClick {
+            target: HitTarget::PaneDivider(crate::ui::hitmap::DividerId::PageList),
+            col: page_div.x + 1,
+            row: page_div.y + 2,
+        },
+        &mut app,
+        &mut ui,
+    );
+    dispatch(
+        Action::MouseDrag {
+            col: page_div.x + 6,
+            row: page_div.y + 2,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.page_list_width.is_some());
+    dispatch(
+        Action::MouseUp {
+            col: page_div.x + 6,
+            row: page_div.y + 2,
+        },
+        &mut app,
+        &mut ui,
+    );
+
+    // 3. Main canvas scrollbar click (PageDown) & thumb drag
+    let sb_target = ui
+        .hitmap
+        .regions()
+        .find_map(|(_, t)| match *t {
+            HitTarget::Scrollbar {
+                id: crate::ui::hitmap::ScrollbarId::Canvas,
+                geom,
+            } => Some(geom),
+            _ => None,
+        })
+        .expect("expected Canvas Scrollbar hit target for 60-line page");
+    assert!(sb_target.is_scrollable());
+    let below_thumb = sb_target.track.bottom().saturating_sub(1);
+    dispatch(
+        Action::MouseClick {
+            target: HitTarget::Scrollbar {
+                id: crate::ui::hitmap::ScrollbarId::Canvas,
+                geom: sb_target,
+            },
+            col: sb_target.track.x,
+            row: below_thumb,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.onenote_scroll > 0);
+
+    // Grab thumb & drag to bottom
+    dispatch(
+        Action::MouseClick {
+            target: HitTarget::Scrollbar {
+                id: crate::ui::hitmap::ScrollbarId::Canvas,
+                geom: sb_target,
+            },
+            col: sb_target.track.x,
+            row: sb_target.thumb_top,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.scrollbar_drag.is_dragging());
+    dispatch(
+        Action::MouseDrag {
+            col: sb_target.track.x,
+            row: sb_target.track.bottom(),
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert_eq!(ui.onenote_scroll, sb_target.max_scroll());
+    dispatch(
+        Action::MouseUp {
+            col: sb_target.track.x,
+            row: sb_target.track.bottom(),
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(!ui.scrollbar_drag.is_dragging());
+
+    // 4. Alt+M toggles mouse capture & requests terminal sync
+    let alt_m = crossterm::event::KeyEvent::new(
+        crossterm::event::KeyCode::Char('m'),
+        crossterm::event::KeyModifiers::ALT,
+    );
+    assert_eq!(
+        crate::ui::event::key_to_action(alt_m, Focus::Canvas, &ui.keymap, true),
+        Some(Action::ToggleMouseCapture)
+    );
+    assert!(ui.hover.capture_enabled);
+    dispatch(Action::ToggleMouseCapture, &mut app, &mut ui);
+    assert!(!ui.hover.capture_enabled);
+    assert!(ui.mouse_capture_sync_needed);
+    dispatch(Action::ToggleMouseCapture, &mut app, &mut ui);
+    assert!(ui.hover.capture_enabled);
+}

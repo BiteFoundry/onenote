@@ -22,7 +22,7 @@ use crate::{
     ui::{
         action::Action,
         app::{AppState, PendingPixelGraphic, UiState},
-        hitmap::{ButtonId, HitMap, HitTarget},
+        hitmap::{ButtonId, HitMap, HitTarget, ScrollbarId},
         overlays::{centered_rect, OverlayOutcome},
     },
 };
@@ -210,6 +210,24 @@ impl ImagePreviewOverlay {
                 }
                 OverlayOutcome::Handled
             }
+            Action::MouseScrollHorizontal { delta, .. } => {
+                if *delta < 0 {
+                    self.scroll_x = self.scroll_x.saturating_sub(delta.unsigned_abs() as u16);
+                } else {
+                    self.scroll_x = self.scroll_x.saturating_add(*delta as u16);
+                }
+                OverlayOutcome::Handled
+            }
+            Action::MouseZoom { delta, .. } => {
+                if *delta < 0 {
+                    self.zoom_pct = (self.zoom_pct + 25).min(300);
+                } else {
+                    self.zoom_pct = self.zoom_pct.saturating_sub(25).max(25);
+                    self.scroll_y = 0;
+                    self.scroll_x = 0;
+                }
+                OverlayOutcome::Dispatch(Action::LoadPreviewImage)
+            }
             Action::CursorLeft | Action::OnenotePrevSection | Action::Input('[') => {
                 if self.items.len() > 1 {
                     self.index = (self.index + self.items.len() - 1) % self.items.len();
@@ -330,6 +348,36 @@ impl ImagePreviewOverlay {
             );
         }
 
+        // Bottom-border clickable toolbar controls: [←] [→] [-] [+] [Fit] [Protocol]
+        if rect.height >= 3 && rect.width >= 10 {
+            let bar_y = rect.bottom().saturating_sub(1);
+            let pills: [(&str, ButtonId); 6] = [
+                ("[←]", ButtonId::ImagePrev),
+                ("[→]", ButtonId::ImageNext),
+                ("[-]", ButtonId::ImageZoomOut),
+                ("[+]", ButtonId::ImageZoomIn),
+                ("[Fit]", ButtonId::ImageFit),
+                ("[Protocol]", ButtonId::ImageProtocol),
+            ];
+            let mut px = rect.x.saturating_add(2);
+            let max_x = rect.right().saturating_sub(1);
+            for (label, btn_id) in pills {
+                let w = label.width() as u16;
+                if px.saturating_add(w) > max_x {
+                    break;
+                }
+                let pill_rect = Rect::new(px, bar_y, w, 1);
+                let pill_style = if ui.hover.is_hovered(pill_rect) {
+                    Style::default().fg(theme.accent).bg(theme.bg_elevated)
+                } else {
+                    Style::default().fg(theme.fg).bg(theme.bg_elevated)
+                };
+                frame.render_widget(Paragraph::new(Span::styled(label, pill_style)), pill_rect);
+                hitmap.add_line(px, bar_y, w, HitTarget::Button(btn_id));
+                px = px.saturating_add(w).saturating_add(1);
+            }
+        }
+
         if inner.width == 0 || inner.height == 0 {
             return;
         }
@@ -424,6 +472,19 @@ impl ImagePreviewOverlay {
                     .thumb_style(Style::default().fg(theme.accent))
                     .track_style(theme.muted_style());
                 frame.render_stateful_widget(scrollbar, sb_area, &mut sb_state);
+                let geom = bitefoundry_tui_mouse::ScrollbarGeom::new(
+                    sb_area,
+                    total_rows as usize,
+                    avail_h as usize,
+                    sy as usize,
+                );
+                hitmap.add(
+                    sb_area,
+                    HitTarget::Scrollbar {
+                        id: ScrollbarId::ImagePreview,
+                        geom,
+                    },
+                );
             }
         } else {
             frame.render_widget(

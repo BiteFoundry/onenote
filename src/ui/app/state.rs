@@ -7,7 +7,10 @@ use std::{
     time::Instant,
 };
 
-use ratatui::layout::Rect;
+use bitefoundry_tui_mouse::{
+    ClickTracker, DragSelectionState, HoverState, LinkHitMap, PaneDividerDrag, ScrollbarDrag,
+};
+use ratatui::{buffer::Buffer, layout::Rect};
 use tokio::sync::mpsc;
 
 use crate::{
@@ -23,7 +26,13 @@ use crate::{
     },
     storage::Storage,
     sync::SyncController,
-    ui::{hitmap::HitMap, keymap::KeyMap, overlays::Overlay, theme::Theme, toast::ToastQueue},
+    ui::{
+        hitmap::{DividerId, HitMap, ScrollbarId},
+        keymap::KeyMap,
+        overlays::Overlay,
+        theme::Theme,
+        toast::ToastQueue,
+    },
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -231,6 +240,28 @@ pub struct UiState {
     pub inline_editor: Option<crate::ui::inline_editor::OnenoteInlineEditor>,
     pub pending_pixel_graphics: Vec<PendingPixelGraphic>,
     pub active_pixel_graphic: Option<(String, Rect, TerminalImageProtocol)>,
+
+    // Wave M0 + M1 interactive mouse engine state
+    pub clicks: ClickTracker,
+    pub drag_selection: DragSelectionState,
+    pub divider_drag: PaneDividerDrag<DividerId>,
+    pub scrollbar_drag: ScrollbarDrag<ScrollbarId>,
+    pub hover: HoverState,
+    pub link_hits: LinkHitMap,
+    pub theme_picker_layout: bitefoundry_theme::ThemePickerLayout,
+    pub theme_picker_hover: Option<usize>,
+    pub nav_rail_width: Option<u16>,
+    pub page_list_width: Option<u16>,
+    pub page_list_scroll: Option<usize>,
+    pub last_body_width: u16,
+    pub last_page_col_width: u16,
+    pub pane_nav_rect: Rect,
+    pub pane_pages_rect: Rect,
+    pub pane_canvas_rect: Rect,
+    pub modal_body_rect: Rect,
+    pub last_frame_buf: Option<Buffer>,
+    pub pending_osc52: Option<String>,
+    pub mouse_capture_sync_needed: bool,
 }
 
 impl Default for UiState {
@@ -296,6 +327,26 @@ impl UiState {
             inline_editor: None,
             pending_pixel_graphics: Vec::new(),
             active_pixel_graphic: None,
+            clicks: ClickTracker::new(),
+            drag_selection: DragSelectionState::Idle,
+            divider_drag: PaneDividerDrag::new(),
+            scrollbar_drag: ScrollbarDrag::new(),
+            hover: HoverState::new(),
+            link_hits: LinkHitMap::new(),
+            theme_picker_layout: bitefoundry_theme::ThemePickerLayout::default(),
+            theme_picker_hover: None,
+            nav_rail_width: None,
+            page_list_width: None,
+            page_list_scroll: None,
+            last_body_width: 0,
+            last_page_col_width: 0,
+            pane_nav_rect: Rect::default(),
+            pane_pages_rect: Rect::default(),
+            pane_canvas_rect: Rect::default(),
+            modal_body_rect: Rect::default(),
+            last_frame_buf: None,
+            pending_osc52: None,
+            mouse_capture_sync_needed: false,
         }
     }
 

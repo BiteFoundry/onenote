@@ -141,6 +141,7 @@ pub enum Action {
     ToggleInlineImages,
     ToggleShowLinkUrls,
     ToggleDensity,
+    ToggleMouseCapture,
     OpenThemePicker,
     PreviewThemeTokens(Box<bitefoundry_theme::ThemeTokens>),
     ApplyTheme {
@@ -166,7 +167,33 @@ pub enum Action {
         col: u16,
         row: u16,
     },
+    MouseMiddleClick {
+        col: u16,
+        row: u16,
+    },
+    MouseDrag {
+        col: u16,
+        row: u16,
+    },
+    MouseUp {
+        col: u16,
+        row: u16,
+    },
+    MouseMove {
+        col: u16,
+        row: u16,
+    },
     MouseScroll {
+        delta: i32,
+        column: u16,
+        row: u16,
+    },
+    MouseScrollHorizontal {
+        delta: i32,
+        column: u16,
+        row: u16,
+    },
+    MouseZoom {
         delta: i32,
         column: u16,
         row: u16,
@@ -195,11 +222,19 @@ pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
         return dispatch_inner(Action::MouseRightClick { col, row }, app, ui);
     }
 
-    // Allow top overlay to handle actions first unless it's a direct mouse click outside.
+    // Allow top overlay to handle actions first unless it's a mouse event or global capture toggle.
     if !ui.overlays.is_empty()
         && !matches!(
             action,
-            Action::MouseClick { .. } | Action::MouseScroll { .. }
+            Action::MouseClick { .. }
+                | Action::MouseMiddleClick { .. }
+                | Action::MouseDrag { .. }
+                | Action::MouseUp { .. }
+                | Action::MouseMove { .. }
+                | Action::MouseScroll { .. }
+                | Action::MouseScrollHorizontal { .. }
+                | Action::MouseZoom { .. }
+                | Action::ToggleMouseCapture
         )
     {
         // Special case: Ctrl+F inside OnenoteForm opens FilePicker on top of OnenoteForm!
@@ -276,8 +311,31 @@ pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
             } => {
                 if let Some(ref mut ed) = ui.inline_editor {
                     ed.handle_click(*col, *row);
+                    let editor_area = ed.last_editor_area;
+                    if editor_area.width > 0 && editor_area.height > 0 {
+                        ui.drag_selection
+                            .on_down(editor_area, ratatui::layout::Position::new(*col, *row));
+                    }
                 }
                 return false;
+            }
+            Action::MouseScroll { delta, column, row } => {
+                let over_other_pane = matches!(
+                    ui.hitmap.hit(*row, *column),
+                    Some(
+                        HitTarget::NavRow(_)
+                            | HitTarget::PaneNav
+                            | HitTarget::OnenotePageItem(_)
+                            | HitTarget::PanePages
+                            | HitTarget::OnenoteSectionTab(_)
+                    )
+                );
+                if !over_other_pane {
+                    if let Some(ref mut ed) = ui.inline_editor {
+                        ed.handle_scroll(*delta);
+                    }
+                    return false;
+                }
             }
             Action::MouseClick {
                 target: HitTarget::Button(ButtonId::InlineToggleMode),
