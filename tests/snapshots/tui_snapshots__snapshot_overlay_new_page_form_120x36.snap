@@ -1,0 +1,40 @@
+---
+source: tests/tui_snapshots.rs
+expression: rendered
+---
+ Notebooks (4)            │┌ 📓  Acme Engineering › Architecture ───────────────────────────────────────────────────────┐
+▌● Acme Engineering (4)   ││[ ▌Architecture ] [ ▌Release Ops ] [ ▌Sprint 42 ] [ ▌ADRs ] [+Section S]                   │
+ ● Core Specs [Team] (1)  ││[+Pg n][Add a][Edit e][Todo x][Url u][Href h][Img v][H: HTML][Att A][Web o][Del D]         │
+ ● SRE Ops [Team] (1)     ││ Pages (5) ───────────────┐ # Q4 Architecture RFC  [H: HTML]                               │
+ ● 1:1 & Notes            ││☐ Q4 Architecture RFC     │ Acme Engineering › Architecture · Updated 2026-11-19 16:40 · … │
+                          ││  └─ ☐ Migration Cutover  │ ────────────────────────────────────────────────────────────── │
+                 ┌ New Page (Architecture) · Tab Next · Ctrl+S Save · Ctrl+V Image · Ctrl+F File · Es…┐                │
+                 │Page title: Incident 2026-11 Postmortem                                             │                │
+                 │Markdown body (- [ ] todo, ## heading, | table |, Ctrl+V image, Ctrl+F file, Ctrl+E…│                │
+                 │## Summary                                                                          │ng local SQLite │
+                 │Edge cache failback completed in 14s with zero dropped requests.                    │                │
+                 │                                                                                    │                │
+                 │## Action Items                                                                     │                │
+                 │- [x] Verify WAL checkpoint latency across replicas                                 │                │
+                 │- [ ] Add automated synthetic probe for Graph delta sync▏                           │ toggles        │
+                 │                                                                                    │                │
+                 │                                                                                    │                │
+                 │                                                                                    │                │
+                 │                                                                                    │─┐              │
+                 │                                                                                    │ │              │
+                 │                                                                                    │─┤              │
+                 │                                                                                    │ │              │
+                 │                                                                                    │ │              │
+                 │                                                                                    │─┘              │
+                 │                                                                                    │                │
+                 │                                                                                    │────────────┐   │
+                 │                                                                                    │            │   │
+                 │                                                                                    │            │   │
+                 │ [ Create Page (Ctrl+S) ]    [ Cancel (Esc) ]                                       │            │   │
+                 └────────────────────────────────────────────────────────────────────────────────────┘────────────┘   │
+                          ││                          │                                                                │
+                          ││                          │                                                                │
+                          ││                          │                                                                │
+                          ││                          │                                                                │
+ [+ Notebook B]           │└───────────────────────────────────────────────────────────────────────────────────────────┘
+ OneNote · Canvas · Alex Chen · Synced · FTS5 ready               [r Sync] [Cozy] [/ Search] [Ctrl+P] [Ctrl+,] [? Help]

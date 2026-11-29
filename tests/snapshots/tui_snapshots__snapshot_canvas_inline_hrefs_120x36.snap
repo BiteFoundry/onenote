@@ -1,0 +1,40 @@
+---
+source: tests/tui_snapshots.rs
+expression: rendered
+---
+ Notebooks (4)            │┌ 📓  Acme Engineering › Architecture ───────────────────────────────────────────────────────┐
+▌● Acme Engineering (4)   ││[ ▌Architecture ] [ ▌Release Ops ] [ ▌Sprint 42 ] [ ▌ADRs ] [+Section S]                   │
+ ● Core Specs [Team] (1)  ││[+Pg n][Add a][Edit e][Todo x][Url u][Href h][Img v][H: HTML][Att A][Web o][Del D]         │
+ ● SRE Ops [Team] (1)     ││ Pages (5) ───────────────┐ # Q4 Architecture RFC  [H: HTML]                               │
+ ● 1:1 & Notes            ││☐ Q4 Architecture RFC     │ Acme Engineering › Architecture · Updated 2026-11-19 16:40 · … │
+                          ││  └─ ☐ Migration Cutover  │ ────────────────────────────────────────────────────────────── │
+                          ││  └─ FTS5 Benchmarks      │   ## 1. Topology Overview                                      │
+                          ││    └─ ☐ Canary Guardrails│   ───────────────────────                                      │
+                          ││• IPC Sync Protocol       │                                                                │
+                          ││                          │   ★ Target: cut p99 read latency below 15ms using local SQLite │
+                          ││                          │     WAL + RFC-412 Spec (https://docs.acme.example/rfc-412) and │
+                          ││                          │     Live Dashboard (https://metrics.acme.example/edge-cache).  │
+                          ││                          │                                                                │
+                          ││                          │   ☑ Benchmark WAL 4-reader pool under 64 agents                │
+                          ││                          │                                                                │
+                          ││                          │ ▸ ☐ Enable surgical data-id PATCH for checklist toggles        │
+                          ││                          │                                                                │
+                          ││                          │   ☐ Publish OpenAPI 3.1 to Developer Portal                    │
+                          ││                          │     (https://api.acme.example/openapi)                         │
+                          ││                          │                                                                │
+                          ││                          │   ┌──────────────────┬───────┬───────┬──────────┐              │
+                          ││                          │   │ Component        │ p50   │ p99   │ Status   │              │
+                          ││                          │   ├──────────────────┼───────┼───────┼──────────┤              │
+                          ││                          │   │ SQLite FTS5      │ 1.1ms │ 3.8ms │ Verified │              │
+                          ││                          │   │ Graph Delta Sync │ 42ms  │ 118ms │ Canary   │              │
+                          ││                          │   └──────────────────┴───────┴───────┴──────────┘              │
+                          ││                          │                                                                │
+                          ││                          │   ┌─ toml ─────────────────────────────────────────────────┐   │
+                          ││                          │   │ [sync]                                                 │   │
+                          ││                          │   │ active_poll_ms = 10000                                 │   │
+                          ││                          │   │ wal_readers = 4                                        │   │
+                          ││                          │   └────────────────────────────────────────────────────────┘   │
+                          ││                          │                                                                │
+                          ││                          │                                                                │
+ [+ Notebook B]           │└───────────────────────────────────────────────────────────────────────────────────────────┘
+ OneNote · Canvas · Alex Chen · Synced · FTS5 ready               [r Sync] [Cozy] [/ Search] [Ctrl+P] [Ctrl+,] [? Help]

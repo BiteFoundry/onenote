@@ -1,0 +1,28 @@
+---
+source: tests/tui_snapshots.rs
+expression: rendered
+---
+ [1 Notebooks]  [2 Pages]  [3 Note]
+┌ 📓  Acme Engineering › Architecture ──────────────────────────────────┐
+│[ ▌Architecture ] [ ▌Release Ops ] [ ▌Sprint 42 ] › [+Section S]      │
+│[+Pg n][Add a][Edit e][Todo x][Url u][Href h][Img v][H: HTML][Att A]  │
+│[◀ K] 📄  1/5: Q4 Architecture RFC [J ▶]                               │
+│ # Q4 Architecture RFC  [H: HTML]                                     │
+│ Acme Engineering › Architecture · Updated 2026-11-19 16:40 · 7 bloc… │
+│ ──────────────────────────────────────────────────────────────────── │
+│   ## 1. Topology Overview                                            │
+│   ───────────────────────                                            │
+│                                                                      │
+│   ★ Target: cut p99 read latency below 15ms using local SQLite WAL + │
+│     RFC-412 Spec and Live Dashboard.                                 │
+│                                                                      │
+│   ☑ Benchmark WAL 4-reader pool under 64 agents                      │
+│                                                                      │
+│ ▸ ☐ Enable surgical data-id PATCH for checklist toggles              │
+│                                                                      │
+│   ☐ Publish OpenAPI 3.1 to Developer Portal                          │
+│                                                                      │
+│   ┌──────────────────┬───────┬───────┬──────────┐                    │
+│   │ Component        │ p50   │ p99   │ Status   │                    │
+└──────────────────────────────────────────────────────────────────────┘
+ OneNote · Canvas [r Sync] [Cozy] [/ Search] [Ctrl+P] [Ctrl+,] [? Help]

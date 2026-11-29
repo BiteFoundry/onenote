@@ -116,5 +116,6 @@ opt-level = 3
 opt-level = 3
 
 [dev-dependencies]
+insta = "1.49"
 rcgen = "0.13"
 tempfile = "3"

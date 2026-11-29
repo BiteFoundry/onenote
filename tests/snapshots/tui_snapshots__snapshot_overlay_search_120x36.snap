@@ -1,0 +1,40 @@
+---
+source: tests/tui_snapshots.rs
+expression: rendered
+---
+ Notebooks (4)            │┌ 📓  Acme Engineering › Architecture ───────────────────────────────────────────────────────┐
+▌● Acme Engineering (4)   ││[ ▌Architecture ] [ ▌Release Ops ] [ ▌Sprint 42 ] [ ▌ADRs ] [+Section S]                   │
+ ● Core Specs [Team] (1)  ││[+Pg n][Add a][Edit e][Todo x][Url u][Href h][Img v][H: HTML][Att A][Web o][Del D]         │
+ ● SRE Ops [Team] (1)     ││ Pages (5) ───────────────┐ # Q4 Architecture RFC  [H: HTML]                               │
+ ● 1:1 & Notes            ││☐ Q4 Architecture RFC     │ Acme Engineering › Architecture · Updated 2026-11-19 16:40 · … │
+                          ││  └─ ☐ Migration Cutover  │ ────────────────────────────────────────────────────────────── │
+                          ││  └─ FTS5 Benchmarks      │   ## 1. Topology Overview                                      │
+              ╭ Search OneNote Pages (SQLite FTS5) · Enter Jump · Esc Close ─────────────────────────────╮             │
+              │ / canary▌                                                                                │             │
+              │                                                                                          │local SQLite │
+              │ Q4 Architecture RFC [Acme Engineering › Architecture] — …e FTS5 | 1.1ms | 3.8ms | Verifi…│             │
+              │ Migration Cutover [Acme Engineering › Architecture] — Canary Cutover Sequence Coordinate…│             │
+              │ Canary Guardrails [Acme Engineering › Architecture] — Automated p99 latency abort thresh…│             │
+              │                                                                                          │             │
+              │                                                                                          │ggles        │
+              │                                                                                          │             │
+              │                                                                                          │             │
+              │                                                                                          │             │
+              │                                                                                          │             │
+              │                                                                                          │             │
+              │                                                                                          │             │
+              │                                                                                          │             │
+              │                                                                                          │             │
+              │                                                                                          │             │
+              │                                                                                          │             │
+              │                                                                                          │─────────┐   │
+              │                                                                                          │         │   │
+              │                                                                                          │         │   │
+              ╰──────────────────────────────────────────────────────────────────────────────────────────╯         │   │
+                          ││                          │   └────────────────────────────────────────────────────────┘   │
+                          ││                          │                                                                │
+                          ││                          │                                                                │
+                          ││                          │                                                                │
+                          ││                          │                                                                │
+ [+ Notebook B]           │└───────────────────────────────────────────────────────────────────────────────────────────┘
+ OneNote · Canvas · Alex Chen · Synced · FTS5 ready               [r Sync] [Cozy] [/ Search] [Ctrl+P] [Ctrl+,] [? Help]
