@@ -14,7 +14,11 @@
 
 <br />
 
-![Microsoft OneNote TUI Demo](https://bitefoundry.dev/assets/demos/onenote.gif)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://bitefoundry.dev/assets/demos/onenote-dark.avif" type="image/avif">
+  <source media="(prefers-color-scheme: light)" srcset="https://bitefoundry.dev/assets/demos/onenote-light.avif" type="image/avif">
+  <img alt="OneNote TUI Demo" src="https://bitefoundry.dev/assets/demos/onenote.gif">
+</picture>
 
 </div>
 
@@ -24,7 +28,7 @@
 
 | Capability | Details |
 | --- | --- |
-| **Minimal-Chrome 3-Pane TUI** | Personal and Teams/Group notebooks, colored section ribbon, nested subpages (`level 0/1/2`), bidirectional XHTML ↔ Markdown canvas, surgical `data-id` `PATCH` edits, optimistic to-do toggles, Link Extractor (`u`), File Picker with `zoxide` (`Ctrl+F`), and 6 themes. |
+| **Minimal-Chrome 3-Pane TUI** | Personal and Teams/Group notebooks, colored section ribbon, nested subpages (`level 0/1/2`), bidirectional XHTML ↔ Markdown canvas, surgical `data-id` `PATCH` edits, optimistic to-do toggles, Link Extractor (`u`), File Picker with `zoxide` (`Ctrl+F`), and a **Live-Preview Theme Picker (`Ctrl+T` / `T`)** across **14 built-in themes** (including Terminal Inherit `default`) plus drop-in custom `.toml` themes. |
 | **High-Res Terminal Images** | Inline thumbnails & fullscreen HD previews (`v` / `Alt+v`) with 80ms protocol probing for **Kitty**, **iTerm2**, **Sixel** (Floyd-Steinberg dithering), and **24-bit Unicode Half-Blocks** + `Ctrl+V` clipboard PNG upload. |
 | **Local SQLite FTS5 + IPC Daemon** | WAL-mode SQLite cache with 4-reader pool, trigram full-text search (`/`), persistent `DraftStore`, and a shared background sync daemon (`onenote daemon start`). |
 | **4-in-1 Agent Interface** | Interactive **TUI** (`onenote`), scriptable `--json` **CLI**, local **HTTP JSON API** (`onenote serve`, port `8793`), and stdio **MCP Server** (`onenote mcp`). |
@@ -124,7 +128,20 @@ A certificate from an unknown issuer produces a `TLS certificate was not trusted
 | `/` | Instant full-text search across cached pages (SQLite FTS5) |
 | `Ctrl+P` / `Ctrl+K` | Unified Command Palette & Omni-Switcher |
 | `.` / Right-click | Context Menu |
+| `Ctrl+T` / `T` | **Live-Preview Theme Picker** (14 built-in + custom `.toml` themes, `/` filter, `Esc` revert) |
 | `Ctrl+,` / `Ctrl+B` / `?` | Settings / Toggle sidebar / Keyboard shortcuts help |
+
+### Themes & Customization
+
+Press `Ctrl+T` or `T` inside the TUI to browse **14 built-in themes** with live preview (`default` Terminal Inherit, `midnight-dark`, `obsidian-dark`, `daylight-light`, `warm-paper`, `catppuccin-mocha`, `catppuccin-latte`, `tokyo-night`, `gruvbox-dark`, `gruvbox-light`, `nord`, `dracula`, `everforest-dark`, `rose-pine`), plus `ANSI 256/16` and `NO_COLOR`.
+
+```sh
+# Override theme for a single session
+onenote --theme catppuccin-mocha
+onenote --theme default   # inherit terminal background & foreground
+```
+
+Drop custom `.toml` theme files into `~/.config/onenote-cli/themes/*.toml` (or `~/.config/bitefoundry/themes/*.toml` to share across all BiteFoundry apps) — they appear automatically in the Theme Picker with a `[User]` badge.
 
 ---
 
