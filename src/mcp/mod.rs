@@ -448,6 +448,66 @@ mod tests {
     }
 
     #[test]
+    fn every_tool_has_valid_annotations_and_strict_schema() {
+        let tools = tool_definitions();
+        assert!(!tools.is_empty());
+
+        for tool in &tools {
+            let name = tool["name"].as_str().expect("tool name");
+            let ann = tool["annotations"]
+                .as_object()
+                .unwrap_or_else(|| panic!("{name} is missing annotations object"));
+            assert!(
+                ann.get("title")
+                    .and_then(Value::as_str)
+                    .is_some_and(|t| !t.trim().is_empty()),
+                "{name} annotations.title must be a non-empty string"
+            );
+            for key in [
+                "readOnlyHint",
+                "destructiveHint",
+                "idempotentHint",
+                "openWorldHint",
+            ] {
+                assert!(
+                    ann.get(key).is_some_and(Value::is_boolean),
+                    "{name} annotations.{key} must be a boolean"
+                );
+            }
+            assert_eq!(
+                ann["openWorldHint"],
+                json!(true),
+                "{name} annotations.openWorldHint should be true"
+            );
+            if ann["readOnlyHint"] == json!(true) {
+                assert_eq!(
+                    ann["destructiveHint"],
+                    json!(false),
+                    "{name} cannot be both readOnly and destructive"
+                );
+            }
+
+            let schema = &tool["inputSchema"];
+            assert_eq!(
+                schema["type"], "object",
+                "{name} inputSchema.type must be object"
+            );
+            assert_eq!(
+                schema["additionalProperties"],
+                json!(false),
+                "{name} inputSchema.additionalProperties must be false"
+            );
+        }
+
+        let delete = tools
+            .iter()
+            .find(|t| t["name"] == "delete_page")
+            .expect("delete_page present");
+        assert_eq!(delete["annotations"]["readOnlyHint"], json!(false));
+        assert_eq!(delete["annotations"]["destructiveHint"], json!(true));
+    }
+
+    #[test]
     fn every_tool_property_has_non_empty_description() {
         let list = handle_protocol_value(&json!({
             "jsonrpc": "2.0",

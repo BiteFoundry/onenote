@@ -33,14 +33,27 @@
 
 ## Quick Start
 
-```sh
-# 1. Install globally via npm (precompiled native binary for win32 / darwin / linux)
-npm i -g @bitefoundry/onenote
+Install the precompiled native binary (Windows / macOS / Linux) with no Node.js required, or via npm — see [bitefoundry.dev/onenote](https://bitefoundry.dev/onenote):
 
-# 2. Authenticate with Microsoft 365 (PKCE loopback, --device-code, or --token-file)
+```sh
+# Homebrew (macOS / Linux)
+brew install bitefoundry/tap/onenote
+
+# Zero-Node shell installer (macOS / Linux)
+curl -fsSL https://bitefoundry.dev/i | sh -s onenote
+
+# Zero-Node PowerShell installer (Windows)
+& ([scriptblock]::Create((irm https://bitefoundry.dev/w))) onenote
+
+# npm (win32 / darwin / linux)
+npm i -g @bitefoundry/onenote
+```
+
+```sh
+# Authenticate with Microsoft 365 (PKCE loopback, --device-code, or --token-file)
 onenote login
 
-# 3. Launch the interactive TUI
+# Launch the interactive TUI
 onenote
 ```
 
