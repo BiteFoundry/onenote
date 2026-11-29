@@ -69,6 +69,14 @@ keyring = { version = "3", features = ["apple-native"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3", features = ["async-secret-service", "async-io", "crypto-rust"] }
 
+[profile.ci]
+inherits = "dev"
+opt-level = 0
+debug = 0
+
+[profile.dev.build-override]
+opt-level = 3
+
 [profile.release]
 opt-level = "s"
 lto = "fat"
