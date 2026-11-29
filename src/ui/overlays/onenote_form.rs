@@ -262,12 +262,6 @@ impl OnenoteFormOverlay {
         self.stage_inline_image(img.bytes, &img.mime_type, img.file_name);
     }
 
-    /// Returns `(draft_key, title, body)` when the form holds unsent draft content worth persisting.
-    pub fn draft_snapshot(&self) -> Option<(String, String, String)> {
-        self.draft_entry_snapshot()
-            .map(|(k, entry)| (k, entry.title, entry.body))
-    }
-
     /// Returns `(draft_key, NoteDraftEntry)` using canonical keys across Esc-stash, quit, and conflict recovery.
     pub fn draft_entry_snapshot(&self) -> Option<(String, crate::config::NoteDraftEntry)> {
         let key = self.canonical_draft_key()?;
@@ -670,7 +664,7 @@ impl OnenoteFormOverlay {
         let block = Block::default()
             .borders(Borders::ALL)
             .title(Line::from(Span::styled(
-                crate::ui::truncate_width(&title, rect.width.saturating_sub(2) as usize),
+                crate::ui::chrome::truncate_width(&title, rect.width.saturating_sub(2) as usize),
                 Style::default()
                     .fg(ONENOTE_PURPLE)
                     .add_modifier(Modifier::BOLD),
@@ -739,7 +733,7 @@ impl OnenoteFormOverlay {
             if let Some(err) = &self.error {
                 frame.render_widget(
                     Paragraph::new(Span::styled(
-                        crate::ui::truncate_width(err, inner.width as usize),
+                        crate::ui::chrome::truncate_width(err, inner.width as usize),
                         Style::default().fg(theme.error),
                     )),
                     Rect::new(inner.x, status_y, inner.width, 1),
@@ -751,7 +745,7 @@ impl OnenoteFormOverlay {
                 );
                 frame.render_widget(
                     Paragraph::new(Span::styled(
-                        crate::ui::truncate_width(&img_note, inner.width as usize),
+                        crate::ui::chrome::truncate_width(&img_note, inner.width as usize),
                         Style::default().fg(ONENOTE_PURPLE),
                     )),
                     Rect::new(inner.x, status_y, inner.width, 1),
@@ -847,7 +841,7 @@ impl OnenoteFormOverlay {
         if *y < inner.y + inner.height.saturating_sub(2) {
             frame.render_widget(
                 Paragraph::new(Span::styled(
-                    crate::ui::truncate_width(hint, inner.width as usize),
+                    crate::ui::chrome::truncate_width(hint, inner.width as usize),
                     label_style,
                 )),
                 Rect::new(inner.x, *y, inner.width, 1),

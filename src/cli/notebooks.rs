@@ -3,19 +3,21 @@
 use anyhow::Result;
 use serde_json::json;
 
-use crate::{config::AppConfig, resolver, safe_text::sanitize_terminal_inline, sync};
-
-use super::{
-    helpers_read::{
+use crate::{
+    config::AppConfig,
+    ops::{
         list_onenote_pages_with_cache, load_onenote_notebooks_with_warnings,
-        load_onenote_sections_with_warnings,
+        load_onenote_sections_with_warnings, rename_onenote_section_helper,
     },
-    helpers_write::rename_onenote_section_helper,
-    runtime::{
-        build_onenote_scope_from_args, next_cursor, notebooks_cache_synced_at, nudge_live_daemon,
-        open_runtime, open_runtime_inner, page_slice, pages_cache_synced_at,
-        sections_cache_synced_at, IdentityMode,
-    },
+    resolver,
+    safe_text::sanitize_terminal_inline,
+    sync,
+};
+
+use super::runtime::{
+    build_onenote_scope_from_args, next_cursor, notebooks_cache_synced_at, nudge_live_daemon,
+    open_runtime, open_runtime_inner, page_slice, pages_cache_synced_at, sections_cache_synced_at,
+    IdentityMode,
 };
 
 #[allow(clippy::too_many_arguments)]

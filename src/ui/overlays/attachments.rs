@@ -201,7 +201,7 @@ impl AttachmentsState {
 
         let height = inner.height as usize;
         let selected = self.selected.min(items.len() - 1);
-        let offset = crate::ui::nav_pane::selection_offset(selected, height, items.len());
+        let offset = crate::ui::chrome::selection_offset(selected, height, items.len());
         for (row_idx, row) in items.iter().skip(offset).take(height).enumerate() {
             let idx = offset + row_idx;
             let y = inner.y + row_idx as u16;
@@ -210,7 +210,7 @@ impl AttachmentsState {
             } else {
                 Style::default().bg(theme.bg_elevated).fg(theme.fg)
             };
-            let text = crate::ui::truncate_width(&row.label(), inner.width as usize);
+            let text = crate::ui::chrome::truncate_width(&row.label(), inner.width as usize);
             frame.render_widget(
                 Paragraph::new(Span::styled(text, style)).style(style),
                 Rect::new(inner.x, y, inner.width, 1),

@@ -17,7 +17,7 @@ use crate::{
     sync,
 };
 
-use super::helpers_read::{
+use super::read::{
     fetch_onenote_page_detail_remote, list_onenote_pages_with_cache, load_onenote_page_detail,
     resolve_onenote_section_query,
 };

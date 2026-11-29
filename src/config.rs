@@ -868,10 +868,6 @@ impl DraftStore {
     }
 }
 
-pub fn load_drafts() -> HashMap<String, String> {
-    load_drafts_from(&drafts_path()).unwrap_or_default()
-}
-
 pub fn load_drafts_from(path: &Path) -> Result<HashMap<String, String>> {
     if !path.exists() {
         return Ok(HashMap::new());
@@ -884,10 +880,6 @@ pub fn load_drafts_from(path: &Path) -> Result<HashMap<String, String>> {
         return Ok(map);
     }
     Ok(DraftStore::load_from(path)?.text)
-}
-
-pub fn save_drafts(drafts: &HashMap<String, String>) -> Result<()> {
-    save_drafts_to(drafts, &drafts_path())
 }
 
 pub fn save_drafts_to(drafts: &HashMap<String, String>, path: &Path) -> Result<()> {

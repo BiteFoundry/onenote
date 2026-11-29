@@ -603,31 +603,11 @@ impl Theme {
         }
     }
 
-    /// Single-line list/overlay selection (uses `REVERSED` in `no_color` / `ansi16` modes).
-    pub fn nav_selection(&self) -> Style {
-        if self.no_color || self.ansi16_only {
-            Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
-        } else {
-            Style::default()
-                .bg(self.bg_selected)
-                .fg(self.fg_primary)
-                .add_modifier(Modifier::BOLD)
-        }
-    }
-
     pub fn muted_style(&self) -> Style {
         if self.no_color {
             Style::default().add_modifier(Modifier::DIM)
         } else {
             Style::default().fg(self.fg_muted)
-        }
-    }
-
-    pub fn subtle_style(&self) -> Style {
-        if self.no_color {
-            Style::default().add_modifier(Modifier::DIM)
-        } else {
-            Style::default().fg(self.fg_subtle)
         }
     }
 
@@ -645,12 +625,6 @@ impl Theme {
         Style::default().fg(self.accent)
     }
 
-    pub fn subject_style(&self) -> Style {
-        Style::default()
-            .fg(self.accent_soft)
-            .add_modifier(Modifier::BOLD)
-    }
-
     pub fn code_style(&self) -> Style {
         if self.no_color {
             Style::default().add_modifier(Modifier::BOLD)
@@ -663,23 +637,6 @@ impl Theme {
         Style::default()
             .fg(self.fg_secondary)
             .add_modifier(Modifier::ITALIC)
-    }
-
-    pub fn reaction_style(&self, me_reacted: bool) -> Style {
-        if self.no_color {
-            if me_reacted {
-                Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
-            } else {
-                Style::default()
-            }
-        } else if me_reacted {
-            Style::default()
-                .fg(self.accent)
-                .bg(self.bg_reaction_me)
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(self.fg_secondary).bg(self.bg_elevated)
-        }
     }
 
     /// Maps Microsoft Graph presence availability to a colorblind-safe glyph and color.

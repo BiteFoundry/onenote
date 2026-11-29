@@ -145,7 +145,7 @@ impl AppState {
         let storage = self.storage.clone();
         let tx = self.ui_tx.clone();
         tokio::spawn(async move {
-            match crate::cli::append_onenote_page_helper(
+            match crate::ops::append_onenote_page_helper(
                 &storage,
                 &graph,
                 &page_key,
@@ -190,7 +190,7 @@ impl AppState {
         let tx = self.ui_tx.clone();
         let draft_key = format!("edit:{page_key}:{element_id}");
         tokio::spawn(async move {
-            match crate::cli::update_onenote_page_guarded(
+            match crate::ops::update_onenote_page_guarded(
                 &storage,
                 &graph,
                 &page_key,
@@ -202,7 +202,7 @@ impl AppState {
             )
             .await
             {
-                Ok(crate::cli::GuardedUpdateResult::Updated(detail)) => {
+                Ok(crate::ops::GuardedUpdateResult::Updated(detail)) => {
                     storage.record_page_mutated(&detail.summary.page_key);
                     let _ = tx.send(UiMsg::PageMutated {
                         task_id,
@@ -211,7 +211,7 @@ impl AppState {
                         cleared_draft_key: Some(draft_key),
                     });
                 }
-                Ok(crate::cli::GuardedUpdateResult::Conflict { latest, message }) => {
+                Ok(crate::ops::GuardedUpdateResult::Conflict { latest, message }) => {
                     let _ = tx.send(UiMsg::EditConflict {
                         task_id,
                         detail: Box::new(latest),
@@ -269,7 +269,7 @@ impl AppState {
         let storage = self.storage.clone();
         let tx = self.ui_tx.clone();
         tokio::spawn(async move {
-            match crate::cli::toggle_onenote_todo_guarded(
+            match crate::ops::toggle_onenote_todo_guarded(
                 &storage,
                 &graph,
                 &page_key,
@@ -280,7 +280,7 @@ impl AppState {
             )
             .await
             {
-                Ok(crate::cli::GuardedTodoResult::Updated {
+                Ok(crate::ops::GuardedTodoResult::Updated {
                     detail: updated,
                     completed,
                     ..
@@ -294,7 +294,7 @@ impl AppState {
                         cleared_draft_key: None,
                     });
                 }
-                Ok(crate::cli::GuardedTodoResult::Conflict { latest, message }) => {
+                Ok(crate::ops::GuardedTodoResult::Conflict { latest, message }) => {
                     let _ = tx.send(UiMsg::EditConflict {
                         task_id,
                         detail: Box::new(latest),
@@ -323,7 +323,7 @@ impl AppState {
         let storage = self.storage.clone();
         let tx = self.ui_tx.clone();
         tokio::spawn(async move {
-            match crate::cli::delete_onenote_page_helper(&storage, &graph, &page_key).await {
+            match crate::ops::delete_onenote_page_helper(&storage, &graph, &page_key).await {
                 Ok(deleted_key) => {
                     storage.record_page_deleted(&deleted_key);
                     let _ = tx.send(UiMsg::PageDeleted {

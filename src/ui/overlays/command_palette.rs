@@ -325,7 +325,7 @@ impl CommandPalette {
         }
 
         let selected = self.selected.min(items.len() - 1);
-        let offset = crate::ui::nav_pane::selection_offset(selected, avail_h, items.len());
+        let offset = crate::ui::chrome::selection_offset(selected, avail_h, items.len());
         for (i, item) in items.iter().skip(offset).take(avail_h).enumerate() {
             let idx = offset + i;
             let row_y = list_y + i as u16;
@@ -341,7 +341,7 @@ impl CommandPalette {
                 format!(" [{}]", item.shortcut)
             };
             let left_w = (inner.width as usize).saturating_sub(right.len() + 2);
-            let left = crate::ui::truncate_width(&item.label, left_w);
+            let left = crate::ui::chrome::truncate_width(&item.label, left_w);
             let line = Line::from(vec![
                 Span::styled(format!(" {left}"), style),
                 Span::styled(

@@ -755,7 +755,7 @@ impl OnenoteInlineEditor {
         if area.height >= 4 {
             frame.render_widget(
                 Paragraph::new(Line::from(Span::styled(
-                    crate::ui::truncate_width(&self.page_title, area.width as usize),
+                    crate::ui::chrome::truncate_width(&self.page_title, area.width as usize),
                     Style::default()
                         .fg(ONENOTE_PURPLE)
                         .add_modifier(Modifier::BOLD),

@@ -293,7 +293,7 @@ impl ImagePreviewOverlay {
                 " Image {}/{}: {} · {}% · {} · j/k/Wheel Scroll · [/] Prev/Next · +/- Zoom · p Proto · d Save ",
                 self.index + 1,
                 self.items.len(),
-                crate::ui::truncate_width(&t.display_name, 22),
+                crate::ui::chrome::truncate_width(&t.display_name, 22),
                 self.zoom_pct,
                 proto.label()
             ),
@@ -305,7 +305,7 @@ impl ImagePreviewOverlay {
             .border_type(BorderType::Rounded)
             .style(Style::default().bg(theme.bg_elevated).fg(theme.fg))
             .title(Line::from(Span::styled(
-                crate::ui::truncate_width(&title, title_budget),
+                crate::ui::chrome::truncate_width(&title, title_budget),
                 theme.title(true),
             )))
             .border_style(theme.border_style(true));

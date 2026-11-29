@@ -12,10 +12,12 @@ use crate::{
     models::OnenoteNotebook,
     ui::{
         app::{AppState, Focus, UiState},
+        chrome::truncate_width,
         hitmap::{ButtonId, HitMap, HitTarget},
-        truncate_width,
     },
 };
+
+pub use crate::ui::chrome::selection_offset;
 
 /// OneNote brand violet accent color.
 pub const ONENOTE_PURPLE: Color = Color::Rgb(119, 25, 170);
@@ -56,18 +58,6 @@ pub fn onenote_badge_color(hex: Option<&str>, fallback_idx: usize) -> Color {
         Color::Rgb(219, 109, 40),
     ];
     PALETTE[fallback_idx % PALETTE.len()]
-}
-
-/// Computes the vertical scroll offset so `selected` stays visible inside a viewport of `height` rows.
-pub fn selection_offset(selected: usize, height: usize, total: usize) -> usize {
-    if height == 0 || total <= height {
-        return 0;
-    }
-    if selected < height {
-        0
-    } else {
-        (selected + 1).saturating_sub(height).min(total - height)
-    }
 }
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &AppState, ui: &UiState, hitmap: &mut HitMap) {

@@ -9,6 +9,7 @@ mod http;
 pub mod img_preview;
 pub mod mcp;
 pub mod models;
+pub mod ops;
 pub mod parser;
 pub mod resolver;
 pub mod safe_text;

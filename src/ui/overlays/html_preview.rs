@@ -11,7 +11,7 @@
 
 use std::{collections::HashMap, fmt, sync::Arc};
 
-use bitefoundry_html::{ContentKind, HtmlEffect, HtmlViewSession, SourceKind};
+use bitefoundry_html::{HtmlEffect, HtmlViewSession, SourceKind};
 use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
@@ -101,13 +101,6 @@ impl HtmlPreviewOverlay {
             last_width: 80,
             follow_focus: false,
             graphic_cache: HashMap::new(),
-        }
-    }
-
-    pub fn from_content(title: Option<String>, kind: ContentKind, raw: String) -> Self {
-        match kind {
-            ContentKind::Markdown => Self::new_markdown(title, raw),
-            _ => Self::new(title, raw),
         }
     }
 
@@ -407,7 +400,7 @@ impl HtmlPreviewOverlay {
         let js_badge = if self.session.js_active { " · JS" } else { "" };
         let title = format!(
             " {kind_badge} · {} [{mode_badge}{js_badge}] ",
-            crate::ui::truncate_width(&self.title(), 32)
+            crate::ui::chrome::truncate_width(&self.title(), 32)
         );
 
         let block = Block::default()
@@ -415,7 +408,7 @@ impl HtmlPreviewOverlay {
             .border_type(BorderType::Rounded)
             .style(Style::default().bg(theme.bg_elevated).fg(theme.fg))
             .title(Line::from(Span::styled(
-                crate::ui::truncate_width(&title, title_budget),
+                crate::ui::chrome::truncate_width(&title, title_budget),
                 theme.title(true),
             )))
             .border_style(theme.border_style(true));
@@ -713,7 +706,7 @@ impl HtmlPreviewOverlay {
             };
             frame.render_widget(
                 Paragraph::new(Span::styled(
-                    crate::ui::truncate_width(&footer_text, inner.width as usize),
+                    crate::ui::chrome::truncate_width(&footer_text, inner.width as usize),
                     theme.muted_style().bg(theme.bg_header),
                 ))
                 .style(Style::default().bg(theme.bg_header)),

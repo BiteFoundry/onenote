@@ -12,7 +12,7 @@ use crate::{
     storage::Storage,
 };
 
-use super::runtime::{
+use super::cursor::{
     is_cursor_fresh, page_slice, record_sync_cursor, CURSOR_HIERARCHY, CURSOR_NOTEBOOKS_ALL,
     CURSOR_NOTEBOOKS_PERSONAL, CURSOR_SECTIONS_ALL,
 };

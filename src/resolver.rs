@@ -199,25 +199,6 @@ pub fn resolve_section_from_slice(
     }
 }
 
-/// Resolves a OneNote section from local SQLite cache or refreshes from Microsoft Graph.
-pub async fn resolve_section(
-    graph: &GraphClient,
-    storage: &Storage,
-    section_query: &str,
-    notebook_filter: Option<&str>,
-    prefer_cache: bool,
-) -> Result<OnenoteSection> {
-    resolve_section_with_refresh(
-        graph,
-        storage,
-        section_query,
-        notebook_filter,
-        prefer_cache,
-        false,
-    )
-    .await
-}
-
 /// Resolves a OneNote section, optionally refreshing notebooks and sections from Graph first.
 pub async fn resolve_section_with_refresh(
     graph: &GraphClient,
@@ -386,19 +367,6 @@ pub fn resolve_page_in_slice(pages: &[OnenotePageSummary], query: &str) -> Resul
     }
 
     Ok(PageResolution::NotFound)
-}
-
-/// Resolves a OneNote page against an in-memory slice of `OnenotePageSummary`s.
-pub fn resolve_page_from_slice(
-    pages: &[OnenotePageSummary],
-    query: &str,
-) -> Result<OnenotePageSummary> {
-    let q = query.trim();
-    match resolve_page_in_slice(pages, q)? {
-        PageResolution::Found(page) => Ok(*page),
-        PageResolution::Ambiguous { message, .. } => bail!("{message}"),
-        PageResolution::NotFound => bail!("OneNote page not found: {q}"),
-    }
 }
 
 /// Resolves a OneNote page from cache (optionally scoped to a section),

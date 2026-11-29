@@ -284,10 +284,6 @@ impl AuthManager {
         &self.config
     }
 
-    pub fn http_client(&self) -> &reqwest::Client {
-        &self.http
-    }
-
     fn has_refresh_cmd(&self) -> bool {
         !self.config.token_refresh_cmd.trim().is_empty()
     }
@@ -973,32 +969,6 @@ impl AuthManager {
             .login_pkce_loopback(&client_id, &tenant_id, opts.port)
             .await?;
         self.store_tokens(stored).await
-    }
-
-    pub async fn refresh_now(&self) -> Result<StoredTokens> {
-        if self.has_refresh_cmd() {
-            let current = self.resolve_current_tokens_raw().await;
-            return self.run_external_refresh_cmd(current.as_ref(), true).await;
-        }
-        if self.cached_env_access_token().is_some() {
-            bail!("ONENOTE_ACCESS_TOKEN environment variable token cannot be auto-refreshed (ONENOTE_TOKEN_REFRESH_CMD is not set).");
-        }
-        if let Some(path) = self.config.resolved_token_file() {
-            return self.cached_external_token_file(&path);
-        }
-        if let Some(shared_path) = self.resolve_shared_teams_token_file_path() {
-            if shared_path.exists() && self.tokens.read().await.is_none() {
-                return self.cached_shared_teams_token_file(&shared_path);
-            }
-        }
-        if self.tokens.read().await.is_none() && self.config.share_m365_auth {
-            if let Some(teams_tok) = self.load_legacy_teams_stored_tokens() {
-                if self.can_refresh_token(&teams_tok) {
-                    return self.upgrade_shared_teams_session(&teams_tok).await;
-                }
-            }
-        }
-        self.refresh_oauth_serialized(None, None).await
     }
 
     /// Refreshes or hot-reloads the token only if it still matches `failed_access_token` (prevents thundering herd on 401).

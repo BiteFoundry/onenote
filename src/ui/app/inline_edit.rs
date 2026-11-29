@@ -169,7 +169,7 @@ impl AppState {
             match target {
                 crate::ui::inline_editor::InlineEditTarget::PageBody { base_markdown } => {
                     if base_markdown.trim().is_empty() {
-                        match crate::cli::append_onenote_page_helper(
+                        match crate::ops::append_onenote_page_helper(
                             &storage,
                             &graph,
                             &page_key,
@@ -196,7 +196,7 @@ impl AppState {
                             }
                         }
                     } else {
-                        match crate::cli::update_onenote_page_guarded(
+                        match crate::ops::update_onenote_page_guarded(
                             &storage,
                             &graph,
                             &page_key,
@@ -208,7 +208,7 @@ impl AppState {
                         )
                         .await
                         {
-                            Ok(crate::cli::GuardedUpdateResult::Updated(detail)) => {
+                            Ok(crate::ops::GuardedUpdateResult::Updated(detail)) => {
                                 storage.record_page_mutated(&detail.summary.page_key);
                                 let _ = tx.send(UiMsg::InlineSaved {
                                     task_id,
@@ -216,7 +216,7 @@ impl AppState {
                                     cleared_draft_key: Some(draft_key),
                                 });
                             }
-                            Ok(crate::cli::GuardedUpdateResult::Conflict { latest, message }) => {
+                            Ok(crate::ops::GuardedUpdateResult::Conflict { latest, message }) => {
                                 let _ = tx.send(UiMsg::InlineConflict {
                                     task_id,
                                     detail: Box::new(latest),
@@ -247,7 +247,7 @@ impl AppState {
                     base_content,
                     ..
                 } => {
-                    match crate::cli::update_onenote_page_guarded(
+                    match crate::ops::update_onenote_page_guarded(
                         &storage,
                         &graph,
                         &page_key,
@@ -259,7 +259,7 @@ impl AppState {
                     )
                     .await
                     {
-                        Ok(crate::cli::GuardedUpdateResult::Updated(detail)) => {
+                        Ok(crate::ops::GuardedUpdateResult::Updated(detail)) => {
                             storage.record_page_mutated(&detail.summary.page_key);
                             let _ = tx.send(UiMsg::InlineSaved {
                                 task_id,
@@ -267,7 +267,7 @@ impl AppState {
                                 cleared_draft_key: Some(draft_key),
                             });
                         }
-                        Ok(crate::cli::GuardedUpdateResult::Conflict { latest, message }) => {
+                        Ok(crate::ops::GuardedUpdateResult::Conflict { latest, message }) => {
                             let _ = tx.send(UiMsg::InlineConflict {
                                 task_id,
                                 detail: Box::new(latest),
@@ -293,7 +293,7 @@ impl AppState {
                     }
                 }
                 crate::ui::inline_editor::InlineEditTarget::Append => {
-                    match crate::cli::append_onenote_page_helper(
+                    match crate::ops::append_onenote_page_helper(
                         &storage,
                         &graph,
                         &page_key,

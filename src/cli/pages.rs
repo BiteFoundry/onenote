@@ -10,7 +10,16 @@ use serde_json::json;
 
 use crate::{
     config::{AppConfig, ImageProtocolPreference},
-    img_preview, parser, resolver,
+    img_preview,
+    ops::{
+        append_onenote_page_helper, change_onenote_todo_helper_with_guard,
+        create_onenote_page_helper, delete_onenote_page_helper, download_onenote_resource_helper,
+        load_inline_images_from_paths, load_onenote_page_detail,
+        load_onenote_page_detail_with_cache, resolve_page_query_in_section,
+        search_onenote_with_offset, select_onenote_resource,
+        update_onenote_content_helper_with_guard,
+    },
+    parser, resolver,
     safe_text::{sanitize_terminal_inline, sanitize_terminal_text},
     sync,
 };
@@ -19,13 +28,6 @@ use super::{
     format::{
         default_preview_dimensions, delete_prompt_text, page_content_json, read_json_is_compact,
         resolve_markdown_input, truncate_single_line, write_result_json, PageSurface,
-    },
-    helpers_read::{load_onenote_page_detail, load_onenote_page_detail_with_cache},
-    helpers_write::{
-        append_onenote_page_helper, change_onenote_todo_helper_with_guard,
-        create_onenote_page_helper, delete_onenote_page_helper, download_onenote_resource_helper,
-        load_inline_images_from_paths, resolve_page_query_in_section, search_onenote_with_offset,
-        select_onenote_resource, update_onenote_content_helper_with_guard,
     },
     runtime::{next_cursor, nudge_live_daemon, open_runtime, open_runtime_inner, IdentityMode},
 };

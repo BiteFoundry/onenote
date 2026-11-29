@@ -124,14 +124,14 @@ impl LinkExtractorOverlay {
         let title = format!(
             " Links ({}) · {} · Enter Open · y Copy · Esc Close ",
             self.links.len(),
-            crate::ui::truncate_width(&self.context_title, 28)
+            crate::ui::chrome::truncate_width(&self.context_title, 28)
         );
         let block = Block::default()
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
             .style(Style::default().bg(theme.bg_elevated).fg(theme.fg))
             .title(Line::from(Span::styled(
-                crate::ui::truncate_width(&title, rect.width.saturating_sub(2) as usize),
+                crate::ui::chrome::truncate_width(&title, rect.width.saturating_sub(2) as usize),
                 theme.title(true),
             )))
             .border_style(theme.border_style(true));
@@ -154,8 +154,7 @@ impl LinkExtractorOverlay {
 
         let visible_rows = inner.height.saturating_sub(1) as usize;
         let selected = self.selected.min(self.links.len() - 1);
-        let offset =
-            crate::ui::nav_pane::selection_offset(selected, visible_rows, self.links.len());
+        let offset = crate::ui::chrome::selection_offset(selected, visible_rows, self.links.len());
 
         for (i, link) in self
             .links
@@ -173,9 +172,9 @@ impl LinkExtractorOverlay {
                 Style::default().bg(theme.bg_elevated).fg(theme.fg)
             };
             let prefix = format!("{:>2}. ", idx + 1);
-            let label = crate::ui::truncate_width(&link.label, 30);
+            let label = crate::ui::chrome::truncate_width(&link.label, 30);
             let avail_url = (inner.width as usize).saturating_sub(prefix.len() + label.len() + 4);
-            let url_disp = crate::ui::truncate_width(&link.url, avail_url);
+            let url_disp = crate::ui::chrome::truncate_width(&link.url, avail_url);
             let line = Line::from(vec![
                 Span::styled(prefix, row_style.add_modifier(Modifier::BOLD)),
                 Span::styled(label, row_style),

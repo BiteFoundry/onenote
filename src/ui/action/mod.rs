@@ -1,0 +1,383 @@
+//! Central TUI `Action` enum and state dispatcher (`action::dispatch`).
+
+mod mouse;
+mod mutations;
+mod navigation;
+mod overlays;
+mod workspace;
+
+#[cfg(test)]
+mod tests;
+
+use std::path::PathBuf;
+
+use crate::{
+    models::InlineImageUpload,
+    sync::SyncCommand,
+    ui::{
+        app::{AppState, Focus, UiState},
+        hitmap::{ButtonId, HitTarget},
+        overlays::{Overlay, OverlayKind, OverlayOutcome},
+    },
+};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    Noop,
+    Quit,
+    QuitConfirm,
+    RefreshAll,
+    SetFocus(Focus),
+    NextFocus,
+    PrevFocus,
+    MoveUp,
+    MoveDown,
+    CursorUp,
+    CursorDown,
+    CursorLeft,
+    CursorRight,
+    CursorHome,
+    CursorEnd,
+    PageUp,
+    PageDown,
+    ScrollTop,
+    ScrollBottom,
+    Activate,
+    Tab,
+    Input(char),
+    Newline,
+    InsertNewline,
+    Backspace,
+    Delete,
+    Undo,
+    Redo,
+    Paste(String),
+    PasteClipboard,
+    ClearPendingImages,
+    OverlaySubmit,
+    CloseOverlay,
+    StartInlineEdit,
+    InlineToggleMode,
+    InlineSave,
+    InlineClose,
+    OpenOverlay(OverlayKind),
+    OpenSearch,
+    OpenSearchWithQuery(String),
+    OpenFilePicker,
+    OpenLinkExtractor,
+    OpenImagePreview,
+    OpenImagePreviewAt(usize),
+    LoadPreviewImage,
+    OpenHtmlPreview,
+    OpenHtmlContent {
+        title: String,
+        html: String,
+    },
+    OpenHtmlResource(usize),
+    ServeHtmlPreviewInBrowser,
+    OpenContextMenu {
+        col: u16,
+        row: u16,
+    },
+    RequestExternalEditor,
+
+    // OneNote Navigation & Actions
+    SelectNotebook(String),
+    SelectSection(String),
+    SelectPage(String),
+    OnenoteNextSection,
+    OnenotePrevSection,
+    OpenOnenoteCreateNotebook,
+    OpenOnenoteCreateSection,
+    OpenOnenoteCreatePage {
+        level: i32,
+    },
+    OpenOnenoteAppend,
+    OpenOnenoteEditBlock,
+    OnenoteCreateNotebook {
+        name: String,
+    },
+    OnenoteCreateSection {
+        notebook_key: String,
+        name: String,
+    },
+    OnenoteCreatePage {
+        section_key: String,
+        title: String,
+        markdown_body: String,
+        inline_images: Vec<InlineImageUpload>,
+        level: i32,
+    },
+    OnenoteAppendMarkdown {
+        page_key: String,
+        markdown: String,
+        inline_images: Vec<InlineImageUpload>,
+    },
+    OnenoteEditBlockSubmit {
+        page_key: String,
+        element_id: String,
+        markdown: String,
+        base_content: String,
+    },
+    OnenoteToggleTodo(Option<usize>),
+    ConfirmDeleteOnenotePage,
+    DeleteOnenotePage,
+    OnenoteOpenWeb,
+    DownloadResource(usize),
+    CopyActivePageMarkdown,
+
+    // Search
+    SearchLocalPages(String),
+    JumpToSearchHit(usize),
+
+    // Links & Files
+    OpenUrl(String),
+    CopyUrlToClipboard(String),
+    AttachFormFile(PathBuf),
+
+    // Settings & Layout
+    ToggleNavRail,
+    ToggleNotify,
+    ToggleInlineImages,
+    ToggleShowLinkUrls,
+    ToggleDensity,
+    OpenThemePicker,
+    PreviewThemeTokens(Box<bitefoundry_theme::ThemeTokens>),
+    ApplyTheme {
+        id: String,
+        label: String,
+        tokens: Box<bitefoundry_theme::ThemeTokens>,
+    },
+    RevertThemePreview(Option<Box<bitefoundry_theme::ThemeTokens>>),
+    CycleTheme,
+    CycleImageProtocol,
+    ShowDownloadDir,
+    ShowToast(String),
+    CheckForUpdates,
+    ApplySelfUpdate,
+
+    // Mouse
+    MouseClick {
+        target: HitTarget,
+        col: u16,
+        row: u16,
+    },
+    MouseRightClick {
+        col: u16,
+        row: u16,
+    },
+    MouseScroll {
+        delta: i32,
+        column: u16,
+        row: u16,
+    },
+}
+
+/// Dispatches an `Action` against `AppState` and `UiState`. Returns `true` when the TUI should quit.
+pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
+    // Block right-clicks while any modal overlay is open, except when replacing an open ContextMenu
+    // by right-clicking outside the menu itself.
+    if let Action::MouseRightClick { col, row } = action {
+        if !ui.overlays.is_empty() {
+            if ui.overlays.len() == 1 && matches!(ui.overlays.last(), Some(Overlay::ContextMenu(_)))
+            {
+                if matches!(
+                    ui.hitmap.hit(row, col),
+                    Some(HitTarget::OverlayBody | HitTarget::OverlayItem { .. })
+                ) {
+                    return false;
+                }
+                ui.overlays.pop();
+            } else {
+                return false;
+            }
+        }
+        return dispatch_inner(Action::MouseRightClick { col, row }, app, ui);
+    }
+
+    // Allow top overlay to handle actions first unless it's a direct mouse click outside.
+    if !ui.overlays.is_empty()
+        && !matches!(
+            action,
+            Action::MouseClick { .. } | Action::MouseScroll { .. }
+        )
+    {
+        // Special case: Ctrl+F inside OnenoteForm opens FilePicker on top of OnenoteForm!
+        if matches!(action, Action::OpenFilePicker)
+            && matches!(ui.overlays.last(), Some(Overlay::OnenoteForm(_)))
+        {
+            ui.overlays.push(Overlay::file_picker());
+            return false;
+        }
+        // Special case: Ctrl+E inside OnenoteForm requests external editor
+        if matches!(action, Action::RequestExternalEditor)
+            && matches!(ui.overlays.last(), Some(Overlay::OnenoteForm(_)))
+        {
+            ui.editor_requested = true;
+            return false;
+        }
+
+        let outcome = if let Some(mut top) = ui.overlays.pop() {
+            let outcome = top.handle(&action, app, ui);
+            match &outcome {
+                OverlayOutcome::Close => {
+                    // Auto-stash draft whenever a OneNote form is closed without submitting
+                    // (Esc, backdrop click, Cancel button click, or Enter/Space on Cancel).
+                    if let Overlay::OnenoteForm(ref form) = top {
+                        if let Some((key, entry)) = form.draft_entry_snapshot() {
+                            app.save_draft_entry(key, entry);
+                        }
+                    }
+                }
+                OverlayOutcome::CloseAndDispatch(_) => {}
+                _ => {
+                    ui.overlays.push(top);
+                }
+            }
+            outcome
+        } else {
+            OverlayOutcome::NotHandled
+        };
+
+        match outcome {
+            OverlayOutcome::Handled | OverlayOutcome::Close => return false,
+            OverlayOutcome::Dispatch(next) | OverlayOutcome::CloseAndDispatch(next) => {
+                return dispatch_inner(next, app, ui);
+            }
+            OverlayOutcome::NotHandled => {}
+        }
+    }
+
+    // Route actions to the active in-place inline canvas editor when no modal overlay is open.
+    if ui.overlays.is_empty() && ui.inline_editor.is_some() {
+        match &action {
+            Action::InlineToggleMode => {
+                if let Some(ref mut ed) = ui.inline_editor {
+                    ed.toggle_mode();
+                }
+                return false;
+            }
+            Action::InlineSave => {
+                app.flush_inline_editor(ui, false);
+                return false;
+            }
+            Action::InlineClose => {
+                app.flush_inline_editor(ui, true);
+                return false;
+            }
+            Action::RequestExternalEditor => {
+                ui.editor_requested = true;
+                return false;
+            }
+            Action::MouseClick {
+                target: HitTarget::InlineEditorBody,
+                col,
+                row,
+            } => {
+                if let Some(ref mut ed) = ui.inline_editor {
+                    ed.handle_click(*col, *row);
+                }
+                return false;
+            }
+            Action::MouseClick {
+                target: HitTarget::Button(ButtonId::InlineToggleMode),
+                ..
+            } => {
+                if let Some(ref mut ed) = ui.inline_editor {
+                    ed.toggle_mode();
+                }
+                return false;
+            }
+            Action::MouseClick {
+                target: HitTarget::Button(ButtonId::InlineSave),
+                ..
+            } => {
+                app.flush_inline_editor(ui, false);
+                return false;
+            }
+            Action::MouseClick {
+                target: HitTarget::Button(ButtonId::InlineDone),
+                ..
+            } => {
+                app.flush_inline_editor(ui, true);
+                return false;
+            }
+            Action::Input(_)
+            | Action::Paste(_)
+            | Action::PasteClipboard
+            | Action::InsertNewline
+            | Action::Newline
+            | Action::Activate
+            | Action::Tab
+            | Action::Backspace
+            | Action::Delete
+            | Action::Undo
+            | Action::Redo
+            | Action::CursorLeft
+            | Action::CursorRight
+            | Action::CursorUp
+            | Action::CursorDown
+            | Action::MoveUp
+            | Action::MoveDown
+            | Action::CursorHome
+            | Action::CursorEnd
+            | Action::PageUp
+            | Action::PageDown
+            | Action::ScrollTop
+            | Action::ScrollBottom => {
+                if let Some(ref mut ed) = ui.inline_editor {
+                    ed.handle_action(&action);
+                }
+                return false;
+            }
+            _ => {}
+        }
+    }
+
+    dispatch_inner(action, app, ui)
+}
+
+pub(super) fn dispatch_inner(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
+    let action = match action {
+        Action::Noop => return false,
+        Action::Quit => return true,
+        Action::QuitConfirm => {
+            ui.overlays.push(Overlay::confirm(
+                "Quit Microsoft OneNote TUI?",
+                Some(Action::Quit),
+            ));
+            return false;
+        }
+        Action::RefreshAll => {
+            app.syncing = true;
+            app.sync_summary = "Syncing OneNote...".to_string();
+            app.push_focus_to_sync();
+            app.sync_ctrl.request(SyncCommand::RefreshAll);
+            ui.info("Refreshing OneNote notebooks, sections, and pages...");
+            return false;
+        }
+        other => other,
+    };
+
+    let action = match navigation::try_dispatch(action, app, ui) {
+        Ok(quit) => return quit,
+        Err(action) => action,
+    };
+    let action = match overlays::try_dispatch(action, app, ui) {
+        Ok(quit) => return quit,
+        Err(action) => action,
+    };
+    let action = match mutations::try_dispatch(action, app, ui) {
+        Ok(quit) => return quit,
+        Err(action) => action,
+    };
+    let action = match workspace::try_dispatch(action, app, ui) {
+        Ok(quit) => return quit,
+        Err(action) => action,
+    };
+    let _unhandled = match mouse::try_dispatch(action, app, ui) {
+        Ok(quit) => return quit,
+        Err(action) => action,
+    };
+    false
+}

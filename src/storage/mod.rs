@@ -701,10 +701,6 @@ impl Storage {
         ])?;
         Ok(())
     }
-
-    pub fn save_sync_cursor(&self, cursor: &SyncCursor) -> Result<()> {
-        self.upsert_sync_cursor(cursor)
-    }
 }
 
 #[cfg(test)]

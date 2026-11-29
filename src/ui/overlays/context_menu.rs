@@ -189,7 +189,7 @@ impl ContextMenu {
 
         let height = inner.height as usize;
         let selected = self.selected.min(self.items.len().saturating_sub(1));
-        let offset = crate::ui::nav_pane::selection_offset(selected, height, self.items.len());
+        let offset = crate::ui::chrome::selection_offset(selected, height, self.items.len());
         for (row_idx, item) in self.items.iter().skip(offset).take(height).enumerate() {
             let idx = offset + row_idx;
             let row_y = inner.y + row_idx as u16;
@@ -205,7 +205,7 @@ impl ContextMenu {
                 .map(|s| format!(" [{s}]"))
                 .unwrap_or_default();
             let left_w = (inner.width as usize).saturating_sub(sc.len() + 2);
-            let left = crate::ui::truncate_width(&item.label, left_w);
+            let left = crate::ui::chrome::truncate_width(&item.label, left_w);
             let line = Line::from(vec![
                 Span::styled(format!(" {left}"), style),
                 Span::styled(

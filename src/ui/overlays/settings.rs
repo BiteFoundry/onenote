@@ -44,7 +44,14 @@ impl SettingsState {
                 ui.graphics_caps.protocol.label().to_string(),
             ),
             ("List density", ui.density.label().to_string()),
-            ("Color theme", ui.theme_display_label()),
+            (
+                "Color theme",
+                crate::ui::theme::Theme::theme_display_label(
+                    ui.theme_preset,
+                    ui.theme_name.as_deref(),
+                    ui.cli_theme_override.as_deref(),
+                ),
+            ),
             (
                 "Download folder",
                 app.download_dir.to_string_lossy().to_string(),
@@ -124,7 +131,7 @@ impl SettingsState {
         let rows = SettingsState::rows(app, ui);
         let height = inner.height as usize;
         let selected = self.selected.min(rows.len().saturating_sub(1));
-        let offset = crate::ui::nav_pane::selection_offset(selected, height, rows.len());
+        let offset = crate::ui::chrome::selection_offset(selected, height, rows.len());
         for (row_idx, (label, value)) in rows.iter().skip(offset).take(height).enumerate() {
             let index = offset + row_idx;
             let row_y = inner.y + row_idx as u16;
@@ -136,7 +143,7 @@ impl SettingsState {
             };
             let left = format!(" {:<28}", label);
             let right_w = (inner.width as usize).saturating_sub(left.len() + 1);
-            let right = crate::ui::truncate_width(value, right_w);
+            let right = crate::ui::chrome::truncate_width(value, right_w);
             let line = Line::from(vec![
                 Span::styled(left, style),
                 Span::styled(

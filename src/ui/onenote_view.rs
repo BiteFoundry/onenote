@@ -35,8 +35,9 @@ use crate::{
     },
     ui::{
         app::{AppState, Focus, UiState},
+        chrome::selection_offset,
         hitmap::{ButtonId, HitMap, HitTarget},
-        nav_pane::{onenote_badge_color, selection_offset, ONENOTE_BRAND_BG, ONENOTE_PURPLE},
+        nav_pane::{onenote_badge_color, ONENOTE_BRAND_BG, ONENOTE_PURPLE},
         theme::Theme,
     },
 };
@@ -168,7 +169,7 @@ pub fn draw(
     let block = Block::default()
         .borders(Borders::ALL)
         .title(Line::from(Span::styled(
-            crate::ui::truncate_width(&pane_title, area.width.saturating_sub(2) as usize),
+            crate::ui::chrome::truncate_width(&pane_title, area.width.saturating_sub(2) as usize),
             title_style,
         )))
         .border_style(border_style);
@@ -522,7 +523,7 @@ fn draw_page_list_column(
     let block = Block::default()
         .borders(Borders::RIGHT | Borders::TOP)
         .title(Line::from(Span::styled(
-            crate::ui::truncate_width(&title, area.width.saturating_sub(1) as usize),
+            crate::ui::chrome::truncate_width(&title, area.width.saturating_sub(1) as usize),
             Style::default()
                 .fg(ONENOTE_PURPLE)
                 .add_modifier(Modifier::BOLD),
@@ -636,7 +637,7 @@ fn draw_compact_page_bar(
         .map(|p| p.title.as_str())
         .unwrap_or("(Untitled)");
     let mid_label = format!(" 📄 {}/{}: {} ", idx + 1, total, page_title);
-    let mid_trunc = crate::ui::truncate_width(&mid_label, mid_budget);
+    let mid_trunc = crate::ui::chrome::truncate_width(&mid_label, mid_budget);
 
     let spans = vec![
         Span::styled(
@@ -858,14 +859,6 @@ fn draw_note_canvas(
     None
 }
 
-/// Helper wrapping terminal image lookup from `app.image_cache`.
-pub fn render_terminal_image(
-    cache: &HashMap<String, RenderedTerminalImage>,
-    cache_key: &str,
-) -> Option<RenderedTerminalImage> {
-    cache.get(cache_key).cloned()
-}
-
 fn ensure_range_visible(
     scroll: &mut usize,
     total_lines: usize,
@@ -1000,7 +993,7 @@ fn build_page_canvas_lines_with_thumb_refs(
         detail.blocks.len()
     );
     lines.push(RenderedLine::plain(Line::from(Span::styled(
-        crate::ui::truncate_width(&meta, width),
+        crate::ui::chrome::truncate_width(&meta, width),
         theme.muted_style(),
     ))));
     lines.push(RenderedLine::plain(Line::from(Span::styled(
@@ -1856,7 +1849,7 @@ fn spans_to_markdown(spans: &[RichSpan]) -> String {
 }
 
 fn truncate_clean(text: &str, max_width: usize) -> String {
-    crate::ui::truncate_width(text, max_width)
+    crate::ui::chrome::truncate_width(text, max_width)
 }
 
 fn short_timestamp(iso: &str) -> String {

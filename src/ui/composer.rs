@@ -88,10 +88,6 @@ impl ComposerState {
         self.text.trim().is_empty() && self.pending_images.is_empty()
     }
 
-    pub fn has_no_text(&self) -> bool {
-        self.text.is_empty()
-    }
-
     // ------------------------------------------------------------------
     // Editing
     // ------------------------------------------------------------------
@@ -192,22 +188,9 @@ impl ComposerState {
         content_id
     }
 
-    pub fn clear_pending_images(&mut self) {
-        self.pending_images.clear();
-        self.pending_preview = None;
-    }
-
     pub fn load_text(&mut self, value: &str) {
         self.text = normalize(value);
         self.cursor = self.text.len();
-        self.anchor = None;
-        self.undo.clear();
-        self.redo.clear();
-    }
-
-    pub fn load_text_cursor_start(&mut self, value: &str) {
-        self.text = normalize(value);
-        self.cursor = 0;
         self.anchor = None;
         self.undo.clear();
         self.redo.clear();
@@ -414,13 +397,6 @@ impl ComposerState {
             self.cursor = self.cursor.saturating_sub(1);
         }
         self.anchor = None;
-    }
-
-    pub fn text_to_send(&self) -> Option<String> {
-        if self.is_empty() {
-            return None;
-        }
-        Some(self.text.trim_end().to_string())
     }
 
     pub fn line_count(&self) -> usize {

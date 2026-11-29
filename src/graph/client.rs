@@ -2,9 +2,12 @@
 //! `$batch` execution, single-flight `/me` profile resolution, and streaming downloads.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet, VecDeque},
     path::Path,
-    sync::{atomic::Ordering, Arc},
+    sync::{
+        atomic::{AtomicU64, AtomicUsize, Ordering},
+        Arc, Mutex, OnceLock, RwLock,
+    },
     time::{Duration, Instant},
 };
 
@@ -13,10 +16,186 @@ use futures_util::StreamExt;
 use rand::Rng;
 use reqwest::{Method, StatusCode};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
-use tokio::io::AsyncWriteExt;
+use tokio::{io::AsyncWriteExt, sync::Semaphore};
 
-use super::{AutomaticRequestBudgetExhausted, GraphClient};
-use crate::models::UserProfile;
+use crate::{auth::AuthManager, config::AppConfig, models::UserProfile};
+
+/// Canonical prefix emitted by `GraphClient` HTTP errors; kept as a shared constant for safe parsing.
+pub const GRAPH_API_ERROR_PREFIX: &str = "Graph API error (";
+/// Maximum concurrent outbound Microsoft Graph requests per client (strictly below OneNote's 5-request limit).
+pub const MAX_CONCURRENT_GRAPH_REQUESTS: usize = 4;
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct AutomaticRequestBudget(Arc<Mutex<VecDeque<Instant>>>);
+
+impl AutomaticRequestBudget {
+    fn requests(&self, now: Instant) -> std::sync::MutexGuard<'_, VecDeque<Instant>> {
+        let mut requests = self.0.lock().unwrap_or_else(|err| err.into_inner());
+        while requests
+            .front()
+            .is_some_and(|sent| now.saturating_duration_since(*sent) >= Duration::from_secs(3600))
+        {
+            requests.pop_front();
+        }
+        requests
+    }
+
+    pub(crate) fn used(&self, now: Instant) -> usize {
+        self.requests(now).len()
+    }
+
+    pub(super) fn charge(&self, now: Instant, limit: usize) -> bool {
+        let mut requests = self.requests(now);
+        if requests.len() >= limit {
+            return false;
+        }
+        requests.push_back(now);
+        true
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct RequestAllowance {
+    pub(super) budget: AutomaticRequestBudget,
+    pub(super) minimum_time: Instant,
+    pub(super) limit: usize,
+}
+
+#[derive(Debug)]
+pub(crate) struct AutomaticRequestBudgetExhausted;
+
+impl std::fmt::Display for AutomaticRequestBudgetExhausted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Automatic OneNote request allowance exhausted")
+    }
+}
+
+impl std::error::Error for AutomaticRequestBudgetExhausted {}
+
+#[derive(Clone)]
+pub struct GraphClient {
+    pub(super) auth: AuthManager,
+    pub(super) config: AppConfig,
+    pub(super) http: reqwest::Client,
+    pub(super) operation_http: reqwest::Client,
+    pub(super) my_user_id: Option<String>,
+    pub(super) cached_my_user_id: Arc<OnceLock<String>>,
+    pub(super) resolve_user_mutex: Arc<tokio::sync::Mutex<()>>,
+    pub(super) request_semaphore: Arc<Semaphore>,
+    pub(super) http_requests_total: Arc<AtomicU64>,
+    pub(super) in_flight_requests: Arc<AtomicUsize>,
+    pub(super) max_in_flight_requests: Arc<AtomicUsize>,
+    /// Section keys (`"{scope_key}|{section_id}"`) whose page requests
+    /// rejected `pagelevel=true` with a 400. Tracked per section so one
+    /// section's rejection never flattens subpages in the others.
+    pub(super) pagelevel_unsupported_sections: Arc<RwLock<HashSet<String>>>,
+    pub(super) request_allowance: Option<RequestAllowance>,
+}
+
+impl GraphClient {
+    pub fn new(config: AppConfig, auth: AuthManager) -> Result<Self> {
+        let http_builder = || -> Result<reqwest::ClientBuilder> {
+            Ok(crate::http::client_builder()?
+                .connect_timeout(Duration::from_secs(10))
+                .timeout(Duration::from_secs(60))
+                .tcp_nodelay(true)
+                .pool_max_idle_per_host(16)
+                .pool_idle_timeout(Duration::from_secs(90))
+                .tcp_keepalive(Duration::from_secs(30)))
+        };
+        let http = http_builder()?.build()?;
+        let operation_http = http_builder()?
+            .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
+            .build()?;
+        Ok(Self {
+            auth,
+            config,
+            http,
+            operation_http,
+            my_user_id: None,
+            cached_my_user_id: Arc::new(OnceLock::new()),
+            resolve_user_mutex: Arc::new(tokio::sync::Mutex::new(())),
+            request_semaphore: Arc::new(Semaphore::new(MAX_CONCURRENT_GRAPH_REQUESTS)),
+            http_requests_total: Arc::new(AtomicU64::new(0)),
+            in_flight_requests: Arc::new(AtomicUsize::new(0)),
+            max_in_flight_requests: Arc::new(AtomicUsize::new(0)),
+            pagelevel_unsupported_sections: Arc::new(RwLock::new(HashSet::new())),
+            request_allowance: None,
+        })
+    }
+
+    /// True once `section_key` answered `pagelevel=true` with a 400 in this
+    /// client; other sections keep requesting page levels.
+    pub(crate) fn is_pagelevel_unsupported(&self, section_key: &str) -> bool {
+        self.pagelevel_unsupported_sections
+            .read()
+            .unwrap_or_else(|err| err.into_inner())
+            .contains(section_key)
+    }
+
+    pub(crate) fn mark_pagelevel_unsupported(&self, section_key: &str) {
+        self.pagelevel_unsupported_sections
+            .write()
+            .unwrap_or_else(|err| err.into_inner())
+            .insert(section_key.to_string());
+    }
+
+    pub(crate) fn with_automatic_budget(
+        &self,
+        budget: &AutomaticRequestBudget,
+        now: Instant,
+        limit: usize,
+    ) -> Self {
+        let mut graph = self.clone();
+        graph.request_allowance = Some(RequestAllowance {
+            budget: budget.clone(),
+            minimum_time: now,
+            limit,
+        });
+        graph
+    }
+
+    /// True for clones created by `with_automatic_budget` (background sync).
+    pub(crate) fn has_automatic_budget(&self) -> bool {
+        self.request_allowance.is_some()
+    }
+
+    pub fn http_request_count(&self) -> u64 {
+        self.http_requests_total.load(Ordering::Relaxed)
+    }
+
+    pub fn max_in_flight_requests(&self) -> usize {
+        self.max_in_flight_requests.load(Ordering::Relaxed)
+    }
+
+    pub fn with_my_user_id(mut self, user_id: impl Into<String>) -> Self {
+        let uid = user_id.into();
+        let lock = OnceLock::new();
+        let _ = lock.set(uid.clone());
+        self.cached_my_user_id = Arc::new(lock);
+        self.my_user_id = Some(uid);
+        self
+    }
+
+    pub fn my_user_id(&self) -> Option<&str> {
+        self.my_user_id
+            .as_deref()
+            .or_else(|| self.cached_my_user_id.get().map(String::as_str))
+    }
+
+    pub fn auth(&self) -> &AuthManager {
+        &self.auth
+    }
+
+    pub fn config(&self) -> &AppConfig {
+        &self.config
+    }
+
+    pub fn http(&self) -> &reqwest::Client {
+        &self.http
+    }
+}
 
 const MAX_BATCH_SIZE: usize = 20;
 const MAX_THROTTLE_RETRIES: usize = 3;
@@ -50,10 +229,7 @@ impl std::fmt::Display for GraphApiError {
         write!(
             f,
             "{}{} {}): {}",
-            crate::graph::GRAPH_API_ERROR_PREFIX,
-            self.method,
-            self.url,
-            self.detail
+            GRAPH_API_ERROR_PREFIX, self.method, self.url, self.detail
         )
     }
 }
@@ -72,7 +248,7 @@ pub fn graph_http_status(err: &anyhow::Error) -> Option<u16> {
         return Some(typed.status.as_u16());
     }
     let full = err.to_string();
-    let rest = full.strip_prefix(crate::graph::GRAPH_API_ERROR_PREFIX)?;
+    let rest = full.strip_prefix(GRAPH_API_ERROR_PREFIX)?;
     let (_, detail) = rest.split_once("): ")?;
     let token = detail.split_whitespace().next()?;
     if token.len() == 3 && token.bytes().all(|b| b.is_ascii_digit()) {
@@ -342,25 +518,6 @@ impl GraphClient {
             .with_context(|| format!("Failed to deserialize Graph JSON ({url})"))
     }
 
-    pub async fn post_json_empty<B: Serialize + ?Sized>(
-        &self,
-        path_or_url: &str,
-        body: &B,
-    ) -> Result<()> {
-        let url = self.resolve_url(path_or_url);
-        let json_val = serde_json::to_value(body)?;
-        self.execute_with_retry(
-            Method::POST,
-            &url,
-            RequestBody::Json(json_val),
-            &[],
-            true,
-            STANDARD_REQUEST_TIMEOUT,
-        )
-        .await?;
-        Ok(())
-    }
-
     pub(super) async fn start_operation(
         &self,
         path: &str,
@@ -444,50 +601,6 @@ impl GraphClient {
         Ok(())
     }
 
-    /// Executes a Graph PATCH request with JSON body and deserializes an optional JSON response (returning `None` on empty/204 body).
-    pub async fn patch_json_optional<B: Serialize + ?Sized, T: DeserializeOwned>(
-        &self,
-        path_or_url: &str,
-        body: &B,
-    ) -> Result<Option<T>> {
-        let url = self.resolve_url(path_or_url);
-        let json_val = serde_json::to_value(body)?;
-        let (resp, _request) = self
-            .execute_with_retry(
-                Method::PATCH,
-                &url,
-                RequestBody::Json(json_val),
-                &[],
-                true,
-                STANDARD_REQUEST_TIMEOUT,
-            )
-            .await?;
-        let bytes = resp
-            .bytes()
-            .await
-            .context("Failed to read Graph PATCH response body")?;
-        if bytes.iter().all(|b| b.is_ascii_whitespace()) {
-            return Ok(None);
-        }
-        let parsed = serde_json::from_slice(&bytes)
-            .with_context(|| format!("Failed to deserialize Graph PATCH JSON ({url})"))?;
-        Ok(Some(parsed))
-    }
-
-    pub async fn post_empty(&self, path_or_url: &str) -> Result<()> {
-        let url = self.resolve_url(path_or_url);
-        self.execute_with_retry(
-            Method::POST,
-            &url,
-            RequestBody::Empty,
-            &[],
-            true,
-            STANDARD_REQUEST_TIMEOUT,
-        )
-        .await?;
-        Ok(())
-    }
-
     pub async fn delete_req(&self, path_or_url: &str) -> Result<()> {
         let url = self.resolve_url(path_or_url);
         self.execute_with_retry(
@@ -500,34 +613,6 @@ impl GraphClient {
         )
         .await?;
         Ok(())
-    }
-
-    pub async fn put_bytes<T: DeserializeOwned>(
-        &self,
-        path_or_url: &str,
-        bytes: Vec<u8>,
-        content_type: Option<&str>,
-    ) -> Result<T> {
-        let url = self.resolve_url(path_or_url);
-        let (resp, _request) = self
-            .execute_with_retry(
-                Method::PUT,
-                &url,
-                RequestBody::Bytes {
-                    data: Arc::from(bytes),
-                    content_type: content_type.map(str::to_string),
-                },
-                &[],
-                true,
-                MEDIA_REQUEST_TIMEOUT,
-            )
-            .await?;
-        let resp_bytes = resp
-            .bytes()
-            .await
-            .context("Failed to read Graph PUT response body")?;
-        serde_json::from_slice(&resp_bytes)
-            .with_context(|| format!("Failed to deserialize Graph PUT JSON ({url})"))
     }
 
     pub async fn get_bytes(&self, path_or_url: &str) -> Result<Vec<u8>> {

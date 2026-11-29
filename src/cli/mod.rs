@@ -4,8 +4,6 @@
 mod args;
 mod auth_cmds;
 mod format;
-mod helpers_read;
-mod helpers_write;
 mod notebooks;
 mod ops;
 mod pages;
@@ -19,26 +17,25 @@ use serde_json::json;
 
 use crate::{config::AppConfig, safe_text::sanitize_terminal_inline, serve, sync};
 
-pub use args::{Cli, Command, DaemonCommand};
-pub(crate) use format::{page_content_json, write_result_json, PageSurface};
-pub use helpers_read::{
-    list_onenote_pages_helper, list_onenote_pages_with_cache, load_onenote_notebooks,
+pub use crate::ops::{
+    append_onenote_page_helper, change_onenote_todo_helper_with_guard, create_onenote_page_helper,
+    delete_onenote_page_helper, download_onenote_resource_helper,
+    download_onenote_resource_helper_with_options, list_onenote_pages_helper,
+    list_onenote_pages_with_cache, load_inline_images_from_paths, load_onenote_notebooks,
     load_onenote_notebooks_with_cache, load_onenote_notebooks_with_warnings,
     load_onenote_page_detail, load_onenote_page_detail_with_cache, load_onenote_sections,
     load_onenote_sections_with_cache, load_onenote_sections_with_warnings,
-    resolve_onenote_section_query, resolve_onenote_section_query_with_refresh,
-};
-pub use helpers_write::{
-    append_onenote_page_helper, change_onenote_todo_helper_with_guard, create_onenote_page_helper,
-    delete_onenote_page_helper, download_onenote_resource_helper,
-    download_onenote_resource_helper_with_options, load_inline_images_from_paths,
-    rename_onenote_section_helper, resolve_page_query_in_section, search_onenote_helper,
-    search_onenote_with_offset, select_onenote_resource, select_onenote_resource_by_index_or_url,
-    toggle_onenote_todo_guarded, toggle_onenote_todo_helper, toggle_onenote_todo_helper_with_guard,
+    rename_onenote_section_helper, resolve_onenote_section_query,
+    resolve_onenote_section_query_with_refresh, resolve_page_query_in_section,
+    search_onenote_helper, search_onenote_with_offset, select_onenote_resource,
+    select_onenote_resource_by_index_or_url, toggle_onenote_todo_guarded,
+    toggle_onenote_todo_helper, toggle_onenote_todo_helper_with_guard,
     update_onenote_content_helper_with_guard, update_onenote_page_guarded,
     update_onenote_page_helper, update_onenote_page_helper_with_guard, GuardedTodoResult,
     GuardedUpdateResult,
 };
+pub use args::{Cli, Command, DaemonCommand};
+pub(crate) use format::{page_content_json, write_result_json, PageSurface};
 pub use parse::try_fast_help_or_version;
 pub use runtime::{build_onenote_scope_from_args, open_runtime};
 pub(crate) use runtime::{

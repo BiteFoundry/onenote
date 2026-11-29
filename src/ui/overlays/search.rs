@@ -150,7 +150,7 @@ impl SearchOverlay {
 
         let selected = self.selected.min(app.search_results.len() - 1);
         let offset =
-            crate::ui::nav_pane::selection_offset(selected, avail_h, app.search_results.len());
+            crate::ui::chrome::selection_offset(selected, avail_h, app.search_results.len());
         for (i, hit) in app
             .search_results
             .iter()
@@ -176,7 +176,7 @@ impl SearchOverlay {
             } else {
                 format!(" — {}", hit.snippet.replace(['\r', '\n'], " "))
             };
-            let line_text = crate::ui::truncate_width(
+            let line_text = crate::ui::chrome::truncate_width(
                 &format!(" {}{}{}", hit.title, loc, snip),
                 inner.width as usize,
             );
