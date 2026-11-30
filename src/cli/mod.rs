@@ -166,6 +166,295 @@ pub async fn dispatch_command_with_theme(
     dispatch_command_with_options(cfg, cmd, theme_override, false).await
 }
 
+async fn cmd_rename_notebook(
+    cfg: &AppConfig,
+    drive_id: &str,
+    item_id: &str,
+    name: &str,
+    json: bool,
+) -> Result<()> {
+    let (_auth, graph, _storage) = open_runtime(cfg, true).await?;
+    let item = graph
+        .rename_notebook_storage(drive_id, item_id, name)
+        .await?;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({ "ok": true, "drive_item": item }))?
+        );
+    } else {
+        println!(
+            "Notebook storage item '{}' is named '{}'.",
+            sanitize_terminal_inline(&item.item_id),
+            sanitize_terminal_inline(&item.name),
+        );
+    }
+    Ok(())
+}
+
+async fn cmd_copy_page(
+    cfg: &AppConfig,
+    page: &str,
+    section: &str,
+    operation: Option<&str>,
+    wait_seconds: u32,
+    json: bool,
+) -> Result<()> {
+    let (_auth, graph, _storage) = open_runtime(cfg, true).await?;
+    let outcome = graph
+        .copy_onenote_page(page, section, operation, wait_seconds)
+        .await?;
+    if !outcome.ok {
+        let detail = outcome
+            .error
+            .as_deref()
+            .unwrap_or("Graph has not confirmed completion");
+        let message = format!(
+            "Copy {:?} ({}): {detail}. Check the existing operation with --operation '{}'.",
+            outcome.status, outcome.operation_id, outcome.operation_url
+        );
+        let mut extra = serde_json::to_value(&outcome)?;
+        let status_str = extra
+            .get("status")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("failed")
+            .to_string();
+        if let Some(obj) = extra.as_object_mut() {
+            obj.remove("ok");
+            obj.remove("error");
+        }
+        return Err(anyhow::Error::new(CliFailure {
+            code: format!("copy_{status_str}"),
+            message,
+            extra,
+        }));
+    }
+    nudge_live_daemon(
+        cfg,
+        &graph,
+        sync::SyncCommand::RefreshSectionPages {
+            section_key: outcome.destination_section_key.clone(),
+        },
+    )
+    .await;
+    if let Some(ref new_page_key) = outcome.new_page_key {
+        nudge_live_daemon(
+            cfg,
+            &graph,
+            sync::SyncCommand::HydratePage {
+                page_key: new_page_key.clone(),
+            },
+        )
+        .await;
+    }
+    if json {
+        println!("{}", serde_json::to_string_pretty(&outcome)?);
+    } else {
+        println!(
+            "Copied {} to {} as {}",
+            sanitize_terminal_inline(&outcome.source_page_key),
+            sanitize_terminal_inline(&outcome.destination_section_key),
+            sanitize_terminal_inline(outcome.new_page_key.as_deref().unwrap_or_default()),
+        );
+    }
+    Ok(())
+}
+
+async fn dispatch_page_command(
+    cfg: &AppConfig,
+    cmd: Command,
+    theme_override: Option<&str>,
+) -> Result<()> {
+    match cmd {
+        Command::Pages {
+            section,
+            limit,
+            cursor,
+            refresh,
+            offline,
+            cached,
+            json,
+        } => cmd_pages(cfg, &section, limit, cursor, refresh, offline, cached, json).await,
+        Command::Read {
+            page,
+            section,
+            format,
+            preview_images,
+            offline,
+            cached,
+            json,
+            full,
+            compact,
+            print,
+            pager,
+        } => {
+            cmd_read(
+                cfg,
+                &page,
+                section.as_deref(),
+                format.as_deref(),
+                preview_images,
+                offline,
+                cached,
+                json,
+                compact,
+                full,
+                print,
+                pager,
+                theme_override,
+            )
+            .await
+        }
+        Command::Create {
+            section,
+            title,
+            markdown_body,
+            file,
+            image,
+            level,
+            json,
+        } => {
+            cmd_create(
+                cfg,
+                &section,
+                &title,
+                markdown_body.as_deref(),
+                file.as_deref(),
+                &image,
+                level,
+                json,
+            )
+            .await
+        }
+        Command::CopyPage {
+            page,
+            section,
+            operation,
+            wait_seconds,
+            json,
+        } => {
+            cmd_copy_page(
+                cfg,
+                &page,
+                &section,
+                operation.as_deref(),
+                wait_seconds,
+                json,
+            )
+            .await
+        }
+        Command::Append {
+            page,
+            markdown_body,
+            section,
+            file,
+            image,
+            json,
+            full,
+        } => {
+            cmd_append(
+                cfg,
+                &page,
+                section.as_deref(),
+                markdown_body.as_deref(),
+                file.as_deref(),
+                &image,
+                json,
+                full,
+            )
+            .await
+        }
+        Command::Update {
+            page,
+            section,
+            title,
+            body,
+            file,
+            block_id,
+            replace_text,
+            with_text,
+            expected_content,
+            check,
+            force,
+            repo,
+            json,
+            full,
+        } => {
+            if let Some(page_query) = page {
+                cmd_update_page(
+                    cfg,
+                    &page_query,
+                    section.as_deref(),
+                    title.as_deref(),
+                    body.as_deref(),
+                    file.as_deref(),
+                    block_id.as_deref(),
+                    replace_text.as_deref().zip(with_text.as_deref()),
+                    expected_content.as_deref(),
+                    force,
+                    json,
+                    full,
+                )
+                .await
+            } else {
+                cmd_self_update(cfg, check, force, repo.as_deref(), json).await
+            }
+        }
+        Command::Check {
+            page,
+            section,
+            block_id,
+            index,
+            done,
+            undone,
+            expected_content,
+            force,
+            json,
+            full,
+        } => {
+            cmd_check(
+                cfg,
+                &page,
+                section.as_deref(),
+                block_id.as_deref(),
+                index,
+                (done || undone).then_some(done),
+                expected_content.as_deref(),
+                force,
+                json,
+                full,
+            )
+            .await
+        }
+        Command::Delete {
+            page,
+            section,
+            yes,
+            json,
+        } => cmd_delete(cfg, &page, section.as_deref(), yes, json).await,
+        Command::Search {
+            query,
+            section,
+            refresh,
+            limit,
+            cursor,
+            json,
+        } => {
+            cmd_search(
+                cfg,
+                &query,
+                section.as_deref(),
+                refresh,
+                limit,
+                cursor,
+                json,
+            )
+            .await
+        }
+        _ => unreachable!("non-page command passed to dispatch_page_command"),
+    }
+}
+
 pub async fn dispatch_command_with_options(
     cfg: &mut AppConfig,
     cmd: Option<Command>,
@@ -232,25 +521,7 @@ pub async fn dispatch_command_with_options(
             item_id,
             name,
             json,
-        }) => {
-            let (_auth, graph, _storage) = open_runtime(cfg, true).await?;
-            let item = graph
-                .rename_notebook_storage(&drive_id, &item_id, &name)
-                .await?;
-            if json {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&json!({ "ok": true, "drive_item": item }))?
-                );
-            } else {
-                println!(
-                    "Notebook storage item '{}' is named '{}'.",
-                    sanitize_terminal_inline(&item.item_id),
-                    sanitize_terminal_inline(&item.name),
-                );
-            }
-            Ok(())
-        }
+        }) => cmd_rename_notebook(cfg, &drive_id, &item_id, &name, json).await,
         Some(Command::Sections {
             notebook,
             limit,
@@ -317,246 +588,23 @@ pub async fn dispatch_command_with_options(
             }
             Ok(())
         }
-        Some(Command::Pages {
-            section,
-            limit,
-            cursor,
-            refresh,
-            offline,
-            cached,
-            json,
-        }) => cmd_pages(cfg, &section, limit, cursor, refresh, offline, cached, json).await,
-        Some(Command::Read {
-            page,
-            section,
-            format,
-            preview_images,
-            offline,
-            cached,
-            json,
-            full,
-            compact,
-            print,
-            pager,
-        }) => {
-            cmd_read(
-                cfg,
-                &page,
-                section.as_deref(),
-                format.as_deref(),
-                preview_images,
-                offline,
-                cached,
-                json,
-                compact,
-                full,
-                print,
-                pager,
-                theme_override,
-            )
-            .await
-        }
-        Some(Command::Create {
-            section,
-            title,
-            markdown_body,
-            file,
-            image,
-            level,
-            json,
-        }) => {
-            cmd_create(
-                cfg,
-                &section,
-                &title,
-                markdown_body.as_deref(),
-                file.as_deref(),
-                &image,
-                level,
-                json,
-            )
-            .await
-        }
-        Some(Command::CopyPage {
-            page,
-            section,
-            operation,
-            wait_seconds,
-            json,
-        }) => {
-            let (_auth, graph, _storage) = open_runtime(cfg, true).await?;
-            let outcome = graph
-                .copy_onenote_page(&page, &section, operation.as_deref(), wait_seconds)
-                .await?;
-            if !outcome.ok {
-                let detail = outcome
-                    .error
-                    .as_deref()
-                    .unwrap_or("Graph has not confirmed completion");
-                let message = format!(
-                    "Copy {:?} ({}): {detail}. Check the existing operation with --operation '{}'.",
-                    outcome.status, outcome.operation_id, outcome.operation_url
-                );
-                let mut extra = serde_json::to_value(&outcome)?;
-                let status_str = extra
-                    .get("status")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("failed")
-                    .to_string();
-                if let Some(obj) = extra.as_object_mut() {
-                    obj.remove("ok");
-                    obj.remove("error");
-                }
-                return Err(anyhow::Error::new(CliFailure {
-                    code: format!("copy_{status_str}"),
-                    message,
-                    extra,
-                }));
-            }
-            nudge_live_daemon(
-                cfg,
-                &graph,
-                sync::SyncCommand::RefreshSectionPages {
-                    section_key: outcome.destination_section_key.clone(),
-                },
-            )
-            .await;
-            if let Some(ref new_page_key) = outcome.new_page_key {
-                nudge_live_daemon(
-                    cfg,
-                    &graph,
-                    sync::SyncCommand::HydratePage {
-                        page_key: new_page_key.clone(),
-                    },
-                )
-                .await;
-            }
-            if json {
-                println!("{}", serde_json::to_string_pretty(&outcome)?);
-            } else {
-                println!(
-                    "Copied {} to {} as {}",
-                    sanitize_terminal_inline(&outcome.source_page_key),
-                    sanitize_terminal_inline(&outcome.destination_section_key),
-                    sanitize_terminal_inline(outcome.new_page_key.as_deref().unwrap_or_default()),
-                );
-            }
-            Ok(())
-        }
-        Some(Command::Append {
-            page,
-            markdown_body,
-            section,
-            file,
-            image,
-            json,
-            full,
-        }) => {
-            cmd_append(
-                cfg,
-                &page,
-                section.as_deref(),
-                markdown_body.as_deref(),
-                file.as_deref(),
-                &image,
-                json,
-                full,
-            )
-            .await
-        }
-        Some(Command::Update {
-            page,
-            section,
-            title,
-            body,
-            file,
-            block_id,
-            replace_text,
-            with_text,
-            expected_content,
-            check,
-            force,
-            repo,
-            json,
-            full,
-        }) => {
-            if let Some(page_query) = page {
-                cmd_update_page(
-                    cfg,
-                    &page_query,
-                    section.as_deref(),
-                    title.as_deref(),
-                    body.as_deref(),
-                    file.as_deref(),
-                    block_id.as_deref(),
-                    replace_text.as_deref().zip(with_text.as_deref()),
-                    expected_content.as_deref(),
-                    force,
-                    json,
-                    full,
-                )
-                .await
-            } else {
-                cmd_self_update(cfg, check, force, repo.as_deref(), json).await
-            }
-        }
+        Some(
+            cmd @ (Command::Pages { .. }
+            | Command::Read { .. }
+            | Command::Create { .. }
+            | Command::CopyPage { .. }
+            | Command::Append { .. }
+            | Command::Update { .. }
+            | Command::Check { .. }
+            | Command::Delete { .. }
+            | Command::Search { .. }),
+        ) => dispatch_page_command(cfg, cmd, theme_override).await,
         Some(Command::SelfUpdate {
             check,
             force,
             repo,
             json,
         }) => cmd_self_update(cfg, check, force, repo.as_deref(), json).await,
-        Some(Command::Check {
-            page,
-            section,
-            block_id,
-            index,
-            done,
-            undone,
-            expected_content,
-            force,
-            json,
-            full,
-        }) => {
-            cmd_check(
-                cfg,
-                &page,
-                section.as_deref(),
-                block_id.as_deref(),
-                index,
-                (done || undone).then_some(done),
-                expected_content.as_deref(),
-                force,
-                json,
-                full,
-            )
-            .await
-        }
-        Some(Command::Delete {
-            page,
-            section,
-            yes,
-            json,
-        }) => cmd_delete(cfg, &page, section.as_deref(), yes, json).await,
-        Some(Command::Search {
-            query,
-            section,
-            refresh,
-            limit,
-            cursor,
-            json,
-        }) => {
-            cmd_search(
-                cfg,
-                &query,
-                section.as_deref(),
-                refresh,
-                limit,
-                cursor,
-                json,
-            )
-            .await
-        }
         Some(Command::Resource {
             page,
             index,

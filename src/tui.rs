@@ -147,6 +147,193 @@ pub async fn run_with_persona_and_theme(
     run_with_options(config, persona, auth, graph, storage, theme_override, false).await
 }
 
+fn compute_wake_deadline(
+    app: &AppState,
+    ui: &UiState,
+    pacer: &FramePacer,
+    dirty: bool,
+    next_spinner_at: &mut Option<Instant>,
+    now: Instant,
+) -> Option<Instant> {
+    if !has_active_spinner(app, ui) {
+        *next_spinner_at = None;
+    } else if next_spinner_at.is_none() {
+        *next_spinner_at = Some(now + SPINNER_TICK_INTERVAL);
+    }
+    let ui_deadline = match *next_spinner_at {
+        Some(sp_at) => earliest_deadline(
+            Some(sp_at),
+            next_loop_deadline(
+                false,
+                Duration::ZERO,
+                ui.toasts.next_expiry(),
+                ui.leader.map(|l| l.expiry(WHICH_KEY_TIMEOUT)),
+                None,
+                ui.inline_editor
+                    .as_ref()
+                    .and_then(|ed| ed.next_autosave_deadline()),
+                now,
+            ),
+        ),
+        None => next_ui_deadline(app, ui, now),
+    };
+    let render_deadline = dirty.then(|| pacer.next_render_deadline(now)).flatten();
+    earliest_deadline(ui_deadline, render_deadline)
+}
+
+fn handle_loop_tick(
+    app: &mut AppState,
+    ui: &mut UiState,
+    loop_state: &mut EventLoopState,
+    next_spinner_at: &mut Option<Instant>,
+) {
+    let tick_now = Instant::now();
+    if ui.toasts.tick(tick_now) {
+        loop_state.dirty = true;
+    }
+    if ui
+        .leader
+        .is_some_and(|l| l.is_expired(tick_now, WHICH_KEY_TIMEOUT))
+    {
+        ui.leader = None;
+        loop_state.dirty = true;
+    }
+    if ui
+        .inline_editor
+        .as_ref()
+        .is_some_and(|ed| ed.should_autosave(tick_now))
+    {
+        app.flush_inline_editor(ui, false);
+        loop_state.dirty = true;
+    }
+    if has_active_spinner(app, ui) {
+        if next_spinner_at.is_none_or(|at| tick_now >= at) {
+            ui.spinner_tick = ui.spinner_tick.wrapping_add(1);
+            *next_spinner_at = Some(tick_now + SPINNER_TICK_INTERVAL);
+            loop_state.dirty = true;
+        }
+    } else {
+        *next_spinner_at = None;
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn drain_pending_events(
+    core_rx: &mut mpsc::UnboundedReceiver<CoreEvent>,
+    ui_rx: &mut mpsc::UnboundedReceiver<UiMsg>,
+    term_ev_rx: &mut mpsc::UnboundedReceiver<CrosstermEvent>,
+    term_backlog: &mut TermEventBacklog,
+    app: &mut AppState,
+    ui: &mut UiState,
+    loop_state: &mut EventLoopState,
+    need_redraw: &mut bool,
+) -> bool {
+    let mut should_quit = false;
+    while term_backlog.len() < BATCH_EVENT_CAP {
+        match term_ev_rx.try_recv() {
+            Ok(ev) => term_backlog.push(ev),
+            Err(mpsc::error::TryRecvError::Disconnected) => {
+                should_quit = true;
+                break;
+            }
+            Err(mpsc::error::TryRecvError::Empty) => break,
+        }
+    }
+
+    let batch_start = Instant::now();
+    let mut drained = 0usize;
+    while drained < BATCH_EVENT_CAP
+        && batch_start.elapsed() < BATCH_TIME_CAP
+        && !ui.editor_requested
+        && !*need_redraw
+    {
+        let mut progressed = false;
+        while drained < BATCH_EVENT_CAP && batch_start.elapsed() < BATCH_TIME_CAP {
+            match core_rx.try_recv() {
+                Ok(ev) => {
+                    let before = LayoutSnapshot::capture(app, ui);
+                    app.handle_core_event(ui, ev);
+                    loop_state.dirty = true;
+                    drained += 1;
+                    progressed = true;
+                    if LayoutSnapshot::capture(app, ui) != before {
+                        *need_redraw = true;
+                        break;
+                    }
+                }
+                Err(mpsc::error::TryRecvError::Disconnected) => {
+                    should_quit = true;
+                    break;
+                }
+                Err(mpsc::error::TryRecvError::Empty) => break,
+            }
+        }
+        if should_quit || *need_redraw {
+            break;
+        }
+        while drained < BATCH_EVENT_CAP && batch_start.elapsed() < BATCH_TIME_CAP {
+            match ui_rx.try_recv() {
+                Ok(msg) => {
+                    let before = LayoutSnapshot::capture(app, ui);
+                    app.handle_ui_msg(ui, msg);
+                    loop_state.dirty = true;
+                    drained += 1;
+                    progressed = true;
+                    if LayoutSnapshot::capture(app, ui) != before {
+                        *need_redraw = true;
+                        break;
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        if *need_redraw {
+            break;
+        }
+        let remaining = BATCH_EVENT_CAP.saturating_sub(drained);
+        for ev in term_backlog.drain_batch(
+            remaining,
+            BATCH_TIME_CAP.saturating_sub(batch_start.elapsed()),
+        ) {
+            let invalidates = event_invalidates_hitmap(&ev);
+            let before = LayoutSnapshot::capture(app, ui);
+            drained += 1;
+            progressed = true;
+            if matches!(
+                process_terminal_event_with_burst(ev, term_ev_rx, app, ui, loop_state).await,
+                LoopStep::Quit
+            ) {
+                should_quit = true;
+                break;
+            }
+            if invalidates || LayoutSnapshot::capture(app, ui) != before {
+                *need_redraw = true;
+                break;
+            }
+        }
+        if should_quit || *need_redraw || !progressed {
+            break;
+        }
+    }
+    should_quit
+}
+
+fn save_exit_drafts(app: &mut AppState, ui: &UiState) {
+    if let Some(Overlay::OnenoteForm(form)) = ui.overlays.last() {
+        if let Some((key, entry)) = form.draft_entry_snapshot() {
+            app.save_draft_entry(key, entry);
+        }
+    } else if let Some(ed) = ui.inline_editor.as_ref() {
+        if ed.dirty {
+            app.save_draft(
+                format!("inline:{}", ed.page_key),
+                ed.page_title.clone(),
+                ed.composer.text().to_string(),
+            );
+        }
+    }
+}
+
 pub async fn run_with_options(
     config: AppConfig,
     _persona: Persona,
@@ -253,35 +440,14 @@ pub async fn run_with_options(
         let mut should_quit = false;
         let mut need_redraw = false;
         if term_backlog.is_empty() {
-            let now = Instant::now();
-            if !has_active_spinner(&app, &ui) {
-                next_spinner_at = None;
-            } else if next_spinner_at.is_none() {
-                next_spinner_at = Some(now + SPINNER_TICK_INTERVAL);
-            }
-            let ui_deadline = match next_spinner_at {
-                Some(sp_at) => earliest_deadline(
-                    Some(sp_at),
-                    next_loop_deadline(
-                        false,
-                        Duration::ZERO,
-                        ui.toasts.next_expiry(),
-                        ui.leader.map(|l| l.expiry(WHICH_KEY_TIMEOUT)),
-                        None,
-                        ui.inline_editor
-                            .as_ref()
-                            .and_then(|ed| ed.next_autosave_deadline()),
-                        now,
-                    ),
-                ),
-                None => next_ui_deadline(&app, &ui, now),
-            };
-            let render_deadline = loop_state
-                .dirty
-                .then(|| pacer.next_render_deadline(now))
-                .flatten();
-            let wake_deadline = earliest_deadline(ui_deadline, render_deadline);
-
+            let wake_deadline = compute_wake_deadline(
+                &app,
+                &ui,
+                &pacer,
+                loop_state.dirty,
+                &mut next_spinner_at,
+                Instant::now(),
+            );
             tokio::select! {
                 () = async {
                     match wake_deadline {
@@ -291,27 +457,7 @@ pub async fn run_with_options(
                         None => std::future::pending::<()>().await,
                     }
                 } => {
-                    let tick_now = Instant::now();
-                    if ui.toasts.tick(tick_now) {
-                        loop_state.dirty = true;
-                    }
-                    if ui.leader.is_some_and(|l| l.is_expired(tick_now, WHICH_KEY_TIMEOUT)) {
-                        ui.leader = None;
-                        loop_state.dirty = true;
-                    }
-                    if ui.inline_editor.as_ref().is_some_and(|ed| ed.should_autosave(tick_now)) {
-                        app.flush_inline_editor(&mut ui, false);
-                        loop_state.dirty = true;
-                    }
-                    if has_active_spinner(&app, &ui) {
-                        if next_spinner_at.is_none_or(|at| tick_now >= at) {
-                            ui.spinner_tick = ui.spinner_tick.wrapping_add(1);
-                            next_spinner_at = Some(tick_now + SPINNER_TICK_INTERVAL);
-                            loop_state.dirty = true;
-                        }
-                    } else {
-                        next_spinner_at = None;
-                    }
+                    handle_loop_tick(&mut app, &mut ui, &mut loop_state, &mut next_spinner_at);
                 }
                 maybe_core = core_rx.recv() => match maybe_core {
                     Some(ev) => {
@@ -338,120 +484,26 @@ pub async fn run_with_options(
             break;
         }
 
-        while term_backlog.len() < BATCH_EVENT_CAP {
-            match term_ev_rx.try_recv() {
-                Ok(ev) => term_backlog.push(ev),
-                Err(mpsc::error::TryRecvError::Disconnected) => {
-                    should_quit = true;
-                    break;
-                }
-                Err(mpsc::error::TryRecvError::Empty) => break,
-            }
-        }
-
-        let batch_start = Instant::now();
-        let mut drained = 0usize;
-        while drained < BATCH_EVENT_CAP
-            && batch_start.elapsed() < BATCH_TIME_CAP
-            && !ui.editor_requested
-            && !need_redraw
+        if drain_pending_events(
+            &mut core_rx,
+            &mut ui_rx,
+            &mut term_ev_rx,
+            &mut term_backlog,
+            &mut app,
+            &mut ui,
+            &mut loop_state,
+            &mut need_redraw,
+        )
+        .await
         {
-            let mut progressed = false;
-            while drained < BATCH_EVENT_CAP && batch_start.elapsed() < BATCH_TIME_CAP {
-                match core_rx.try_recv() {
-                    Ok(ev) => {
-                        let before = LayoutSnapshot::capture(&app, &ui);
-                        app.handle_core_event(&mut ui, ev);
-                        loop_state.dirty = true;
-                        drained += 1;
-                        progressed = true;
-                        if LayoutSnapshot::capture(&app, &ui) != before {
-                            need_redraw = true;
-                            break;
-                        }
-                    }
-                    Err(mpsc::error::TryRecvError::Disconnected) => {
-                        should_quit = true;
-                        break;
-                    }
-                    Err(mpsc::error::TryRecvError::Empty) => break,
-                }
-            }
-            if should_quit || need_redraw {
-                break;
-            }
-            while drained < BATCH_EVENT_CAP && batch_start.elapsed() < BATCH_TIME_CAP {
-                match ui_rx.try_recv() {
-                    Ok(msg) => {
-                        let before = LayoutSnapshot::capture(&app, &ui);
-                        app.handle_ui_msg(&mut ui, msg);
-                        loop_state.dirty = true;
-                        drained += 1;
-                        progressed = true;
-                        if LayoutSnapshot::capture(&app, &ui) != before {
-                            need_redraw = true;
-                            break;
-                        }
-                    }
-                    Err(_) => break,
-                }
-            }
-            if need_redraw {
-                break;
-            }
-            let remaining = BATCH_EVENT_CAP.saturating_sub(drained);
-            for ev in term_backlog.drain_batch(
-                remaining,
-                BATCH_TIME_CAP.saturating_sub(batch_start.elapsed()),
-            ) {
-                let invalidates = event_invalidates_hitmap(&ev);
-                let before = LayoutSnapshot::capture(&app, &ui);
-                drained += 1;
-                progressed = true;
-                if matches!(
-                    process_terminal_event_with_burst(
-                        ev,
-                        &mut term_ev_rx,
-                        &mut app,
-                        &mut ui,
-                        &mut loop_state,
-                    )
-                    .await,
-                    LoopStep::Quit
-                ) {
-                    should_quit = true;
-                    break;
-                }
-                if invalidates || LayoutSnapshot::capture(&app, &ui) != before {
-                    need_redraw = true;
-                    break;
-                }
-            }
-            if should_quit || need_redraw || !progressed {
-                break;
-            }
+            break;
         }
         if need_redraw {
             force_immediate_draw = true;
         }
-        if should_quit {
-            break;
-        }
     }
 
-    if let Some(Overlay::OnenoteForm(form)) = ui.overlays.last() {
-        if let Some((key, entry)) = form.draft_entry_snapshot() {
-            app.save_draft_entry(key, entry);
-        }
-    } else if let Some(ed) = ui.inline_editor.as_ref() {
-        if ed.dirty {
-            app.save_draft(
-                format!("inline:{}", ed.page_key),
-                ed.page_title.clone(),
-                ed.composer.text().to_string(),
-            );
-        }
-    }
+    save_exit_drafts(&mut app, &ui);
     app.html_server.shutdown();
     sync_ctrl.request(SyncCommand::Shutdown);
     event_reader.pause();

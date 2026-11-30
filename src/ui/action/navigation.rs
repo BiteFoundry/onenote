@@ -9,6 +9,154 @@ use crate::ui::app::{AppState, Focus, NarrowPane, UiState};
 use super::registry::{OnenoteActionScope, ONENOTE_ACTIONS};
 use super::{dispatch, Action};
 
+fn step_focus_selection(app: &mut AppState, ui: &mut UiState, up: bool) {
+    match ui.focus {
+        Focus::Nav => move_notebook_selection(app, ui, if up { -1 } else { 1 }),
+        Focus::Pages => move_page_selection(app, ui, if up { -1 } else { 1 }),
+        Focus::Canvas => {
+            if up {
+                if ui.onenote_selected_block > 0 {
+                    ui.onenote_selected_block -= 1;
+                    ui.onenote_follow_selection = true;
+                } else {
+                    ui.onenote_scroll = ui.onenote_scroll.saturating_sub(3);
+                }
+            } else {
+                let block_count = app
+                    .active_page_detail()
+                    .map(|d| d.blocks.len())
+                    .unwrap_or(0);
+                if block_count > 0 && ui.onenote_selected_block + 1 < block_count {
+                    ui.onenote_selected_block += 1;
+                    ui.onenote_follow_selection = true;
+                } else {
+                    ui.onenote_scroll = ui.onenote_scroll.saturating_add(3);
+                }
+            }
+        }
+        Focus::Overlay => {}
+    }
+}
+
+fn jump_focus_edge(app: &mut AppState, ui: &mut UiState, to_bottom: bool) {
+    match ui.focus {
+        Focus::Nav => {
+            let item = if to_bottom {
+                app.notebooks.last()
+            } else {
+                app.notebooks.first()
+            };
+            if let Some(nb) = item {
+                let key = nb.notebook_key.clone();
+                if app.active_notebook_key.as_deref() != Some(key.as_str()) {
+                    app.select_notebook(key, ui);
+                }
+            }
+        }
+        Focus::Pages => {
+            let item = if to_bottom {
+                app.pages.last()
+            } else {
+                app.pages.first()
+            };
+            if let Some(page) = item {
+                let key = page.page_key.clone();
+                if app.active_page_key.as_deref() != Some(key.as_str()) {
+                    app.select_page(key, ui);
+                }
+            }
+        }
+        Focus::Canvas | Focus::Overlay => {
+            if to_bottom {
+                let block_count = app
+                    .active_page_detail()
+                    .map(|d| d.blocks.len())
+                    .unwrap_or(0);
+                ui.onenote_selected_block = block_count.saturating_sub(1);
+                ui.onenote_follow_selection = true;
+            } else {
+                ui.onenote_scroll = 0;
+                ui.onenote_selected_block = 0;
+                ui.onenote_follow_selection = false;
+            }
+        }
+    }
+}
+
+fn dispatch_activate(app: &mut AppState, ui: &mut UiState) -> bool {
+    match ui.focus {
+        Focus::Nav => {
+            ui.focus = Focus::Pages;
+            ui.narrow_pane = NarrowPane::Pages;
+            false
+        }
+        Focus::Pages => {
+            ui.focus = Focus::Canvas;
+            ui.narrow_pane = NarrowPane::Canvas;
+            if let Some(pk) = app.active_page_key.clone() {
+                app.request_page_detail(pk);
+            }
+            if app.active_page_detail().is_some() {
+                app.open_inline_editor(ui, None);
+            }
+            false
+        }
+        Focus::Canvas => {
+            // Activate on a todo block toggles it; on an image block opens image preview; otherwise edits inline
+            if let Some(detail) = app.active_page_detail() {
+                if let Some(blk) = detail.blocks.get(ui.onenote_selected_block) {
+                    if blk.tag.as_ref().is_some_and(|t| t.is_todo()) {
+                        let idx = ui.onenote_selected_block;
+                        app.spawn_toggle_todo(idx, ui);
+                        return false;
+                    }
+                    if let crate::models::OnenoteBlockKind::Image { resource_index, .. } = blk.kind
+                    {
+                        return dispatch(Action::OpenImagePreviewAt(resource_index), app, ui);
+                    }
+                    if let crate::models::OnenoteBlockKind::Attachment {
+                        resource_index,
+                        ref name,
+                        ref mime_type,
+                        ..
+                    } = blk.kind
+                    {
+                        if crate::ui::app::is_markup_resource_meta(Some(mime_type), Some(name)) {
+                            return dispatch(Action::OpenHtmlResource(resource_index), app, ui);
+                        }
+                        app.spawn_download_resource(resource_index, ui);
+                        return false;
+                    }
+                }
+            }
+            app.open_inline_editor(ui, Some(ui.onenote_selected_block));
+            false
+        }
+        Focus::Overlay => false,
+    }
+}
+
+fn cycle_active_section(app: &mut AppState, ui: &mut UiState, forward: bool) {
+    let secs: Vec<String> = app
+        .sections_for_active_notebook()
+        .into_iter()
+        .map(|s| s.section_key.clone())
+        .collect();
+    if secs.len() > 1 {
+        let cur = app
+            .active_section_key
+            .as_deref()
+            .and_then(|k| secs.iter().position(|s| s == k))
+            .unwrap_or(0);
+        let next = if forward {
+            (cur + 1) % secs.len()
+        } else {
+            (cur + secs.len() - 1) % secs.len()
+        };
+        app.select_section(secs[next].clone(), ui);
+    }
+}
+
 pub(super) fn try_dispatch(
     action: Action,
     app: &mut AppState,
@@ -129,39 +277,11 @@ pub(super) fn try_dispatch(
             Ok(false)
         }
         Action::MoveUp | Action::CursorUp => {
-            match ui.focus {
-                Focus::Nav => move_notebook_selection(app, ui, -1),
-                Focus::Pages => move_page_selection(app, ui, -1),
-                Focus::Canvas => {
-                    if ui.onenote_selected_block > 0 {
-                        ui.onenote_selected_block -= 1;
-                        ui.onenote_follow_selection = true;
-                    } else {
-                        ui.onenote_scroll = ui.onenote_scroll.saturating_sub(3);
-                    }
-                }
-                Focus::Overlay => {}
-            }
+            step_focus_selection(app, ui, true);
             Ok(false)
         }
         Action::MoveDown | Action::CursorDown => {
-            match ui.focus {
-                Focus::Nav => move_notebook_selection(app, ui, 1),
-                Focus::Pages => move_page_selection(app, ui, 1),
-                Focus::Canvas => {
-                    let block_count = app
-                        .active_page_detail()
-                        .map(|d| d.blocks.len())
-                        .unwrap_or(0);
-                    if block_count > 0 && ui.onenote_selected_block + 1 < block_count {
-                        ui.onenote_selected_block += 1;
-                        ui.onenote_follow_selection = true;
-                    } else {
-                        ui.onenote_scroll = ui.onenote_scroll.saturating_add(3);
-                    }
-                }
-                Focus::Overlay => {}
-            }
+            step_focus_selection(app, ui, false);
             Ok(false)
         }
         Action::PageUp => {
@@ -187,124 +307,14 @@ pub(super) fn try_dispatch(
             Ok(false)
         }
         Action::ScrollTop => {
-            match ui.focus {
-                Focus::Nav => {
-                    if let Some(first) = app.notebooks.first() {
-                        let key = first.notebook_key.clone();
-                        if app.active_notebook_key.as_deref() != Some(key.as_str()) {
-                            app.select_notebook(key, ui);
-                        }
-                    }
-                }
-                Focus::Pages => {
-                    if let Some(first) = app.pages.first() {
-                        let key = first.page_key.clone();
-                        if app.active_page_key.as_deref() != Some(key.as_str()) {
-                            app.select_page(key, ui);
-                        }
-                    }
-                }
-                Focus::Canvas | Focus::Overlay => {
-                    ui.onenote_scroll = 0;
-                    ui.onenote_selected_block = 0;
-                    ui.onenote_follow_selection = false;
-                }
-            }
+            jump_focus_edge(app, ui, false);
             Ok(false)
         }
         Action::ScrollBottom => {
-            match ui.focus {
-                Focus::Nav => {
-                    if let Some(last) = app.notebooks.last() {
-                        let key = last.notebook_key.clone();
-                        if app.active_notebook_key.as_deref() != Some(key.as_str()) {
-                            app.select_notebook(key, ui);
-                        }
-                    }
-                }
-                Focus::Pages => {
-                    if let Some(last) = app.pages.last() {
-                        let key = last.page_key.clone();
-                        if app.active_page_key.as_deref() != Some(key.as_str()) {
-                            app.select_page(key, ui);
-                        }
-                    }
-                }
-                Focus::Canvas | Focus::Overlay => {
-                    let block_count = app
-                        .active_page_detail()
-                        .map(|d| d.blocks.len())
-                        .unwrap_or(0);
-                    ui.onenote_selected_block = block_count.saturating_sub(1);
-                    ui.onenote_follow_selection = true;
-                }
-            }
+            jump_focus_edge(app, ui, true);
             Ok(false)
         }
-        Action::Activate => {
-            match ui.focus {
-                Focus::Nav => {
-                    ui.focus = Focus::Pages;
-                    ui.narrow_pane = NarrowPane::Pages;
-                }
-                Focus::Pages => {
-                    ui.focus = Focus::Canvas;
-                    ui.narrow_pane = NarrowPane::Canvas;
-                    if let Some(pk) = app.active_page_key.clone() {
-                        app.request_page_detail(pk);
-                    }
-                    if app.active_page_detail().is_some() {
-                        app.open_inline_editor(ui, None);
-                    }
-                }
-                Focus::Canvas => {
-                    // Activate on a todo block toggles it; on an image block opens image preview; otherwise edits inline
-                    if let Some(detail) = app.active_page_detail() {
-                        if let Some(blk) = detail.blocks.get(ui.onenote_selected_block) {
-                            if blk.tag.as_ref().is_some_and(|t| t.is_todo()) {
-                                let idx = ui.onenote_selected_block;
-                                app.spawn_toggle_todo(idx, ui);
-                                return Ok(false);
-                            }
-                            if let crate::models::OnenoteBlockKind::Image {
-                                resource_index, ..
-                            } = blk.kind
-                            {
-                                return Ok(dispatch(
-                                    Action::OpenImagePreviewAt(resource_index),
-                                    app,
-                                    ui,
-                                ));
-                            }
-                            if let crate::models::OnenoteBlockKind::Attachment {
-                                resource_index,
-                                ref name,
-                                ref mime_type,
-                                ..
-                            } = blk.kind
-                            {
-                                if crate::ui::app::is_markup_resource_meta(
-                                    Some(mime_type),
-                                    Some(name),
-                                ) {
-                                    return Ok(dispatch(
-                                        Action::OpenHtmlResource(resource_index),
-                                        app,
-                                        ui,
-                                    ));
-                                }
-                                app.spawn_download_resource(resource_index, ui);
-                                return Ok(false);
-                            }
-                        }
-                    }
-                    app.open_inline_editor(ui, Some(ui.onenote_selected_block));
-                    return Ok(false);
-                }
-                Focus::Overlay => {}
-            }
-            Ok(false)
-        }
+        Action::Activate => Ok(dispatch_activate(app, ui)),
         Action::SelectNotebook(key) => {
             app.select_notebook(key, ui);
             Ok(false)
@@ -319,37 +329,11 @@ pub(super) fn try_dispatch(
             Ok(false)
         }
         Action::OnenoteNextSection => {
-            let secs: Vec<String> = app
-                .sections_for_active_notebook()
-                .into_iter()
-                .map(|s| s.section_key.clone())
-                .collect();
-            if secs.len() > 1 {
-                let cur = app
-                    .active_section_key
-                    .as_deref()
-                    .and_then(|k| secs.iter().position(|s| s == k))
-                    .unwrap_or(0);
-                let next = (cur + 1) % secs.len();
-                app.select_section(secs[next].clone(), ui);
-            }
+            cycle_active_section(app, ui, true);
             Ok(false)
         }
         Action::OnenotePrevSection => {
-            let secs: Vec<String> = app
-                .sections_for_active_notebook()
-                .into_iter()
-                .map(|s| s.section_key.clone())
-                .collect();
-            if secs.len() > 1 {
-                let cur = app
-                    .active_section_key
-                    .as_deref()
-                    .and_then(|k| secs.iter().position(|s| s == k))
-                    .unwrap_or(0);
-                let prev = (cur + secs.len() - 1) % secs.len();
-                app.select_section(secs[prev].clone(), ui);
-            }
+            cycle_active_section(app, ui, false);
             Ok(false)
         }
         other => Err(other),

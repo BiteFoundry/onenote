@@ -336,6 +336,126 @@ fn handle_theme_picker_click(col: u16, row: u16, app: &mut AppState, ui: &mut Ui
     false
 }
 
+fn handle_overlay_body_click(col: u16, row: u16, app: &mut AppState, ui: &mut UiState) -> bool {
+    if matches!(ui.overlays.last(), Some(Overlay::HtmlPreview(_))) {
+        let outcome = if let Some(Overlay::HtmlPreview(mut preview)) = ui.overlays.pop() {
+            let res = preview.handle_click(col, row, ui);
+            match &res {
+                OverlayOutcome::Close | OverlayOutcome::CloseAndDispatch(_) => {}
+                _ => ui.overlays.push(Overlay::HtmlPreview(preview)),
+            }
+            res
+        } else {
+            OverlayOutcome::Handled
+        };
+        if let OverlayOutcome::Dispatch(next) | OverlayOutcome::CloseAndDispatch(next) = outcome {
+            return dispatch_inner(next, app, ui);
+        }
+    } else if ui.modal_body_rect.width > 0 && ui.modal_body_rect.height > 0 {
+        ui.drag_selection
+            .on_down(ui.modal_body_rect, Position::new(col, row));
+    }
+    false
+}
+
+fn handle_button_click(btn: ButtonId, app: &mut AppState, ui: &mut UiState) -> bool {
+    if !matches!(
+        btn,
+        ButtonId::ConfirmOk
+            | ButtonId::ConfirmCancel
+            | ButtonId::FormSubmit
+            | ButtonId::FormCancel
+            | ButtonId::HtmlToggleRaw
+            | ButtonId::HtmlServeBrowser
+            | ButtonId::ImagePrev
+            | ButtonId::ImageNext
+            | ButtonId::ImageZoomOut
+            | ButtonId::ImageZoomIn
+            | ButtonId::ImageFit
+            | ButtonId::ImageProtocol
+            | ButtonId::MouseCaptureToggle
+    ) {
+        ui.overlays.clear();
+    }
+    match btn {
+        ButtonId::ConfirmOk => dispatch(Action::Input('Y'), app, ui),
+        ButtonId::ConfirmCancel => {
+            if matches!(ui.overlays.last(), Some(Overlay::HtmlPreview(_))) {
+                // `[✕ Esc]` closes HtmlPreview immediately even while editing an `<input>`.
+                ui.overlays.pop();
+                false
+            } else {
+                dispatch(Action::CloseOverlay, app, ui)
+            }
+        }
+        ButtonId::FormSubmit => {
+            if let Some(Overlay::OnenoteForm(ref mut form)) = ui.overlays.last_mut() {
+                form.focus_submit_button();
+            }
+            dispatch(Action::OverlaySubmit, app, ui)
+        }
+        ButtonId::FormCancel => {
+            if let Some(Overlay::OnenoteForm(ref mut form)) = ui.overlays.last_mut() {
+                form.focus_cancel_button();
+            }
+            dispatch(Action::CloseOverlay, app, ui)
+        }
+        ButtonId::InlineToggleMode => {
+            if let Some(ref mut ed) = ui.inline_editor {
+                ed.toggle_mode();
+            }
+            false
+        }
+        ButtonId::InlineSave => {
+            app.flush_inline_editor(ui, false);
+            false
+        }
+        ButtonId::InlineDone => {
+            app.flush_inline_editor(ui, true);
+            false
+        }
+        ButtonId::ImagePrev => dispatch(Action::CursorLeft, app, ui),
+        ButtonId::ImageNext => dispatch(Action::CursorRight, app, ui),
+        ButtonId::ImageZoomOut => dispatch(Action::Input('-'), app, ui),
+        ButtonId::ImageZoomIn => dispatch(Action::Input('+'), app, ui),
+        ButtonId::ImageFit => dispatch(Action::Input('0'), app, ui),
+        ButtonId::ImageProtocol => dispatch_inner(Action::CycleImageProtocol, app, ui),
+        ButtonId::MouseCaptureToggle => dispatch(Action::ToggleMouseCapture, app, ui),
+        ButtonId::ZoomToggle => dispatch(Action::ToggleZoom, app, ui),
+        ButtonId::HtmlPreview => dispatch(Action::OpenHtmlPreview, app, ui),
+        ButtonId::HtmlToggleRaw => {
+            if let Some(Overlay::HtmlPreview(ref mut preview)) = ui.overlays.last_mut() {
+                preview.toggle_raw_mode();
+            }
+            false
+        }
+        ButtonId::HtmlServeBrowser => dispatch_inner(Action::ServeHtmlPreviewInBrowser, app, ui),
+        ButtonId::Search => dispatch(Action::OpenSearch, app, ui),
+        ButtonId::CommandPalette => {
+            dispatch(Action::OpenOverlay(OverlayKind::CommandPalette), app, ui)
+        }
+        ButtonId::DensityToggle => dispatch(Action::ToggleDensity, app, ui),
+        ButtonId::Help => dispatch(Action::OpenOverlay(OverlayKind::Help), app, ui),
+        ButtonId::Settings => dispatch(Action::OpenOverlay(OverlayKind::Settings), app, ui),
+        ButtonId::Refresh => dispatch(Action::RefreshAll, app, ui),
+        ButtonId::OnenoteNewNotebook => dispatch(Action::OpenOnenoteCreateNotebook, app, ui),
+        ButtonId::OnenoteNewSection => dispatch(Action::OpenOnenoteCreateSection, app, ui),
+        ButtonId::OnenoteNewPage => dispatch(Action::OpenOnenoteCreatePage { level: 0 }, app, ui),
+        ButtonId::OnenoteAppend => dispatch(Action::OpenOnenoteAppend, app, ui),
+        ButtonId::OnenoteEditBlock => dispatch(Action::OpenOnenoteEditBlock, app, ui),
+        ButtonId::OnenoteToggleTodo => dispatch(Action::OnenoteToggleTodo(None), app, ui),
+        ButtonId::OnenoteDeletePage => dispatch(Action::ConfirmDeleteOnenotePage, app, ui),
+        ButtonId::OnenoteOpenWeb => dispatch(Action::OnenoteOpenWeb, app, ui),
+        ButtonId::OnenoteLinks => dispatch(Action::OpenLinkExtractor, app, ui),
+        ButtonId::OnenoteToggleHrefs => dispatch(Action::ToggleShowLinkUrls, app, ui),
+        ButtonId::Attachments => dispatch(Action::OpenOverlay(OverlayKind::Attachments), app, ui),
+        ButtonId::ImagePreview => dispatch(Action::OpenImagePreview, app, ui),
+        ButtonId::NarrowNotebooks => dispatch(Action::SetFocus(Focus::Nav), app, ui),
+        ButtonId::NarrowPages => dispatch(Action::SetFocus(Focus::Pages), app, ui),
+        ButtonId::NarrowCanvas => dispatch(Action::SetFocus(Focus::Canvas), app, ui),
+    }
+}
+
 fn handle_mouse_click(
     target: HitTarget,
     col: u16,
@@ -375,30 +495,7 @@ fn handle_mouse_click(
             false
         }
         HitTarget::OverlayBackdrop => dispatch(Action::CloseOverlay, app, ui),
-        HitTarget::OverlayBody => {
-            if matches!(ui.overlays.last(), Some(Overlay::HtmlPreview(_))) {
-                let outcome = if let Some(Overlay::HtmlPreview(mut preview)) = ui.overlays.pop() {
-                    let res = preview.handle_click(col, row, ui);
-                    match &res {
-                        OverlayOutcome::Close | OverlayOutcome::CloseAndDispatch(_) => {}
-                        _ => ui.overlays.push(Overlay::HtmlPreview(preview)),
-                    }
-                    res
-                } else {
-                    OverlayOutcome::Handled
-                };
-                match outcome {
-                    OverlayOutcome::Dispatch(next) | OverlayOutcome::CloseAndDispatch(next) => {
-                        return dispatch_inner(next, app, ui);
-                    }
-                    _ => {}
-                }
-            } else if ui.modal_body_rect.width > 0 && ui.modal_body_rect.height > 0 {
-                ui.drag_selection
-                    .on_down(ui.modal_body_rect, Position::new(col, row));
-            }
-            false
-        }
+        HitTarget::OverlayBody => handle_overlay_body_click(col, row, app, ui),
         HitTarget::OverlayItem { index } => {
             let is_form = matches!(ui.overlays.last(), Some(Overlay::OnenoteForm(_)));
             if let Some(top) = ui.overlays.last_mut() {
@@ -554,110 +651,6 @@ fn handle_mouse_click(
                 }
             }
         }
-        HitTarget::Button(btn) => {
-            if !matches!(
-                btn,
-                ButtonId::ConfirmOk
-                    | ButtonId::ConfirmCancel
-                    | ButtonId::FormSubmit
-                    | ButtonId::FormCancel
-                    | ButtonId::HtmlToggleRaw
-                    | ButtonId::HtmlServeBrowser
-                    | ButtonId::ImagePrev
-                    | ButtonId::ImageNext
-                    | ButtonId::ImageZoomOut
-                    | ButtonId::ImageZoomIn
-                    | ButtonId::ImageFit
-                    | ButtonId::ImageProtocol
-                    | ButtonId::MouseCaptureToggle
-            ) {
-                ui.overlays.clear();
-            }
-            match btn {
-                ButtonId::ConfirmOk => dispatch(Action::Input('Y'), app, ui),
-                ButtonId::ConfirmCancel => {
-                    if matches!(ui.overlays.last(), Some(Overlay::HtmlPreview(_))) {
-                        // `[✕ Esc]` closes HtmlPreview immediately even while editing an `<input>`.
-                        ui.overlays.pop();
-                        false
-                    } else {
-                        dispatch(Action::CloseOverlay, app, ui)
-                    }
-                }
-                ButtonId::FormSubmit => {
-                    if let Some(Overlay::OnenoteForm(ref mut form)) = ui.overlays.last_mut() {
-                        form.focus_submit_button();
-                    }
-                    dispatch(Action::OverlaySubmit, app, ui)
-                }
-                ButtonId::FormCancel => {
-                    if let Some(Overlay::OnenoteForm(ref mut form)) = ui.overlays.last_mut() {
-                        form.focus_cancel_button();
-                    }
-                    dispatch(Action::CloseOverlay, app, ui)
-                }
-                ButtonId::InlineToggleMode => {
-                    if let Some(ref mut ed) = ui.inline_editor {
-                        ed.toggle_mode();
-                    }
-                    false
-                }
-                ButtonId::InlineSave => {
-                    app.flush_inline_editor(ui, false);
-                    false
-                }
-                ButtonId::InlineDone => {
-                    app.flush_inline_editor(ui, true);
-                    false
-                }
-                ButtonId::ImagePrev => dispatch(Action::CursorLeft, app, ui),
-                ButtonId::ImageNext => dispatch(Action::CursorRight, app, ui),
-                ButtonId::ImageZoomOut => dispatch(Action::Input('-'), app, ui),
-                ButtonId::ImageZoomIn => dispatch(Action::Input('+'), app, ui),
-                ButtonId::ImageFit => dispatch(Action::Input('0'), app, ui),
-                ButtonId::ImageProtocol => dispatch_inner(Action::CycleImageProtocol, app, ui),
-                ButtonId::MouseCaptureToggle => dispatch(Action::ToggleMouseCapture, app, ui),
-                ButtonId::ZoomToggle => dispatch(Action::ToggleZoom, app, ui),
-                ButtonId::HtmlPreview => dispatch(Action::OpenHtmlPreview, app, ui),
-                ButtonId::HtmlToggleRaw => {
-                    if let Some(Overlay::HtmlPreview(ref mut preview)) = ui.overlays.last_mut() {
-                        preview.toggle_raw_mode();
-                    }
-                    false
-                }
-                ButtonId::HtmlServeBrowser => {
-                    dispatch_inner(Action::ServeHtmlPreviewInBrowser, app, ui)
-                }
-                ButtonId::Search => dispatch(Action::OpenSearch, app, ui),
-                ButtonId::CommandPalette => {
-                    dispatch(Action::OpenOverlay(OverlayKind::CommandPalette), app, ui)
-                }
-                ButtonId::DensityToggle => dispatch(Action::ToggleDensity, app, ui),
-                ButtonId::Help => dispatch(Action::OpenOverlay(OverlayKind::Help), app, ui),
-                ButtonId::Settings => dispatch(Action::OpenOverlay(OverlayKind::Settings), app, ui),
-                ButtonId::Refresh => dispatch(Action::RefreshAll, app, ui),
-                ButtonId::OnenoteNewNotebook => {
-                    dispatch(Action::OpenOnenoteCreateNotebook, app, ui)
-                }
-                ButtonId::OnenoteNewSection => dispatch(Action::OpenOnenoteCreateSection, app, ui),
-                ButtonId::OnenoteNewPage => {
-                    dispatch(Action::OpenOnenoteCreatePage { level: 0 }, app, ui)
-                }
-                ButtonId::OnenoteAppend => dispatch(Action::OpenOnenoteAppend, app, ui),
-                ButtonId::OnenoteEditBlock => dispatch(Action::OpenOnenoteEditBlock, app, ui),
-                ButtonId::OnenoteToggleTodo => dispatch(Action::OnenoteToggleTodo(None), app, ui),
-                ButtonId::OnenoteDeletePage => dispatch(Action::ConfirmDeleteOnenotePage, app, ui),
-                ButtonId::OnenoteOpenWeb => dispatch(Action::OnenoteOpenWeb, app, ui),
-                ButtonId::OnenoteLinks => dispatch(Action::OpenLinkExtractor, app, ui),
-                ButtonId::OnenoteToggleHrefs => dispatch(Action::ToggleShowLinkUrls, app, ui),
-                ButtonId::Attachments => {
-                    dispatch(Action::OpenOverlay(OverlayKind::Attachments), app, ui)
-                }
-                ButtonId::ImagePreview => dispatch(Action::OpenImagePreview, app, ui),
-                ButtonId::NarrowNotebooks => dispatch(Action::SetFocus(Focus::Nav), app, ui),
-                ButtonId::NarrowPages => dispatch(Action::SetFocus(Focus::Pages), app, ui),
-                ButtonId::NarrowCanvas => dispatch(Action::SetFocus(Focus::Canvas), app, ui),
-            }
-        }
+        HitTarget::Button(btn) => handle_button_click(btn, app, ui),
     }
 }

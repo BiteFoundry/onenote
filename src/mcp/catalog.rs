@@ -28,26 +28,7 @@ fn write_tool(
     )
 }
 
-/// Typed tool definitions exposed by `onenote mcp`.
-pub(super) fn tool_defs() -> Vec<McpToolDef> {
-    let update_schema = json!({
-        "type": "object",
-        "required": ["page"],
-        "properties": {
-            "page": { "type": "string", "description": "Page ID, page_key, or exact title from list_pages" },
-            "section": { "type": "string", "description": "Optional section name, Notebook/Section path, ID, or scoped key to narrow title lookup" },
-            "block_id": { "type": "string", "description": "Graph element_id from get_page(fields: [\"blocks\"]) (e.g. `p:{...}`)" },
-            "title": { "type": "string", "description": "New page title when renaming the page" },
-            "markdown": { "type": "string", "description": "Replacement Markdown for block_id or full page body" },
-            "replace_text": { "type": "string", "description": "Exact text to replace in block_id; provide with_text and omit markdown" },
-            "with_text": { "type": "string", "description": "New text for replace_text" },
-            "expected_content": { "type": "string", "description": "Baseline block/page content from prior read; aborts with conflict if remote changed" },
-            "force": { "type": "boolean", "description": "Override conflict check when true" },
-            "compact": { "type": "boolean", "default": true, "description": "Default true. Set false to include the full page object in the response." }
-        },
-        "additionalProperties": false
-    });
-
+fn read_tools() -> Vec<McpToolDef> {
     vec![
         read_tool(
             "whoami",
@@ -129,6 +110,11 @@ pub(super) fn tool_defs() -> Vec<McpToolDef> {
                 "additionalProperties": false
             }),
         ),
+    ]
+}
+
+fn hierarchy_write_tools() -> Vec<McpToolDef> {
+    vec![
         write_tool(
             "create_notebook",
             "Create Notebook",
@@ -223,6 +209,29 @@ pub(super) fn tool_defs() -> Vec<McpToolDef> {
                 "additionalProperties": false
             }),
         ),
+    ]
+}
+
+fn page_write_tools() -> Vec<McpToolDef> {
+    let update_schema = json!({
+        "type": "object",
+        "required": ["page"],
+        "properties": {
+            "page": { "type": "string", "description": "Page ID, page_key, or exact title from list_pages" },
+            "section": { "type": "string", "description": "Optional section name, Notebook/Section path, ID, or scoped key to narrow title lookup" },
+            "block_id": { "type": "string", "description": "Graph element_id from get_page(fields: [\"blocks\"]) (e.g. `p:{...}`)" },
+            "title": { "type": "string", "description": "New page title when renaming the page" },
+            "markdown": { "type": "string", "description": "Replacement Markdown for block_id or full page body" },
+            "replace_text": { "type": "string", "description": "Exact text to replace in block_id; provide with_text and omit markdown" },
+            "with_text": { "type": "string", "description": "New text for replace_text" },
+            "expected_content": { "type": "string", "description": "Baseline block/page content from prior read; aborts with conflict if remote changed" },
+            "force": { "type": "boolean", "description": "Override conflict check when true" },
+            "compact": { "type": "boolean", "default": true, "description": "Default true. Set false to include the full page object in the response." }
+        },
+        "additionalProperties": false
+    });
+
+    vec![
         write_tool(
             "create_page",
             "Create Page",
@@ -331,6 +340,11 @@ pub(super) fn tool_defs() -> Vec<McpToolDef> {
                 .with_idempotent(true)
                 .with_open_world(true),
         ),
+    ]
+}
+
+fn search_and_resource_tools() -> Vec<McpToolDef> {
+    vec![
         read_tool(
             "search_pages",
             "Search Cached Pages",
@@ -365,6 +379,15 @@ pub(super) fn tool_defs() -> Vec<McpToolDef> {
             }),
         ),
     ]
+}
+
+/// Typed tool definitions exposed by `onenote mcp`.
+pub(super) fn tool_defs() -> Vec<McpToolDef> {
+    let mut defs = read_tools();
+    defs.extend(hierarchy_write_tools());
+    defs.extend(page_write_tools());
+    defs.extend(search_and_resource_tools());
+    defs
 }
 
 /// Returns the JSON tool catalog exposed by MCP `tools/list`.

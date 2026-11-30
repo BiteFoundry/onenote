@@ -1,14 +1,147 @@
 //! OneNote create/append/edit/todo/delete mutations, file attachments, and inline editor commands.
 
+use std::path::Path;
+
 use crate::{
     parser,
     ui::{
         app::{AppState, UiState},
-        overlays::{onenote_form::OnenoteFormOverlay, Overlay},
+        overlays::{
+            onenote_form::{OnenoteFormMode, OnenoteFormOverlay},
+            Overlay,
+        },
     },
 };
 
 use super::Action;
+
+fn open_edit_block_form(app: &AppState, ui: &mut UiState) {
+    let Some(detail) = app.active_page_detail() else {
+        ui.warn("Open a OneNote page first");
+        return;
+    };
+    let idx = ui
+        .onenote_selected_block
+        .min(detail.blocks.len().saturating_sub(1));
+    let Some(blk) = detail.blocks.get(idx) else {
+        ui.warn("Selected block does not have an editable Graph element ID");
+        return;
+    };
+    let Some(eid) = blk.element_id.clone() else {
+        ui.warn("Selected block does not have an editable Graph element ID");
+        return;
+    };
+    let initial_md = parser::block_baseline_content(blk);
+    let mut form = OnenoteFormOverlay::edit_block(
+        detail.summary.page_key.clone(),
+        detail.summary.title.clone(),
+        eid.clone(),
+        idx,
+        initial_md,
+    );
+    let draft_key = format!("edit:{}:{eid}", detail.summary.page_key);
+    if let Some(draft) = app.drafts.get_note(&draft_key) {
+        form.body = draft.body.clone();
+        if let Some(saved_base) = draft.base_content.as_deref() {
+            if let OnenoteFormMode::EditBlock {
+                ref mut base_content,
+                ..
+            } = form.mode
+            {
+                *base_content = saved_base.to_string();
+            }
+            if !parser::block_matches_expected(blk, saved_base) {
+                form.error = Some(
+                    "Remote block changed since this draft was saved; review before saving."
+                        .to_string(),
+                );
+            }
+        }
+    }
+    ui.overlays.push(Overlay::onenote_form(form));
+}
+
+fn open_delete_page_confirm(app: &AppState, ui: &mut UiState) {
+    let Some(page) = app.active_page_summary() else {
+        return;
+    };
+    let page_title = if page.title.trim().is_empty() {
+        "(Untitled page)".to_string()
+    } else {
+        page.title.clone()
+    };
+    let section_name = page
+        .section_name
+        .clone()
+        .or_else(|| app.active_onenote_section().map(|s| s.display_name.clone()))
+        .unwrap_or_else(|| "Unknown section".to_string());
+    let notebook_name = page
+        .notebook_name
+        .clone()
+        .or_else(|| {
+            app.active_onenote_notebook()
+                .map(|n| n.display_name.clone())
+        })
+        .unwrap_or_else(|| "Unknown notebook".to_string());
+    ui.overlays.push(Overlay::confirm_destructive(
+        "Delete OneNote Page",
+        "Permanently delete this page from Microsoft OneNote. This cannot be undone.",
+        vec![
+            ("Page".to_string(), page_title),
+            ("Section".to_string(), section_name),
+            ("Notebook".to_string(), notebook_name),
+            (
+                "Action".to_string(),
+                "Delete page permanently from OneNote".to_string(),
+            ),
+        ],
+        Some(Action::DeleteOnenotePage),
+    ));
+}
+
+fn attach_form_file(path: &Path, ui: &mut UiState) {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    let is_image = matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp");
+    if let Some(Overlay::OnenoteForm(ref mut form)) = ui.overlays.last_mut() {
+        if is_image {
+            match crate::ops::load_inline_images_from_paths(std::slice::from_ref(
+                &path.to_path_buf(),
+            )) {
+                Ok(mut imgs) => {
+                    if let Some(img) = imgs.pop() {
+                        let name = img
+                            .file_name
+                            .clone()
+                            .unwrap_or_else(|| "image.png".to_string());
+                        form.attach_inline_image(img);
+                        ui.success(format!("Attached image '{name}'"));
+                    }
+                }
+                Err(err) => ui.error(format!("Failed to attach image: {err}")),
+            }
+        } else {
+            match std::fs::read_to_string(path) {
+                Ok(content) => {
+                    if !form.body.is_empty() && !form.body.ends_with('\n') {
+                        form.body.push('\n');
+                    }
+                    form.body.push_str(&content);
+                    ui.success(format!("Imported text from {}", path.display()));
+                }
+                Err(err) => ui.error(format!("Failed to read file: {err}")),
+            }
+        }
+    } else {
+        ui.info(format!(
+            "Selected file: {} (open a note form with `n` or `a` first to attach)",
+            path.display()
+        ));
+    }
+}
 
 pub(super) fn try_dispatch(
     action: Action,
@@ -73,47 +206,7 @@ pub(super) fn try_dispatch(
             Ok(false)
         }
         Action::OpenOnenoteEditBlock => {
-            if let Some(detail) = app.active_page_detail() {
-                let idx = ui
-                    .onenote_selected_block
-                    .min(detail.blocks.len().saturating_sub(1));
-                if let Some(blk) = detail.blocks.get(idx) {
-                    if let Some(eid) = blk.element_id.clone() {
-                        let initial_md = parser::block_baseline_content(blk);
-                        let mut form = OnenoteFormOverlay::edit_block(
-                            detail.summary.page_key.clone(),
-                            detail.summary.title.clone(),
-                            eid.clone(),
-                            idx,
-                            initial_md.clone(),
-                        );
-                        let draft_key = format!("edit:{}:{eid}", detail.summary.page_key);
-                        if let Some(draft) = app.drafts.get_note(&draft_key) {
-                            form.body = draft.body.clone();
-                            if let Some(saved_base) = draft.base_content.as_deref() {
-                                if let crate::ui::overlays::onenote_form::OnenoteFormMode::EditBlock {
-                                    ref mut base_content,
-                                    ..
-                                } = form.mode
-                                {
-                                    *base_content = saved_base.to_string();
-                                }
-                                if !parser::block_matches_expected(blk, saved_base) {
-                                    form.error = Some(
-                                        "Remote block changed since this draft was saved; review before saving."
-                                            .to_string(),
-                                    );
-                                }
-                            }
-                        }
-                        ui.overlays.push(Overlay::onenote_form(form));
-                        return Ok(false);
-                    }
-                }
-                ui.warn("Selected block does not have an editable Graph element ID");
-            } else {
-                ui.warn("Open a OneNote page first");
-            }
+            open_edit_block_form(app, ui);
             Ok(false)
         }
         Action::OnenoteCreateNotebook { name } => {
@@ -157,40 +250,7 @@ pub(super) fn try_dispatch(
             Ok(false)
         }
         Action::ConfirmDeleteOnenotePage => {
-            if let Some(page) = app.active_page_summary() {
-                let page_title = if page.title.trim().is_empty() {
-                    "(Untitled page)".to_string()
-                } else {
-                    page.title.clone()
-                };
-                let section_name = page
-                    .section_name
-                    .clone()
-                    .or_else(|| app.active_onenote_section().map(|s| s.display_name.clone()))
-                    .unwrap_or_else(|| "Unknown section".to_string());
-                let notebook_name = page
-                    .notebook_name
-                    .clone()
-                    .or_else(|| {
-                        app.active_onenote_notebook()
-                            .map(|n| n.display_name.clone())
-                    })
-                    .unwrap_or_else(|| "Unknown notebook".to_string());
-                ui.overlays.push(Overlay::confirm_destructive(
-                    "Delete OneNote Page",
-                    "Permanently delete this page from Microsoft OneNote. This cannot be undone.",
-                    vec![
-                        ("Page".to_string(), page_title),
-                        ("Section".to_string(), section_name),
-                        ("Notebook".to_string(), notebook_name),
-                        (
-                            "Action".to_string(),
-                            "Delete page permanently from OneNote".to_string(),
-                        ),
-                    ],
-                    Some(Action::DeleteOnenotePage),
-                ));
-            }
+            open_delete_page_confirm(app, ui);
             Ok(false)
         }
         Action::DeleteOnenotePage => {
@@ -198,45 +258,7 @@ pub(super) fn try_dispatch(
             Ok(false)
         }
         Action::AttachFormFile(path) => {
-            let ext = path
-                .extension()
-                .and_then(|e| e.to_str())
-                .map(|s| s.to_ascii_lowercase())
-                .unwrap_or_default();
-            let is_image = matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp");
-            if let Some(Overlay::OnenoteForm(ref mut form)) = ui.overlays.last_mut() {
-                if is_image {
-                    match crate::ops::load_inline_images_from_paths(std::slice::from_ref(&path)) {
-                        Ok(mut imgs) => {
-                            if let Some(img) = imgs.pop() {
-                                let name = img
-                                    .file_name
-                                    .clone()
-                                    .unwrap_or_else(|| "image.png".to_string());
-                                form.attach_inline_image(img);
-                                ui.success(format!("Attached image '{name}'"));
-                            }
-                        }
-                        Err(err) => ui.error(format!("Failed to attach image: {err}")),
-                    }
-                } else {
-                    match std::fs::read_to_string(&path) {
-                        Ok(content) => {
-                            if !form.body.is_empty() && !form.body.ends_with('\n') {
-                                form.body.push('\n');
-                            }
-                            form.body.push_str(&content);
-                            ui.success(format!("Imported text from {}", path.display()));
-                        }
-                        Err(err) => ui.error(format!("Failed to read file: {err}")),
-                    }
-                }
-            } else {
-                ui.info(format!(
-                    "Selected file: {} (open a note form with `n` or `a` first to attach)",
-                    path.display()
-                ));
-            }
+            attach_form_file(&path, ui);
             Ok(false)
         }
         Action::RequestExternalEditor => {
