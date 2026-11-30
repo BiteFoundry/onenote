@@ -30,7 +30,9 @@ If installed via `npx`:
 }
 ```
 
-## Available Tools
+## Available Tools (20)
+
+Exposes **18 cross-platform** tools plus **2 Windows-only** desktop COM tools (`desktop_rename_section`, `desktop_set_page_level`).
 
 | Tool | Description | Key Parameters |
 | --- | --- | --- |
@@ -43,12 +45,13 @@ If installed via `npx`:
 | `rename_notebook` | Rename a OneNote notebook package by explicit storage IDs | `drive_id`, `item_id`, `name` (all required) |
 | `create_section` | Create a new section inside a notebook | `notebook` (required), `name` (required) |
 | `rename_section` | Rename a section under `/me/onenote` and verify its ID and parents | `section` (required section ID or `me\|ID`), `name` (required) |
-| `desktop_rename_section` | Rename an existing section in OneNote for Windows | `section_id`, `name` (both required) |
-| `desktop_set_page_level` | Set the indentation of an existing page in OneNote for Windows | `page_id`, `level` (both required, level 0–2) |
+| `desktop_rename_section` | Rename an existing section in OneNote for Windows (Windows only) | `section_id`, `name` (both required) |
+| `desktop_set_page_level` | Set the indentation of an existing page in OneNote for Windows (Windows only) | `page_id`, `level` (both required, level 0–2) |
 | `create_page` | Create a top-level OneNote page from Markdown and local images | `section` (required), `title` (required), `markdown?`, `level?` (0), `image_paths?` |
 | `copy_page` | Copy an existing page through Graph and verify its destination and new ID | `page`, `section` (IDs or scoped keys, both required), `operation_url?`, `wait_seconds?` |
 | `append_page` | Append Markdown and local images to the primary page region | `page` (required), `section?`, `markdown` (required), `image_paths?`, `compact?` |
-| `update_block`, `update_page` | Replace a block, edit its text, or update the page title/body | `page` (required), `section?`, `block_id?`, `title?`, `markdown?`, `replace_text?`, `with_text?`, `expected_content?`, `force?`, `compact?` |
+| `update_block` | Replace a block, edit its text, or update the page title/body | `page` (required), `section?`, `block_id?`, `title?`, `markdown?`, `replace_text?`, `with_text?`, `expected_content?`, `force?`, `compact?` |
+| `update_page` | Alias for `update_block` (update page title/body or replace/edit a block) | `page` (required), `section?`, `block_id?`, `title?`, `markdown?`, `replace_text?`, `with_text?`, `expected_content?`, `force?`, `compact?` |
 | `toggle_todo` | Set or toggle a checkbox by element ID or zero-based index | `page` (required), `section?`, `block_id?`, `todo_index?`, `completed?`, `expected_content?`, `force?`, `compact?` |
 | `delete_page` | Permanently delete a OneNote page | `page` (required), `section?`, `confirm: true` (required) |
 | `search_pages` | Full-text search across locally cached OneNote pages (SQLite FTS5) | `query` (required), `section?`, `limit?`, `cursor?`, `refresh?` |

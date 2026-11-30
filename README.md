@@ -10,7 +10,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-3fb950?style=flat-square)](LICENSE)
 [![BiteFoundry/onenote MCP server](https://glama.ai/mcp/servers/BiteFoundry/onenote/badges/score.svg)](https://glama.ai/mcp/servers/BiteFoundry/onenote)
 
-[BiteFoundry](https://bitefoundry.dev/#app-onenote) · [Latest release notes](https://github.com/BiteFoundry/onenote/releases/latest)
+[BiteFoundry](https://bitefoundry.dev/#app-onenote) · [Engineering Design](docs/design.md) · [Latest release notes](https://github.com/BiteFoundry/onenote/releases/latest)
 
 <br />
 
@@ -31,7 +31,7 @@
 | **Minimal-Chrome 3-Pane TUI** | Personal and Teams/Group notebooks, colored section ribbon, nested subpages (`level 0/1/2`), bidirectional XHTML ↔ Markdown canvas, surgical `data-id` `PATCH` edits, optimistic to-do toggles, Link Extractor (`u`), File Picker with `zoxide` (`Ctrl+F`), and a **Live-Preview Theme Picker (`Ctrl+T` / `T`)** across **14 built-in themes** (including Terminal Inherit `default`) plus drop-in custom `.toml` themes. |
 | **High-Res Terminal Images** | Inline thumbnails & fullscreen HD previews (`v` / `Alt+v`) with 80ms protocol probing for **Kitty**, **iTerm2**, **Sixel** (Floyd-Steinberg dithering), and **24-bit Unicode Half-Blocks** + `Ctrl+V` clipboard PNG upload. |
 | **Local SQLite FTS5 + IPC Daemon** | WAL-mode SQLite cache with 4-reader pool, trigram full-text search (`/`), persistent `DraftStore`, and a shared background sync daemon (`onenote daemon start`). |
-| **4-in-1 Agent Interface** | Interactive **TUI** (`onenote`), scriptable `--json` **CLI**, local **HTTP JSON API** (`onenote serve`, port `8793`), and stdio **MCP Server** (`onenote mcp`). |
+| **4-in-1 Agent Interface** | Interactive **TUI** (`onenote`), scriptable `--json` / `-p` (`--print`) / `--pager` **CLI**, local **HTTP JSON API** (`onenote serve`, `127.0.0.1:8793`), and stdio **MCP Server** (`onenote mcp`, 20 tools: 18 cross-platform + 2 Windows). |
 
 ---
 
@@ -113,32 +113,53 @@ A certificate from an unknown issuer produces a `TLS certificate was not trusted
 
 ## Keybindings Cheat Sheet
 
+Press `?` inside the TUI to open the live Keyboard Shortcuts overlay (generated from the same `ONENOTE_ACTIONS` registry as `which-key` leader popups and the Command Palette).
+
+### Navigation & Go (`g` `which-key` leader)
+
 | Key | Action |
 | --- | --- |
-| `Tab` / `Shift+Tab` | Cycle focus (Notebooks → Pages → Note Canvas) |
+| `Ctrl+P / Ctrl+K` | Command Palette & Omni-Switcher |
+| `1-3 / Tab` / `Shift+Tab` | Switch pane focus (Notebooks → Pages → Note Canvas) |
+| `g n` / `g p` / `g r` | Go to Notebooks sidebar / Pages list / Note Canvas (`which-key` `g` leader) |
+| `g g` / `G` | Jump to top / bottom |
 | `j` / `k` · `↑` / `↓` | Navigate notebooks, pages, subpages, or blocks |
-| `[` / `]` | Switch to previous / next section tab |
-| `n` | Create a page (Markdown + `Ctrl+V` PNG) |
-| `a` / `e` | Append Markdown block / surgically edit selected block |
-| `Space` / `x` | Toggle selected To-Do checkbox (`data-tag="to-do:completed"`) |
-| `B` / `S` / `D` | Create notebook / create section / delete page |
-| `u` / `h` | Open Link Extractor modal / toggle inline `href` URLs |
-| `v` / `o` / `y` | HD image preview / open in browser / copy page Markdown |
-| `Ctrl+F` | Interactive File Picker (`z` for `zoxide` directory jump) |
+| `[` / `]` | Previous / next section tab |
 | `/` | Instant full-text search across cached pages (SQLite FTS5) |
-| `Ctrl+P` / `Ctrl+K` | Unified Command Palette & Omni-Switcher |
-| `.` / Right-click | Context Menu |
-| `Ctrl+T` / `T` | **Live-Preview Theme Picker** (14 built-in + custom `.toml` themes, `/` filter, `Esc` revert) |
-| `Ctrl+,` / `Ctrl+B` / `?` | Settings / Toggle sidebar / Keyboard shortcuts help |
+
+### Preview Scroll & Yank (`y` `which-key` leader)
+
+| Key | Action |
+| --- | --- |
+| `y m` / `y y` | Copy page Markdown (`which-key` `y` leader) |
+| `y l` / `y i` | Copy web link URL / copy page ID |
+| `J` / `K` | Scroll page preview down / up 3 lines from list panes |
+| `Ctrl+D` / `Ctrl+U` | Scroll page preview half-page down / up (`Ctrl+D` toggles Cozy/Compact density on Canvas) |
+
+### Authoring, Reader & Workspace
+
+| Key | Action |
+| --- | --- |
+| `n` / `a` / `e / i` | New OneNote page / append Markdown block / edit selected block inline |
+| `Space / x` | Toggle selected To-Do checkbox (`data-tag="to-do:completed"`) |
+| `B` / `S` / `D / Del` | New notebook / new section / delete active page (`Shift+Y` destructive confirm) |
+| `o` / `Ctrl+E` | Open active page in browser / open external `$EDITOR` |
+| `u` / `h` / `H` | Extract links modal / toggle inline `href` URLs / inspect interactive page HTML |
+| `v / Alt+v` / `A` | Preview embedded images (HD) / open Page Resources & Attachments |
+| `Ctrl+F` / `.` | Interactive File Picker (`zoxide` jump) / Context Menu (or Right-click) |
+| `z` / `Ctrl+B` | Toggle pane zoom / toggle left sidebar |
+| `Ctrl+T / T` | **Live-Preview Theme Picker** (14 built-in + custom `.toml` themes, `/` filter, `Esc` revert) |
+| `r / F5` / `Ctrl+,` / `?` / `Ctrl+Q` | Sync & refresh all / Settings / Keyboard shortcuts help / Quit OneNote |
 
 ### Themes & Customization
 
-Press `Ctrl+T` or `T` inside the TUI to browse **14 built-in themes** with live preview (`default` Terminal Inherit, `midnight-dark`, `obsidian-dark`, `daylight-light`, `warm-paper`, `catppuccin-mocha`, `catppuccin-latte`, `tokyo-night`, `gruvbox-dark`, `gruvbox-light`, `nord`, `dracula`, `everforest-dark`, `rose-pine`), plus `ANSI 256/16` and `NO_COLOR`.
+Press `Ctrl+T / T` inside the TUI to browse **14 built-in themes** with live preview (`default` Terminal Inherit, `midnight-dark`, `obsidian-dark`, `daylight-light`, `warm-paper`, `catppuccin-mocha`, `catppuccin-latte`, `tokyo-night`, `gruvbox-dark`, `gruvbox-light`, `nord`, `dracula`, `everforest-dark`, `rose-pine`), plus `ANSI 256/16` and `NO_COLOR`.
 
 ```sh
-# Override theme for a single session
+# Override theme for a single session, or force pure 7-bit ASCII glyphs
 onenote --theme catppuccin-mocha
-onenote --theme default   # inherit terminal background & foreground
+onenote --theme default         # inherit terminal background & foreground
+onenote --no-nerd-fonts         # pure ASCII icons (also BITEFOUNDRY_ASCII=1 or TERM=dumb)
 ```
 
 Drop custom `.toml` theme files into `~/.config/onenote-cli/themes/*.toml` (or `~/.config/bitefoundry/themes/*.toml` to share across all BiteFoundry apps) — they appear automatically in the Theme Picker with a `[User]` badge.
@@ -151,17 +172,26 @@ Drop custom `.toml` theme files into `~/.config/onenote-cli/themes/*.toml` (or `
 
 ```sh
 onenote notebooks --json
+onenote sections "Acme Engineering" --json
+onenote create-section "Acme Engineering" "Architecture" --json
 onenote pages "Acme Engineering/Architecture" --json
 onenote rename-section 'me|SECTION_ID' --name 'Architecture Notes' --json
 onenote rename-notebook --drive-id DRIVE_ID --item-id ITEM_ID --name 'Engineering Notes' --json
 onenote read "Q4 Architecture RFC" --json
 onenote read "Q4 Architecture RFC" --json --full
+onenote read "Q4 Architecture RFC" -p          # styled ANSI output (--print; 0 ESC bytes with NO_COLOR=1)
+onenote read "Q4 Architecture RFC" --pager     # pipe styled ANSI output through $PAGER
 onenote copy-page 'me|PAGE_ID' --section 'me|SECTION_ID' --json
 onenote create "Architecture" --title "Release Notes" '## Shipped
 - [x] WAL pool' --json
 onenote check "Migration Cutover" --block-id 'p:m3' --done --json
 onenote search "canary" --json
+onenote resource "Q4 Architecture RFC" --index 0 --out ./downloads --json
+onenote preview-file ./diagram.png
+onenote sync --json
 ```
+
+Additional top-level commands: `login`, `logout`, `whoami`, `doctor`, `append`, `update`, `self-update`, `delete`, `daemon` (`start` / `status` / `stop` / `restart`), `tui`, `serve`, and `mcp` (plus `desktop-set-page-level` and `desktop-rename-section` on Windows). Global flags `--theme <THEME>` and `--no-nerd-fonts` apply across commands.
 
 `onenote read PAGE --json` returns compact Markdown and identifiers by default; pass `--full` for parsed blocks, raw XHTML, and resources. Passing an explicit `--format <fmt> --json` returns the full JSON page, and adding `--compact` selects the compact shape. Write commands (`append`, `update`, `check`) with `--json` return a compact summary (`ok`, `page_key`, `title`, `last_modified_at`, plus `block_id` / `completed` where applicable) by default; pass `--full` to include the full `page` object.
 
@@ -197,6 +227,8 @@ Full route reference & OpenAPI 3.1 spec: [docs/API.md](docs/API.md) · [docs/ope
 ### Model Context Protocol (`onenote mcp`)
 
 Add to Claude Desktop, Claude Code, Cursor, or Codex over stdio JSON-RPC 2.0.
+
+Exposes 20 Microsoft OneNote tools (18 cross-platform + 2 Windows): `whoami`, `list_notebooks`, `list_sections`, `list_pages`, `get_page`, `create_notebook`, `rename_notebook`, `create_section`, `rename_section`, `desktop_set_page_level`, `desktop_rename_section`, `create_page`, `copy_page`, `append_page`, `update_block`, `update_page`, `toggle_todo`, `delete_page`, `search_pages`, `download_resource`.
 
 ```json
 {
