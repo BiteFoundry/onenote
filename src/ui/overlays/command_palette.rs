@@ -123,7 +123,7 @@ impl CommandPalette {
                     Some((item.priority + 100, item))
                 } else if hay.contains(&needle) {
                     Some((item.priority + 50, item))
-                } else if fuzzy_subsequence(&hay, &needle) {
+                } else if bitefoundry_tui_chrome::modals::fuzzy_matches(&hay, &needle) {
                     Some((item.priority, item))
                 } else {
                     None
@@ -289,14 +289,4 @@ impl CommandPalette {
             );
         }
     }
-}
-
-fn fuzzy_subsequence(haystack: &str, needle: &str) -> bool {
-    let mut h_chars = haystack.chars();
-    for nc in needle.chars() {
-        if !h_chars.any(|hc| hc == nc) {
-            return false;
-        }
-    }
-    true
 }

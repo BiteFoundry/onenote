@@ -1,8 +1,6 @@
 //! Mouse click, right-click context menu, drag, hover, scrollbar, divider, and scroll wheel dispatching.
 
-use bitefoundry_tui_mouse::{
-    encode_osc52, encode_osc52_tmux, extract_selection_text, ScrollbarAction,
-};
+use bitefoundry_tui_mouse::{encode_osc52_auto, extract_selection_text};
 use ratatui::layout::Position;
 
 use crate::ui::{
@@ -38,26 +36,6 @@ fn apply_scrollbar_offset(id: ScrollbarId, offset: usize, ui: &mut UiState) {
         ScrollbarId::ImagePreview => {
             if let Some(Overlay::ImagePreview(preview)) = ui.overlays.last_mut() {
                 preview.scroll_y = offset.min(u16::MAX as usize) as u16;
-            }
-        }
-    }
-}
-
-fn current_scrollbar_offset(id: ScrollbarId, ui: &UiState) -> usize {
-    match id {
-        ScrollbarId::Canvas => {
-            if let Some(ref ed) = ui.inline_editor {
-                ed.scroll_offset
-            } else {
-                ui.onenote_scroll
-            }
-        }
-        ScrollbarId::PageList => ui.page_list_scroll.unwrap_or(0),
-        ScrollbarId::ImagePreview => {
-            if let Some(Overlay::ImagePreview(preview)) = ui.overlays.last() {
-                preview.scroll_y as usize
-            } else {
-                0
             }
         }
     }
@@ -126,12 +104,7 @@ pub(super) fn try_dispatch(
                     let text = extract_selection_text(buf, pane, anchor, cursor);
                     if !text.is_empty() {
                         let _ = composer::copy_to_clipboard(&text);
-                        let seq = if std::env::var_os("TMUX").is_some() {
-                            encode_osc52_tmux(&text)
-                        } else {
-                            encode_osc52(&text)
-                        };
-                        ui.pending_osc52 = Some(seq);
+                        ui.pending_osc52 = Some(encode_osc52_auto(&text));
                         let chars = text.chars().count();
                         ui.success(format!("Copied selection ({chars} chars)"));
                     }
@@ -396,24 +369,8 @@ fn handle_mouse_click(
         }
         HitTarget::Scrollbar { id, geom } => {
             ui.clicks.reset();
-            let cur = current_scrollbar_offset(id, ui);
-            match geom.click_action(row) {
-                ScrollbarAction::ThumbGrab { grab_offset } => {
-                    ui.scrollbar_drag.start(id, geom, grab_offset);
-                }
-                ScrollbarAction::PageUp => {
-                    apply_scrollbar_offset(id, cur.saturating_sub(geom.page_step()), ui);
-                }
-                ScrollbarAction::PageDown => {
-                    apply_scrollbar_offset(
-                        id,
-                        cur.saturating_add(geom.page_step()).min(geom.max_scroll()),
-                        ui,
-                    );
-                }
-                ScrollbarAction::JumpTo(offset) => {
-                    apply_scrollbar_offset(id, offset, ui);
-                }
+            if let Some(offset) = ui.scrollbar_drag.handle_click(id, geom, row) {
+                apply_scrollbar_offset(id, offset, ui);
             }
             false
         }

@@ -225,125 +225,66 @@ impl Overlay {
             Overlay::OnenoteForm(form) => form.handle(action),
             Overlay::ImagePreview(preview) => preview.handle(action),
             Overlay::HtmlPreview(html) => html.handle(action, ui),
-            Overlay::ThemePicker(picker) => match action {
-                Action::MoveUp | Action::CursorUp => {
-                    if let Some(entry) = picker.move_up() {
-                        OverlayOutcome::Dispatch(Action::PreviewThemeTokens(Box::new(
-                            entry.tokens.clone(),
-                        )))
-                    } else {
-                        OverlayOutcome::Handled
+            Overlay::ThemePicker(picker) => {
+                use bitefoundry_theme::ThemePickerOutcome;
+                use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+                let outcome = match action {
+                    Action::MoveUp | Action::CursorUp => {
+                        picker.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE))
                     }
-                }
-                Action::MoveDown | Action::CursorDown => {
-                    if let Some(entry) = picker.move_down() {
-                        OverlayOutcome::Dispatch(Action::PreviewThemeTokens(Box::new(
-                            entry.tokens.clone(),
-                        )))
-                    } else {
-                        OverlayOutcome::Handled
+                    Action::MoveDown | Action::CursorDown => {
+                        picker.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE))
                     }
-                }
-                Action::PageUp => {
-                    if let Some(entry) = picker.page_up(8) {
-                        OverlayOutcome::Dispatch(Action::PreviewThemeTokens(Box::new(
-                            entry.tokens.clone(),
-                        )))
-                    } else {
-                        OverlayOutcome::Handled
+                    Action::PageUp => {
+                        picker.handle_key(KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE))
                     }
-                }
-                Action::PageDown => {
-                    if let Some(entry) = picker.page_down(8) {
-                        OverlayOutcome::Dispatch(Action::PreviewThemeTokens(Box::new(
-                            entry.tokens.clone(),
-                        )))
-                    } else {
-                        OverlayOutcome::Handled
+                    Action::PageDown => {
+                        picker.handle_key(KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE))
                     }
-                }
-                Action::Input('k') if !picker.filter_active => {
-                    if let Some(entry) = picker.move_up() {
-                        OverlayOutcome::Dispatch(Action::PreviewThemeTokens(Box::new(
-                            entry.tokens.clone(),
-                        )))
-                    } else {
-                        OverlayOutcome::Handled
+                    Action::Input(ch) => {
+                        picker.handle_key(KeyEvent::new(KeyCode::Char(*ch), KeyModifiers::NONE))
                     }
-                }
-                Action::Input('j') if !picker.filter_active => {
-                    if let Some(entry) = picker.move_down() {
-                        OverlayOutcome::Dispatch(Action::PreviewThemeTokens(Box::new(
-                            entry.tokens.clone(),
-                        )))
-                    } else {
-                        OverlayOutcome::Handled
+                    Action::Paste(text) => picker.handle_paste(text),
+                    Action::Backspace => {
+                        picker.handle_key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE))
                     }
-                }
-                Action::Input('/') if !picker.filter_active => {
-                    picker.filter_active = true;
-                    OverlayOutcome::Handled
-                }
-                Action::Input(ch) if picker.filter_active => {
-                    if let Some(entry) = picker.push_filter_char(*ch) {
-                        OverlayOutcome::Dispatch(Action::PreviewThemeTokens(Box::new(
-                            entry.tokens.clone(),
-                        )))
-                    } else {
-                        OverlayOutcome::Handled
+                    Action::Activate | Action::OverlaySubmit => {
+                        picker.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
                     }
-                }
-                Action::Paste(text) if picker.filter_active => {
-                    for ch in text.chars().filter(|c| !matches!(c, '\r' | '\n')) {
-                        let _ = picker.push_filter_char(ch);
+                    Action::CloseOverlay => {
+                        picker.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE))
                     }
-                    if let Some(entry) = picker.selected_entry() {
-                        OverlayOutcome::Dispatch(Action::PreviewThemeTokens(Box::new(
-                            entry.tokens.clone(),
-                        )))
-                    } else {
-                        OverlayOutcome::Handled
-                    }
-                }
-                Action::Backspace if picker.filter_active || !picker.query.is_empty() => {
-                    if let Some(entry) = picker.pop_filter_char() {
-                        OverlayOutcome::Dispatch(Action::PreviewThemeTokens(Box::new(
-                            entry.tokens.clone(),
-                        )))
-                    } else {
-                        OverlayOutcome::Handled
-                    }
-                }
-                Action::Activate | Action::OverlaySubmit => {
-                    if let Some(entry) = picker.confirm() {
-                        OverlayOutcome::CloseAndDispatch(Action::ApplyTheme {
-                            id: entry.id.clone(),
-                            label: entry.label.clone(),
-                            tokens: Box::new(entry.tokens.clone()),
-                        })
-                    } else {
-                        OverlayOutcome::Handled
-                    }
-                }
-                Action::CloseOverlay => {
-                    if picker.filter_active || !picker.query.is_empty() {
-                        if let Some(entry) = picker.clear_filter() {
+                    Action::Quit | Action::QuitConfirm => return OverlayOutcome::NotHandled,
+                    _ => ThemePickerOutcome::None,
+                };
+                match outcome {
+                    ThemePickerOutcome::PreviewChanged(_) => picker
+                        .selected_entry()
+                        .map(|e| {
                             OverlayOutcome::Dispatch(Action::PreviewThemeTokens(Box::new(
-                                entry.tokens.clone(),
+                                e.tokens.clone(),
                             )))
-                        } else {
-                            OverlayOutcome::Handled
-                        }
-                    } else {
-                        let fallback = picker
-                            .original_entry()
-                            .map(|entry| Box::new(entry.tokens.clone()));
+                        })
+                        .unwrap_or(OverlayOutcome::Handled),
+                    ThemePickerOutcome::Confirmed(_) => picker
+                        .selected_entry()
+                        .map(|e| {
+                            OverlayOutcome::CloseAndDispatch(Action::ApplyTheme {
+                                id: e.id.clone(),
+                                label: e.label.clone(),
+                                tokens: Box::new(e.tokens.clone()),
+                            })
+                        })
+                        .unwrap_or(OverlayOutcome::Handled),
+                    ThemePickerOutcome::Cancelled { .. } => {
+                        let fallback = picker.original_entry().map(|e| Box::new(e.tokens.clone()));
                         OverlayOutcome::CloseAndDispatch(Action::RevertThemePreview(fallback))
                     }
+                    ThemePickerOutcome::FilterChanged | ThemePickerOutcome::None => {
+                        OverlayOutcome::Handled
+                    }
                 }
-                Action::Quit | Action::QuitConfirm => OverlayOutcome::NotHandled,
-                _ => OverlayOutcome::Handled,
-            },
+            }
             Overlay::Help(help) => match action {
                 Action::CloseOverlay | Action::Activate | Action::Input('q') => {
                     OverlayOutcome::Close

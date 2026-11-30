@@ -5,13 +5,8 @@
 
 use std::collections::HashMap;
 
-use ratatui::{
-    layout::Rect,
-    style::{Modifier, Style},
-    text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Paragraph},
-    Frame,
-};
+use bitefoundry_tui_chrome::modals::{render_list_modal, ListModalItem, ListModalState};
+use ratatui::{layout::Rect, Frame};
 use scraper::{Html, Selector};
 
 use crate::{
@@ -20,7 +15,7 @@ use crate::{
         action::Action,
         app::UiState,
         hitmap::{HitMap, HitTarget},
-        overlays::{centered_rect, OverlayOutcome},
+        overlays::OverlayOutcome,
     },
 };
 
@@ -113,101 +108,49 @@ impl LinkExtractorOverlay {
     }
 
     pub fn draw(&self, frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut HitMap) {
-        let theme = &ui.theme;
         hitmap.add(area, HitTarget::OverlayBackdrop);
-        let max_w = area.width.saturating_sub(6).clamp(36, 96);
-        let max_h = area.height.saturating_sub(4).clamp(9, 22);
-        let rect = centered_rect(area, max_w, max_h);
-        bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
-        hitmap.add(rect, HitTarget::OverlayBody);
-
         let title = format!(
-            " Links ({}) · {} · Enter Open · y Copy · Esc Close ",
+            "Links ({}) · {} · Enter Open · y Copy · Esc Close",
             self.links.len(),
             crate::ui::chrome::truncate_width(&self.context_title, 28)
         );
-        let block = Block::default()
-            .borders(Borders::ALL)
-            .border_type(BorderType::Rounded)
-            .style(Style::default().bg(theme.bg_elevated).fg(theme.fg))
-            .title(Line::from(Span::styled(
-                crate::ui::chrome::truncate_width(&title, rect.width.saturating_sub(2) as usize),
-                theme.title(true),
-            )))
-            .border_style(theme.border_style(true));
-        let inner = block.inner(rect);
-        frame.render_widget(block, rect);
-        if inner.width == 0 || inner.height == 0 {
-            return;
-        }
-
-        if self.links.is_empty() {
-            frame.render_widget(
-                Paragraph::new(Span::styled(
-                    "No links found on this page.",
-                    theme.muted_style(),
-                )),
-                inner,
-            );
-            return;
-        }
-
-        let visible_rows = inner.height.saturating_sub(1) as usize;
-        let selected = self.selected.min(self.links.len() - 1);
-        let offset = crate::ui::chrome::selection_offset(selected, visible_rows, self.links.len());
-
-        for (i, link) in self
+        let items: Vec<ListModalItem> = self
             .links
             .iter()
-            .skip(offset)
-            .take(visible_rows)
-            .enumerate()
-        {
-            let idx = offset + i;
-            let row_y = inner.y + i as u16;
-            let is_sel = idx == selected;
-            let row_style = if is_sel {
-                theme.selection()
-            } else {
-                Style::default().bg(theme.bg_elevated).fg(theme.fg)
-            };
-            let prefix = format!("{:>2}. ", idx + 1);
-            let label = crate::ui::chrome::truncate_width(&link.label, 30);
-            let avail_url = (inner.width as usize).saturating_sub(prefix.len() + label.len() + 4);
-            let url_disp = crate::ui::chrome::truncate_width(&link.url, avail_url);
-            let line = Line::from(vec![
-                Span::styled(prefix, row_style.add_modifier(Modifier::BOLD)),
-                Span::styled(label, row_style),
-                Span::styled("  ", row_style),
-                Span::styled(
-                    url_disp,
-                    if is_sel {
-                        row_style.add_modifier(Modifier::UNDERLINED)
-                    } else {
-                        Style::default().bg(theme.bg_elevated).fg(theme.accent_soft)
-                    },
-                ),
-            ]);
-            frame.render_widget(
-                Paragraph::new(line).style(row_style),
-                Rect::new(inner.x, row_y, inner.width, 1),
-            );
+            .map(|l| ListModalItem::new(&l.label, &l.url).with_detail(&l.url))
+            .collect();
+        let mut state = ListModalState::new(title, items)
+            .with_numbered(true)
+            .with_empty_message("No links found on this page.")
+            .with_footer_hint("j/k move · 1-9 jump · Enter open · y copy URL · Esc close");
+        state.selected = self.selected.min(self.links.len().saturating_sub(1));
+
+        let rect = render_list_modal(frame.buffer_mut(), area, &state, &ui.theme.styles);
+        if rect.width < 4 || rect.height < 3 {
+            return;
+        }
+        hitmap.add(rect, HitTarget::OverlayBody);
+
+        let inner_w = rect.width.saturating_sub(2);
+        let inner_h = rect.height.saturating_sub(2);
+        if inner_w == 0 || inner_h == 0 || self.links.is_empty() {
+            return;
+        }
+        let visible = usize::from(if inner_h >= 3 {
+            inner_h.saturating_sub(2)
+        } else {
+            inner_h
+        });
+        let skip =
+            bitefoundry_tui_chrome::selection_offset(state.selected, self.links.len(), visible, 0);
+        for (row_idx, idx) in (0..self.links.len()).skip(skip).take(visible).enumerate() {
             hitmap.add_line(
-                inner.x,
-                row_y,
-                inner.width,
+                rect.x + 1,
+                rect.y + 1 + row_idx as u16,
+                inner_w,
                 HitTarget::OverlayItem { index: idx },
             );
         }
-
-        let footer_y = inner.y + inner.height.saturating_sub(1);
-        frame.render_widget(
-            Paragraph::new(Span::styled(
-                "j/k move · 1-9 jump · Enter open in browser · y copy URL · Esc close",
-                theme.muted_style(),
-            )),
-            Rect::new(inner.x, footer_y, inner.width, 1),
-        );
     }
 }
 

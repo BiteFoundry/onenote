@@ -303,11 +303,8 @@ async fn test_html_preview_pill_shortcut_native_serving_and_click_outside() {
             panic!("expected HtmlPreview");
         };
         let theme = ui.theme.to_html_theme();
-        let ctrl = ov
-            .session
-            .render(ov.content_rect.width, &theme, false)
-            .controls[0]
-            .clone();
+        let width = ov.content_rect.width;
+        let ctrl = ov.session.render(width, &theme, false).controls[0].clone();
         (
             ov.content_rect.x + ctrl.col_start + 1,
             ov.content_rect.y + ctrl.line as u16,
@@ -1508,7 +1505,7 @@ fn test_theme_picker_live_preview_filter_confirm_esc_revert_and_cli_override() {
     assert_eq!(ui.theme_display_label(), "Nord");
     assert!(
         ui.toasts
-            .latest()
+            .current()
             .is_some_and(|t| t.message == "Theme saved: Nord"),
         "confirm should emit Theme saved toast"
     );
@@ -1933,7 +1930,7 @@ fn test_drag_selection_highlight_extract_osc52_and_toast() {
     assert!(osc.contains("]52;c;"));
     assert!(
         ui.toasts
-            .latest()
+            .current()
             .is_some_and(|t| t.message.starts_with("Copied selection (")),
         "expected Copied selection toast"
     );
@@ -2532,7 +2529,7 @@ fn wave_s2_destructive_delete_confirm_enforces_shift_y_and_korean_shift_yo() {
     dispatch(ko_shift_yo.unwrap(), &mut app, &mut ui);
     assert!(ui.overlays.is_empty());
     assert_eq!(
-        ui.toasts.latest().map(|t| t.message.as_str()),
+        ui.toasts.current().map(|t| t.message.as_str()),
         Some("confirmed")
     );
 }

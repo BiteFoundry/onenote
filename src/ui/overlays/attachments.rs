@@ -1,12 +1,7 @@
 //! Page Resources & Attachments tray overlay (`A`) for downloading or previewing embedded OneNote images and files.
 
-use ratatui::{
-    layout::Rect,
-    style::Style,
-    text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Paragraph},
-    Frame,
-};
+use bitefoundry_tui_chrome::modals::{render_list_modal, ListModalItem, ListModalState};
+use ratatui::{layout::Rect, Frame};
 
 use crate::{
     models::OnenotePageDetail,
@@ -14,7 +9,7 @@ use crate::{
         action::Action,
         app::UiState,
         hitmap::{HitMap, HitTarget},
-        overlays::{centered_rect, OverlayOutcome},
+        overlays::OverlayOutcome,
     },
 };
 
@@ -163,62 +158,44 @@ impl AttachmentsState {
         ui: &UiState,
         hitmap: &mut HitMap,
     ) {
-        let theme = &ui.theme;
         hitmap.add(area, HitTarget::OverlayBackdrop);
         let items = detail.map(rows_from_onenote_page).unwrap_or_default();
-        let rect = centered_rect(area, 72, (items.len() as u16 + 5).clamp(7, 20));
-        bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
+        let list_items: Vec<ListModalItem> = items
+            .iter()
+            .map(|row| ListModalItem::new(row.label(), ""))
+            .collect();
+        let title = format!(
+            "Page Resources ({}) · Enter/v Preview · d Download · Esc Close",
+            items.len()
+        );
+        let mut state = ListModalState::new(title, list_items)
+            .with_empty_message("No embedded images or attachments on this page.")
+            .with_footer_hint("[Enter/v] Preview   [d] Download   [Esc] Close");
+        state.selected = self.selected.min(items.len().saturating_sub(1));
+
+        let rect = render_list_modal(frame.buffer_mut(), area, &state, &ui.theme.styles);
+        if rect.width < 4 || rect.height < 3 {
+            return;
+        }
         hitmap.add(rect, HitTarget::OverlayBody);
 
-        let block = Block::default()
-            .borders(Borders::ALL)
-            .border_type(BorderType::Rounded)
-            .style(Style::default().bg(theme.bg_elevated).fg(theme.fg))
-            .title(Line::from(Span::styled(
-                format!(
-                    " Page Resources ({}) · Enter/v Preview · d Download · Esc Close ",
-                    items.len()
-                ),
-                theme.title(true),
-            )))
-            .border_style(theme.border_style(true));
-        let inner = block.inner(rect);
-        frame.render_widget(block, rect);
-        if inner.width == 0 || inner.height == 0 {
+        let inner_w = rect.width.saturating_sub(2);
+        let inner_h = rect.height.saturating_sub(2);
+        if inner_w == 0 || inner_h == 0 || items.is_empty() {
             return;
         }
-
-        if items.is_empty() {
-            frame.render_widget(
-                Paragraph::new(Span::styled(
-                    "No embedded images or attachments on this page.",
-                    theme.muted_style(),
-                )),
-                inner,
-            );
-            return;
-        }
-
-        let height = inner.height as usize;
-        let selected = self.selected.min(items.len() - 1);
-        let offset = crate::ui::chrome::selection_offset(selected, height, items.len());
-        for (row_idx, row) in items.iter().skip(offset).take(height).enumerate() {
-            let idx = offset + row_idx;
-            let y = inner.y + row_idx as u16;
-            let style = if idx == selected {
-                theme.selection()
-            } else {
-                Style::default().bg(theme.bg_elevated).fg(theme.fg)
-            };
-            let text = crate::ui::chrome::truncate_width(&row.label(), inner.width as usize);
-            frame.render_widget(
-                Paragraph::new(Span::styled(text, style)).style(style),
-                Rect::new(inner.x, y, inner.width, 1),
-            );
+        let visible = usize::from(if inner_h >= 3 {
+            inner_h.saturating_sub(2)
+        } else {
+            inner_h
+        });
+        let skip =
+            bitefoundry_tui_chrome::selection_offset(state.selected, items.len(), visible, 0);
+        for (row_idx, idx) in (0..items.len()).skip(skip).take(visible).enumerate() {
             hitmap.add_line(
-                inner.x,
-                y,
-                inner.width,
+                rect.x + 1,
+                rect.y + 1 + row_idx as u16,
+                inner_w,
                 HitTarget::OverlayItem { index: idx },
             );
         }

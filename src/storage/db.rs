@@ -1,53 +1,61 @@
-//! Standalone OneNote SQLite schema initialization, WAL pragmas, and FTS5 setup.
+//! Standalone OneNote SQLite schema initialization, WAL pragmas, and FTS5 setup
+//! backed by [`bitefoundry_sqlite`].
 
 use anyhow::{Context, Result};
+use bitefoundry_sqlite::{
+    apply_reader_pragmas, apply_writer_pragmas, ensure_fts5_table, set_user_version, table_exists,
+    user_version, FtsTokenizer, SqlitePoolConfig,
+};
 use rusqlite::Connection;
 
-const SCHEMA_USER_VERSION_UNICODE61: i32 = 72;
-const SCHEMA_USER_VERSION_TRIGRAM: i32 = 73;
+const SCHEMA_USER_VERSION_UNICODE61: i64 = 72;
+const SCHEMA_USER_VERSION_TRIGRAM: i64 = 73;
+
+const ONENOTE_FTS_COLUMNS: &[&str] = &[
+    "page_key UNINDEXED",
+    "section_key UNINDEXED",
+    "title",
+    "notebook_name",
+    "section_name",
+    "body_plain",
+];
 
 /// Initializes SQLite PRAGMAs, OneNote tables, indexes, and FTS5 virtual table.
 /// Returns `true` if `onenote_fts` uses the `trigram` tokenizer, `false` if using `unicode61`.
 pub fn init_connection(conn: &Connection, is_memory: bool) -> Result<bool> {
-    conn.set_prepared_statement_cache_capacity(64);
-    if !is_memory {
-        let _ = conn.execute_batch(
+    let cfg = SqlitePoolConfig::default();
+    if is_memory {
+        conn.set_prepared_statement_cache_capacity(cfg.stmt_cache_capacity);
+        conn.execute_batch(
             "
-            PRAGMA journal_mode = WAL;
-            PRAGMA journal_size_limit = 67108864;
+            PRAGMA synchronous = NORMAL;
+            PRAGMA foreign_keys = ON;
+            PRAGMA busy_timeout = 5000;
+            PRAGMA temp_store = MEMORY;
+            PRAGMA cache_size = -8000;
             ",
-        );
+        )
+        .context("Failed to configure SQLite PRAGMAs")?;
+    } else {
+        apply_writer_pragmas(conn, &cfg).context("Failed to configure SQLite PRAGMAs")?;
     }
-    conn.execute_batch(
-        "
-        PRAGMA synchronous = NORMAL;
-        PRAGMA foreign_keys = ON;
-        PRAGMA busy_timeout = 5000;
-        PRAGMA temp_store = MEMORY;
-        PRAGMA cache_size = -8000;
-        ",
-    )
-    .context("Failed to configure SQLite PRAGMAs")?;
 
-    let mut prev_user_version: i32 = 0;
+    let mut prev_user_version: i64 = 0;
     if !is_memory {
-        let _ = conn.execute_batch("PRAGMA mmap_size = 67108864;");
-        prev_user_version = conn
-            .query_row("PRAGMA user_version;", [], |row| row.get(0))
-            .unwrap_or(0);
+        prev_user_version = user_version(conn).unwrap_or(0);
         if prev_user_version == SCHEMA_USER_VERSION_TRIGRAM
             || prev_user_version == SCHEMA_USER_VERSION_UNICODE61
         {
-            let intact: bool = conn
-                .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='onenote_fts')
-                     AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='onenote_pages')
-                     AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='onenote_notebooks')
-                     AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_onenote_pages_section_order')",
-                    [],
-                    |row| row.get(0),
-                )
-                .unwrap_or(false);
+            let intact = table_exists(conn, "onenote_fts").unwrap_or(false)
+                && table_exists(conn, "onenote_pages").unwrap_or(false)
+                && table_exists(conn, "onenote_notebooks").unwrap_or(false)
+                && conn
+                    .query_row(
+                        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_onenote_pages_section_order')",
+                        [],
+                        |row| row.get::<_, bool>(0),
+                    )
+                    .unwrap_or(false);
             if intact {
                 return Ok(prev_user_version == SCHEMA_USER_VERSION_TRIGRAM);
             }
@@ -144,32 +152,9 @@ pub fn init_connection(conn: &Connection, is_memory: bool) -> Result<bool> {
     )
     .context("Failed to create OneNote SQLite schema")?;
 
-    let onenote_trigram = ensure_fts5_table(
-        conn,
-        "onenote_fts",
-        "
-        CREATE VIRTUAL TABLE IF NOT EXISTS onenote_fts USING fts5(
-            page_key UNINDEXED,
-            section_key UNINDEXED,
-            title,
-            notebook_name,
-            section_name,
-            body_plain,
-            tokenize='trigram'
-        );
-        ",
-        "
-        CREATE VIRTUAL TABLE IF NOT EXISTS onenote_fts USING fts5(
-            page_key UNINDEXED,
-            section_key UNINDEXED,
-            title,
-            notebook_name,
-            section_name,
-            body_plain,
-            tokenize='unicode61'
-        );
-        ",
-    )?;
+    let tokenizer = ensure_fts5_table(conn, "onenote_fts", ONENOTE_FTS_COLUMNS, None, None)
+        .context("Failed to create OneNote FTS5 virtual table")?;
+    let onenote_trigram = tokenizer == FtsTokenizer::Trigram;
 
     if !is_memory {
         // Safely migrate pre-v72 databases so `onenote_fts.rowid` matches `onenote_pages.rowid`
@@ -213,8 +198,7 @@ pub fn init_connection(conn: &Connection, is_memory: bool) -> Result<bool> {
         } else {
             SCHEMA_USER_VERSION_UNICODE61
         };
-        conn.execute_batch(&format!("PRAGMA user_version = {version};"))
-            .context("Failed to set SQLite user_version")?;
+        set_user_version(conn, version).context("Failed to set SQLite user_version")?;
     }
 
     Ok(onenote_trigram)
@@ -222,18 +206,11 @@ pub fn init_connection(conn: &Connection, is_memory: bool) -> Result<bool> {
 
 /// Configures a read-only WAL reader connection for concurrent UI reads.
 pub fn init_reader_connection(conn: &Connection) -> Result<()> {
-    conn.set_prepared_statement_cache_capacity(64);
-    conn.execute_batch(
-        "
-        PRAGMA query_only = ON;
-        PRAGMA busy_timeout = 5000;
-        PRAGMA temp_store = MEMORY;
-        PRAGMA cache_size = -4000;
-        ",
-    )
-    .context("Failed to configure SQLite reader PRAGMAs")?;
-    let _ = conn.execute_batch("PRAGMA mmap_size = 67108864;");
-    Ok(())
+    let reader_cfg = SqlitePoolConfig {
+        cache_size_kib: -4000,
+        ..SqlitePoolConfig::default()
+    };
+    apply_reader_pragmas(conn, &reader_cfg).context("Failed to configure SQLite reader PRAGMAs")
 }
 
 /// Releases unused SQLite page-cache memory back to the OS (`PRAGMA shrink_memory`).
@@ -241,45 +218,10 @@ pub fn shrink_connection_memory(conn: &Connection) {
     let _ = conn.execute_batch("PRAGMA shrink_memory;");
 }
 
-fn ensure_fts5_table(
-    conn: &Connection,
-    table_name: &str,
-    trigram_sql: &str,
-    unicode61_sql: &str,
-) -> Result<bool> {
-    if conn.execute_batch(trigram_sql).is_err() {
-        conn.execute_batch(unicode61_sql).with_context(|| {
-            format!("Failed to create FTS5 virtual table ({table_name}, unicode61)")
-        })?;
-        return Ok(false);
-    }
-
-    let sql_def: Option<String> = conn
-        .query_row(
-            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?1",
-            [table_name],
-            |row| row.get(0),
-        )
-        .ok();
-    let uses_trigram = sql_def
-        .map(|s| s.to_ascii_lowercase().contains("trigram"))
-        .unwrap_or(true);
-    Ok(uses_trigram)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use tempfile::tempdir;
-
-    fn table_exists(conn: &Connection, table_name: &str) -> bool {
-        conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
-            [table_name],
-            |row| row.get(0),
-        )
-        .unwrap_or(false)
-    }
 
     #[test]
     fn test_pure_onenote_schema_and_user_version_fast_path() {
@@ -289,9 +231,7 @@ mod tests {
         let first_trigram = {
             let conn = Connection::open(&db_path).unwrap();
             let trigram = init_connection(&conn, false).unwrap();
-            let ver: i32 = conn
-                .query_row("PRAGMA user_version;", [], |row| row.get(0))
-                .unwrap();
+            let ver = user_version(&conn).unwrap();
             assert_eq!(
                 ver,
                 if trigram {
@@ -308,7 +248,10 @@ mod tests {
                 "onenote_fts",
                 "sync_cursors",
             ] {
-                assert!(table_exists(&conn, required), "{required} should exist");
+                assert!(
+                    table_exists(&conn, required).unwrap(),
+                    "{required} should exist"
+                );
             }
             trigram
         };
@@ -352,14 +295,12 @@ mod tests {
                 [],
             )
             .unwrap();
-            conn.execute_batch("PRAGMA user_version = 71;").unwrap();
+            set_user_version(&conn, 71).unwrap();
         }
 
         let conn2 = Connection::open(&db_path).unwrap();
         let trigram = init_connection(&conn2, false).unwrap();
-        let ver: i32 = conn2
-            .query_row("PRAGMA user_version;", [], |row| row.get(0))
-            .unwrap();
+        let ver = user_version(&conn2).unwrap();
         assert_eq!(
             ver,
             if trigram {

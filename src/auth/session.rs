@@ -3,46 +3,31 @@
 use std::sync::atomic::Ordering;
 
 use anyhow::{anyhow, bail, Result};
+use bitefoundry_auth::M365Tokens;
 
 use super::external::{env_client_secret, format_local_exp};
 use super::jwt::{
-    is_scope_consent_or_invalid_scope_error, parse_jwt_claims, token_has_onenote_scopes,
+    is_scope_consent_or_invalid_scope_error, token_has_onenote_scopes,
     token_is_onenote_eligible_or_opaque,
 };
-use super::{AuthManager, StoredTokens, TokenResponse, DEFAULT_SCOPES, EXPIRY_SOON_WARNED};
+use super::{AuthManager, StoredTokens, DEFAULT_SCOPES, EXPIRY_SOON_WARNED};
 
 impl AuthManager {
-    pub(super) async fn post_refresh_token_with_fallback(
+    pub(super) async fn refresh_m365_with_scope_fallback(
         &self,
-        token_url: &str,
-        client_id: &str,
-        refresh_token: &str,
-        tenant_id: &str,
-    ) -> Result<TokenResponse> {
-        let scope = self.effective_scopes_for_tenant(tenant_id);
-        let params = [
-            ("client_id", client_id),
-            ("grant_type", "refresh_token"),
-            ("refresh_token", refresh_token),
-            ("scope", scope.as_str()),
-        ];
-        match self.post_token_form(token_url, &params).await {
+        source: &StoredTokens,
+    ) -> Result<M365Tokens> {
+        let scopes = self.effective_scopes_vec_for_tenant(&source.tenant_id);
+        let default_scopes: Vec<String> = DEFAULT_SCOPES.iter().map(|s| (*s).to_string()).collect();
+        self.m365.store_tokens(source.to_m365()).await?;
+        match self.m365.refresh_tokens(Some(&scopes)).await {
             Ok(resp) => Ok(resp),
             Err(err)
                 if self.config.scopes.is_empty()
+                    && scopes != default_scopes
                     && is_scope_consent_or_invalid_scope_error(&err) =>
             {
-                let fallback_scope = DEFAULT_SCOPES.join(" ");
-                if scope == fallback_scope {
-                    return Err(err);
-                }
-                let fallback_params = [
-                    ("client_id", client_id),
-                    ("grant_type", "refresh_token"),
-                    ("refresh_token", refresh_token),
-                    ("scope", fallback_scope.as_str()),
-                ];
-                self.post_token_form(token_url, &fallback_params).await
+                self.m365.refresh_tokens(Some(&default_scopes)).await
             }
             Err(err) => Err(err),
         }
@@ -216,7 +201,6 @@ impl AuthManager {
                 }
             }
             if self.can_refresh_token(&tok) {
-                // Ensure `self.tokens` holds `tok` before refreshing (e.g. if loaded from disk).
                 {
                     let mut guard = self.tokens.write().await;
                     if guard.is_none() {
@@ -276,8 +260,6 @@ impl AuthManager {
             }
         }
 
-        // Shared M365 fallback: check teams-cli StoredTokens even if its access token is expired
-        // or lacks OneNote scopes, as long as it has a refresh_token we can silently exchange.
         if self.config.share_m365_auth {
             if let Some(teams_tok) = self.load_legacy_teams_stored_tokens() {
                 if !teams_tok.is_expired_soon(90)
@@ -306,7 +288,6 @@ impl AuthManager {
     ) -> Result<StoredTokens> {
         let _refresh_guard = self.refresh_mutex.lock().await;
 
-        // Re-check in case another concurrent task already cached a OneNote token.
         if let Some(ref mem) = *self.tokens.read().await {
             if mem.access_token != teams_tok.access_token
                 && !mem.is_expired_soon(30)
@@ -326,48 +307,23 @@ impl AuthManager {
             }
         }
 
-        let rt = teams_tok
+        if !teams_tok
             .refresh_token
             .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| {
-                anyhow!("Shared Microsoft 365 session has no refresh token. Run 'onenote login'.")
-            })?;
+            .is_some_and(|s| !s.trim().is_empty())
+        {
+            bail!("Shared Microsoft 365 session has no refresh token. Run 'onenote login'.");
+        }
 
-        let token_url = self.token_endpoint(&teams_tok.tenant_id);
-        let token_resp = self
-            .post_refresh_token_with_fallback(
-                &token_url,
-                &teams_tok.client_id,
-                rt,
-                &teams_tok.tenant_id,
-            )
+        let m365_tok = self
+            .refresh_m365_with_scope_fallback(teams_tok)
             .await
             .map_err(|err| {
                 anyhow!(
                     "Shared Microsoft 365 session could not acquire OneNote scopes ({err}). Run 'onenote login' to consent OneNote permissions."
                 )
             })?;
-
-        let expires_in = token_resp.expires_in.unwrap_or(3600).max(60);
-        let claims = parse_jwt_claims(&token_resp.access_token).unwrap_or_default();
-        let updated = StoredTokens {
-            access_token: token_resp.access_token,
-            refresh_token: token_resp
-                .refresh_token
-                .or_else(|| teams_tok.refresh_token.clone()),
-            expires_at: chrono::Utc::now().timestamp() + expires_in,
-            client_id: teams_tok.client_id.clone(),
-            tenant_id: teams_tok.tenant_id.clone(),
-            user_id: teams_tok.user_id.clone().or(claims.user_id),
-            user_display_name: teams_tok
-                .user_display_name
-                .clone()
-                .or(claims.user_display_name),
-            user_email: teams_tok.user_email.clone().or(claims.user_email),
-            auth_mode: "shared_teams_session".to_string(),
-        };
+        let updated = StoredTokens::from_m365(m365_tok, "shared_teams_session", Some(teams_tok));
 
         let mut guard = self.tokens.write().await;
         self.persist_tokens(&updated)?;
@@ -520,50 +476,28 @@ impl AuthManager {
         let current = current_opt
             .ok_or_else(|| anyhow!("No stored token found. Run 'onenote login' first."))?;
 
-        let token_url = self.token_endpoint(&current.tenant_id);
-
-        let token_resp = if let Some(rt) = current
+        let m365_tok = if current
             .refresh_token
             .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
+            .is_some_and(|s| !s.trim().is_empty())
         {
-            self.post_refresh_token_with_fallback(
-                &token_url,
-                &current.client_id,
-                rt,
-                &current.tenant_id,
-            )
-            .await?
+            self.refresh_m365_with_scope_fallback(&current).await?
         } else if current.auth_mode == "client_credentials" {
             let secret = env_client_secret().ok_or_else(|| {
                 anyhow!("ONENOTE_CLIENT_SECRET environment variable is required to refresh client_credentials token.")
             })?;
-            let params = [
-                ("client_id", current.client_id.as_str()),
-                ("client_secret", secret.as_str()),
-                ("grant_type", "client_credentials"),
-                ("scope", "https://graph.microsoft.com/.default"),
-            ];
-            self.post_token_form(&token_url, &params).await?
+            self.m365
+                .login_client_credentials(
+                    Some(&current.client_id),
+                    Some(&current.tenant_id),
+                    &secret,
+                )
+                .await?
         } else {
             bail!("Cannot refresh token (no refresh_token). Run 'onenote login' again.");
         };
 
-        let expires_in = token_resp.expires_in.unwrap_or(3600).max(60);
-        let claims = parse_jwt_claims(&token_resp.access_token).unwrap_or_default();
-        let updated = StoredTokens {
-            access_token: token_resp.access_token,
-            refresh_token: token_resp.refresh_token.or(current.refresh_token),
-            expires_at: chrono::Utc::now().timestamp() + expires_in,
-            client_id: current.client_id,
-            tenant_id: current.tenant_id,
-            user_id: current.user_id.or(claims.user_id),
-            user_display_name: current.user_display_name.or(claims.user_display_name),
-            user_email: current.user_email.or(claims.user_email),
-            auth_mode: current.auth_mode,
-        };
-
+        let updated = StoredTokens::from_m365(m365_tok, &current.auth_mode, Some(&current));
         let mut guard = self.tokens.write().await;
         self.persist_tokens(&updated)?;
         *guard = Some(updated.clone());

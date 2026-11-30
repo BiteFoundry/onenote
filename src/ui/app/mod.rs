@@ -13,6 +13,6 @@ mod tests;
 
 pub use state::{
     is_html_resource_meta, is_markdown_resource_meta, is_markup_resource_meta,
-    sniff_preview_bytes_as_html, AppState, Focus, NarrowPane, PendingPixelGraphic, RunningTask,
-    TaskTracker, UiMsg, UiState, MAX_RAW_IMAGE_CACHE_BYTES, MAX_RAW_IMAGE_CACHE_ENTRIES,
+    sniff_preview_bytes_as_html, AppState, Focus, NarrowPane, PendingPixelGraphic, TaskTracker,
+    UiMsg, UiState, MAX_RAW_IMAGE_CACHE_BYTES, MAX_RAW_IMAGE_CACHE_ENTRIES,
 };

@@ -4,7 +4,6 @@ use std::{
     collections::{HashMap, HashSet, VecDeque},
     path::PathBuf,
     sync::Arc,
-    time::Instant,
 };
 
 use bitefoundry_tui_chrome::{IconSet, LeaderState};
@@ -32,7 +31,7 @@ use crate::{
         keymap::KeyMap,
         overlays::Overlay,
         theme::Theme,
-        toast::ToastQueue,
+        toast::{TaskBoard, TaskEntry, ToastQueue},
     },
 };
 
@@ -61,37 +60,26 @@ pub struct PendingPixelGraphic {
     pub preencoded_payload: Option<String>,
 }
 
-#[derive(Debug, Clone)]
-pub struct RunningTask {
-    pub id: u64,
-    pub label: String,
-    pub started_at: Instant,
-}
-
 #[derive(Debug, Clone, Default)]
 pub struct TaskTracker {
     next_id: u64,
-    active: Vec<RunningTask>,
+    board: TaskBoard,
 }
 
 impl TaskTracker {
     pub fn start(&mut self, label: impl Into<String>) -> u64 {
         self.next_id = self.next_id.wrapping_add(1);
         let id = self.next_id;
-        self.active.push(RunningTask {
-            id,
-            label: label.into(),
-            started_at: Instant::now(),
-        });
+        self.board.start(id.to_string(), label);
         id
     }
 
     pub fn finish(&mut self, id: u64) {
-        self.active.retain(|t| t.id != id);
+        self.board.finish(&id.to_string());
     }
 
-    pub fn first_running(&self) -> Option<&RunningTask> {
-        self.active.first()
+    pub fn first_running(&self) -> Option<&TaskEntry> {
+        self.board.first_running()
     }
 }
 
@@ -410,7 +398,7 @@ impl UiState {
     }
 
     pub fn warn(&mut self, msg: impl Into<String>) {
-        self.toasts.warning(msg);
+        self.toasts.warn(msg);
     }
 
     pub fn error(&mut self, msg: impl Into<String>) {

@@ -23,6 +23,7 @@ use std::{
 use bitefoundry_html::layout::{
     render_wrapped_table, wrap_styled_spans, TableBorder, TableSpec, WrapPrefix,
 };
+use bitefoundry_tui_chrome::cache::{FrameLruCache, SegmentedLineStream};
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
@@ -30,7 +31,7 @@ use ratatui::{
     widgets::{Block, Borders, Paragraph},
     Frame,
 };
-use rustc_hash::{FxHashMap, FxHasher};
+use rustc_hash::{FxBuildHasher, FxHashMap, FxHasher};
 use smallvec::{smallvec, SmallVec};
 use unicode_width::UnicodeWidthStr;
 
@@ -78,68 +79,13 @@ pub struct CanvasCacheKey {
     pub synced_at: Option<String>,
 }
 
-/// Segment in a cached OneNote page stream.
-#[derive(Debug, Clone)]
-pub enum CanvasSegment {
-    Static(Arc<[RenderedLine]>),
-    Block {
-        block_idx: usize,
-        lines: Arc<[RenderedLine]>,
-    },
-}
-
 /// Cached rendered canvas segments and block-to-line index ranges for the active OneNote page.
 #[derive(Debug, Clone)]
 pub struct CanvasRenderCache {
     pub key: CanvasCacheKey,
-    pub segments: Arc<[CanvasSegment]>,
-    pub prefix_sums: Arc<[usize]>,
+    pub stream: SegmentedLineStream<RenderedLine, Option<usize>>,
     pub block_line_ranges: HashMap<usize, (usize, usize)>,
     pub total_lines: usize,
-}
-
-impl CanvasRenderCache {
-    /// Iterates only the visible viewport `offset..(offset + height)` in O(log S) via
-    /// binary search over `prefix_sums` without flattening or cloning non-visible segments.
-    fn for_each_visible_line(
-        &self,
-        offset: usize,
-        height: usize,
-        mut f: impl FnMut(usize, &RenderedLine, Option<(usize, usize)>),
-    ) {
-        let end = offset.saturating_add(height).min(self.total_lines);
-        if offset >= end {
-            return;
-        }
-        let mut seg_idx = self.prefix_sums.partition_point(|&cum| cum <= offset);
-        let mut global_idx = offset;
-        while global_idx < end && seg_idx < self.segments.len() {
-            let seg_start = if seg_idx == 0 {
-                0
-            } else {
-                self.prefix_sums[seg_idx - 1]
-            };
-            let local_start = global_idx.saturating_sub(seg_start);
-            match &self.segments[seg_idx] {
-                CanvasSegment::Static(lines) => {
-                    let take = (end - global_idx).min(lines.len().saturating_sub(local_start));
-                    for line in &lines[local_start..local_start + take] {
-                        f(global_idx, line, None);
-                        global_idx += 1;
-                    }
-                }
-                CanvasSegment::Block { block_idx, lines } => {
-                    let take = (end - global_idx).min(lines.len().saturating_sub(local_start));
-                    for (rel_idx, line) in lines[local_start..local_start + take].iter().enumerate()
-                    {
-                        f(global_idx, line, Some((*block_idx, local_start + rel_idx)));
-                        global_idx += 1;
-                    }
-                }
-            }
-            seg_idx += 1;
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -150,81 +96,12 @@ struct BlockRenderKey {
     selected: bool,
 }
 
-struct BlockRenderCache {
-    entries: FxHashMap<BlockRenderKey, (u64, u64, Arc<[RenderedLine]>)>,
-    frame_clock: u64,
-    access_seq: u64,
-}
-
-impl BlockRenderCache {
-    fn new() -> Self {
-        Self {
-            entries: FxHashMap::default(),
-            frame_clock: 0,
-            access_seq: 0,
-        }
-    }
-
-    fn bump_frame(&mut self) -> u64 {
-        self.frame_clock = self.frame_clock.wrapping_add(1);
-        self.frame_clock
-    }
-
-    fn next_seq(&mut self) -> u64 {
-        self.access_seq = self.access_seq.wrapping_add(1);
-        self.access_seq
-    }
-
-    fn get(&mut self, key: &BlockRenderKey, frame: u64) -> Option<Arc<[RenderedLine]>> {
-        let seq = self.next_seq();
-        let entry = self.entries.get_mut(key)?;
-        entry.0 = frame;
-        entry.1 = seq;
-        Some(Arc::clone(&entry.2))
-    }
-
-    fn insert(&mut self, key: BlockRenderKey, frame: u64, lines: Arc<[RenderedLine]>) {
-        let seq = self.next_seq();
-        self.entries.insert(key, (frame, seq, lines));
-        if self.entries.len() > BLOCK_RENDER_CACHE_MAX {
-            self.evict_half(frame);
-        }
-    }
-
-    fn evict_half(&mut self, current_frame: u64) {
-        let target_keep = BLOCK_RENDER_CACHE_MAX / 2;
-        if self.entries.len() <= target_keep {
-            return;
-        }
-        let current_frame_count = self
-            .entries
-            .values()
-            .filter(|(f, _, _)| *f == current_frame)
-            .count();
-        let old_count = self.entries.len() - current_frame_count;
-        if old_count > 0
-            && current_frame_count > target_keep
-            && current_frame_count <= BLOCK_RENDER_CACHE_MAX
-        {
-            self.entries.retain(|_, (f, _, _)| *f == current_frame);
-            return;
-        }
-
-        let mut seqs: Vec<u64> = self.entries.values().map(|(_, seq, _)| *seq).collect();
-        let pivot_idx = seqs.len().saturating_sub(target_keep);
-        let (_, pivot, _) = seqs.select_nth_unstable(pivot_idx);
-        let cutoff = *pivot;
-        self.entries.retain(|_, (_, seq, _)| *seq >= cutoff);
-    }
-
-    #[cfg(test)]
-    fn clear(&mut self) {
-        self.entries.clear();
-    }
-}
+type BlockRenderCache = FrameLruCache<BlockRenderKey, Arc<[RenderedLine]>, FxBuildHasher>;
 
 thread_local! {
-    static BLOCK_RENDER_CACHE: RefCell<BlockRenderCache> = RefCell::new(BlockRenderCache::new());
+    static BLOCK_RENDER_CACHE: RefCell<BlockRenderCache> = RefCell::new(
+        FrameLruCache::with_capacity_and_hasher(BLOCK_RENDER_CACHE_MAX, FxBuildHasher)
+    );
     #[cfg(test)]
     static RENDERED_CANVAS_BLOCKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
@@ -398,7 +275,7 @@ fn render_block_cached_in(
         width: env.width.min(u16::MAX as usize) as u16,
         selected,
     };
-    if let Some(hit) = cache.get(&key, frame) {
+    if let Some(hit) = cache.get_cloned(&key, frame) {
         return hit;
     }
 
@@ -493,33 +370,37 @@ fn render_scrolled_canvas(
     selected_overlay: Option<(usize, &[RenderedLine])>,
     hitmap: &mut HitMap,
 ) {
-    cache.for_each_visible_line(offset, height, |global_idx, base_line, block_loc| {
-        let row_idx = global_idx.saturating_sub(offset);
-        let y = area.y + row_idx as u16;
-        let row_rect = Rect::new(area.x, y, area.width, 1);
+    cache.stream.for_each_visible_line(
+        offset,
+        height,
+        |global_idx, local_idx, &block_meta, base_line| {
+            let row_idx = global_idx.saturating_sub(offset);
+            let y = area.y + row_idx as u16;
+            let row_rect = Rect::new(area.x, y, area.width, 1);
 
-        let (rendered, remap_idx) = match (block_loc, selected_overlay) {
-            (Some((b_idx, local_idx)), Some((sel_idx, sel_lines))) if b_idx == sel_idx => {
-                (sel_lines.get(local_idx).unwrap_or(base_line), Some(b_idx))
-            }
-            (Some((b_idx, _)), _) => (base_line, Some(b_idx)),
-            (None, _) => (base_line, None),
-        };
+            let (rendered, remap_idx) = match (block_meta, selected_overlay) {
+                (Some(b_idx), Some((sel_idx, sel_lines))) if b_idx == sel_idx => {
+                    (sel_lines.get(local_idx).unwrap_or(base_line), Some(b_idx))
+                }
+                (Some(b_idx), _) => (base_line, Some(b_idx)),
+                (None, _) => (base_line, None),
+            };
 
-        frame.render_widget(Paragraph::new(rendered.line.clone()), row_rect);
-        if let Some(hit) = rendered.hit {
-            let mapped = remap_idx.map_or(hit, |idx| remap_block_hit(hit, idx));
-            hitmap.add_line(area.x, y, area.width, mapped);
-        }
-        for &(col_off, width, target) in &rendered.inline_hits {
-            let x = area.x.saturating_add(col_off);
-            if x < area.x + area.width {
-                let w = width.min((area.x + area.width).saturating_sub(x));
-                let mapped = remap_idx.map_or(target, |idx| remap_block_hit(target, idx));
-                hitmap.add_line(x, y, w, mapped);
+            frame.render_widget(Paragraph::new(rendered.line.clone()), row_rect);
+            if let Some(hit) = rendered.hit {
+                let mapped = remap_idx.map_or(hit, |idx| remap_block_hit(hit, idx));
+                hitmap.add_line(area.x, y, area.width, mapped);
             }
-        }
-    });
+            for &(col_off, width, target) in &rendered.inline_hits {
+                let x = area.x.saturating_add(col_off);
+                if x < area.x + area.width {
+                    let w = width.min((area.x + area.width).saturating_sub(x));
+                    let mapped = remap_idx.map_or(target, |idx| remap_block_hit(target, idx));
+                    hitmap.add_line(x, y, w, mapped);
+                }
+            }
+        },
+    );
 }
 
 pub fn draw(
@@ -1386,7 +1267,7 @@ fn draw_note_canvas(
                     env_sig,
                 };
                 let lines = BLOCK_RENDER_CACHE.with_borrow_mut(|block_cache| {
-                    let frame_no = block_cache.frame_clock;
+                    let frame_no = block_cache.frame();
                     render_block_cached_in(block_cache, frame_no, block, true, thumb, block_env)
                 });
                 Some((ui.onenote_selected_block, lines))
@@ -1728,12 +1609,9 @@ fn build_page_canvas_cache(
 ) -> CanvasRenderCache {
     let width = width.max(20);
     let header_lines = build_page_header_lines(detail, theme, width, show_inline_hrefs);
-    let mut segments: Vec<CanvasSegment> = Vec::with_capacity(detail.blocks.len() + 1);
-    let mut prefix_sums: Vec<usize> = Vec::with_capacity(detail.blocks.len() + 1);
+    let mut builder = SegmentedLineStream::<RenderedLine, Option<usize>>::builder();
     let mut ranges: HashMap<usize, (usize, usize)> = HashMap::with_capacity(detail.blocks.len());
-    let mut cum_lines = header_lines.len();
-    segments.push(CanvasSegment::Static(Arc::from(header_lines)));
-    prefix_sums.push(cum_lines);
+    builder.push_segment(None, Arc::from(header_lines));
 
     if !detail.blocks.is_empty() {
         let block_env = BlockRenderEnv {
@@ -1745,7 +1623,7 @@ fn build_page_canvas_cache(
         BLOCK_RENDER_CACHE.with_borrow_mut(|block_cache| {
             let frame_no = block_cache.bump_frame();
             for (block_idx, block) in detail.blocks.iter().enumerate() {
-                let start = cum_lines;
+                let start = builder.total_lines();
                 let thumb = match &block.kind {
                     OnenoteBlockKind::Image { resource_index, .. } => {
                         cached_thumbs.get(resource_index).copied()
@@ -1754,23 +1632,18 @@ fn build_page_canvas_cache(
                 };
                 let block_lines =
                     render_block_cached_in(block_cache, frame_no, block, false, thumb, block_env);
-                cum_lines += block_lines.len();
-                ranges.insert(block_idx, (start, cum_lines));
-                segments.push(CanvasSegment::Block {
-                    block_idx,
-                    lines: block_lines,
-                });
-                prefix_sums.push(cum_lines);
+                let end = builder.push_segment(Some(block_idx), block_lines);
+                ranges.insert(block_idx, (start, end));
             }
         });
     }
 
+    let total_lines = builder.total_lines();
     CanvasRenderCache {
         key,
-        segments: Arc::from(segments),
-        prefix_sums: Arc::from(prefix_sums),
+        stream: builder.build(),
         block_line_ranges: ranges,
-        total_lines: cum_lines,
+        total_lines,
     }
 }
 
@@ -3289,7 +3162,13 @@ mod tests {
         })
         .unwrap();
         assert_eq!(RENDERED_CANVAS_BLOCKS.with(std::cell::Cell::get), 13);
-        let initial_segments = Arc::clone(&ui.onenote_canvas_cache.as_ref().unwrap().segments);
+        let initial_segments_ptr = ui
+            .onenote_canvas_cache
+            .as_ref()
+            .unwrap()
+            .stream
+            .segments()
+            .as_ptr();
 
         // Verify cell-for-cell equivalence against direct `build_page_canvas_lines` output.
         let (direct_lines, _) = build_page_canvas_lines(
@@ -3336,9 +3215,14 @@ mod tests {
         })
         .unwrap();
         assert_eq!(RENDERED_CANVAS_BLOCKS.with(std::cell::Cell::get), 0);
-        assert!(Arc::ptr_eq(
-            &initial_segments,
-            &ui.onenote_canvas_cache.as_ref().unwrap().segments
+        assert!(std::ptr::eq(
+            initial_segments_ptr,
+            ui.onenote_canvas_cache
+                .as_ref()
+                .unwrap()
+                .stream
+                .segments()
+                .as_ptr(),
         ));
 
         // 3. Moving selection to block 1 keeps `CanvasRenderCache` intact (0 page rebuilds) and renders only 1 selected block.
@@ -3348,9 +3232,14 @@ mod tests {
         })
         .unwrap();
         assert_eq!(RENDERED_CANVAS_BLOCKS.with(std::cell::Cell::get), 1);
-        assert!(Arc::ptr_eq(
-            &initial_segments,
-            &ui.onenote_canvas_cache.as_ref().unwrap().segments
+        assert!(std::ptr::eq(
+            initial_segments_ptr,
+            ui.onenote_canvas_cache
+                .as_ref()
+                .unwrap()
+                .stream
+                .segments()
+                .as_ptr(),
         ));
 
         // Moving selection back to block 0 is a 100% BlockRenderCache hit (0 renders).

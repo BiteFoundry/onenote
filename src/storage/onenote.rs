@@ -3,14 +3,14 @@
 use std::collections::HashSet;
 
 use anyhow::Result;
+use bitefoundry_sqlite::{
+    build_contextual_snippet, build_fts5_query, escape_like, should_use_like_fallback, FtsTokenizer,
+};
 use rusqlite::{params, Connection, OptionalExtension, Row, Transaction};
 
-use crate::{
-    models::{
-        OnenoteNotebook, OnenotePageDetail, OnenotePageSummary, OnenoteScope, OnenoteSearchHit,
-        OnenoteSection, OnenoteSectionGroup,
-    },
-    safe_text::escape_like,
+use crate::models::{
+    OnenoteNotebook, OnenotePageDetail, OnenotePageSummary, OnenoteScope, OnenoteSearchHit,
+    OnenoteSection, OnenoteSectionGroup,
 };
 
 fn normalized_notebook_key(nb: &OnenoteNotebook) -> String {
@@ -1683,10 +1683,13 @@ fn search_onenote_pages_filtered(
         return Ok(Vec::new());
     }
 
-    if (trigram_enabled && trimmed.chars().count() >= 3)
-        || (!trigram_enabled && trimmed.chars().count() >= 2)
-    {
-        if let Some(fts_query) = build_fts_query(trimmed) {
+    let tokenizer = if trigram_enabled {
+        FtsTokenizer::Trigram
+    } else {
+        FtsTokenizer::Unicode61
+    };
+    if !should_use_like_fallback(trimmed, tokenizer) {
+        if let Some(fts_query) = build_fts5_query(trimmed) {
             if let Ok(hits) = run_onenote_fts_search(conn, &fts_query, trimmed, filter, limit) {
                 if !hits.is_empty() {
                     return Ok(hits);
@@ -1915,22 +1918,6 @@ pub fn list_onenote_page_section_refs(
         .map_err(Into::into)
 }
 
-fn build_fts_query(trimmed: &str) -> Option<String> {
-    let tokens: Vec<&str> = trimmed.split_whitespace().collect();
-    if tokens.is_empty() {
-        return None;
-    }
-    if tokens.len() > 1 && tokens.iter().all(|t| t.chars().count() >= 3) {
-        let quoted: Vec<String> = tokens
-            .iter()
-            .map(|t| format!("\"{}\"", t.replace('"', "\"\"")))
-            .collect();
-        Some(quoted.join(" "))
-    } else {
-        Some(format!("\"{}\"", trimmed.replace('"', "\"\"")))
-    }
-}
-
 fn parse_scope_from_row(scope_json: &str, scope_key: &str) -> OnenoteScope {
     serde_json::from_str::<OnenoteScope>(scope_json)
         .ok()
@@ -2073,60 +2060,14 @@ fn build_onenote_snippet(
     query: &str,
     max_chars: usize,
 ) -> String {
-    let clean_body = body_plain.split_whitespace().collect::<Vec<_>>().join(" ");
-    let clean_title = title.trim();
-    let source = if !clean_body.is_empty() {
-        clean_body
-    } else if !clean_title.is_empty() {
-        clean_title.to_string()
+    let source = if !body_plain.trim().is_empty() {
+        body_plain
+    } else if !title.trim().is_empty() {
+        title.trim()
     } else {
-        section_name
-            .or(notebook_name)
-            .unwrap_or("(No content)")
-            .to_string()
+        section_name.or(notebook_name).unwrap_or("(No content)")
     };
-
-    let chars: Vec<char> = source.chars().collect();
-    if chars.len() <= max_chars {
-        return source;
-    }
-
-    let query_lower = query.trim().to_lowercase();
-    let match_char_idx = find_case_insensitive_char_pos(&source, &query_lower)
-        .or_else(|| {
-            query_lower
-                .split_whitespace()
-                .filter_map(|tok| find_case_insensitive_char_pos(&source, tok))
-                .min()
-        })
-        .unwrap_or(0);
-
-    let half = max_chars / 2;
-    let mut start = match_char_idx.saturating_sub(half);
-    let end = (start + max_chars).min(chars.len());
-    if end - start < max_chars {
-        start = end.saturating_sub(max_chars);
-    }
-
-    let mut out = String::new();
-    if start > 0 {
-        out.push('…');
-    }
-    let slice: String = chars[start..end].iter().collect();
-    out.push_str(slice.trim());
-    if end < chars.len() {
-        out.push('…');
-    }
-    out
-}
-
-fn find_case_insensitive_char_pos(haystack: &str, needle_lower: &str) -> Option<usize> {
-    if needle_lower.is_empty() {
-        return None;
-    }
-    let haystack_lower = haystack.to_lowercase();
-    let byte_idx = haystack_lower.find(needle_lower)?;
-    Some(haystack_lower[..byte_idx].chars().count())
+    build_contextual_snippet(source, query, max_chars)
 }
 
 fn derive_plain_preview(body_plain: &str, max_chars: usize) -> Option<String> {

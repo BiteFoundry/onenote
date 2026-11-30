@@ -1,12 +1,8 @@
-//! Context Menu Overlay (`.` or right-click) for OneNote pages, blocks, and global actions.
+//! Context Menu Overlay (`.` or right-click) for OneNote pages, blocks, and global actions,
+//! rendered via `bitefoundry_tui_chrome::modals::menu`.
 
-use ratatui::{
-    layout::Rect,
-    style::Style,
-    text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Paragraph},
-    Frame,
-};
+use bitefoundry_tui_chrome::modals::{render_context_menu, ContextMenuItem, ContextMenuState};
+use ratatui::{layout::Rect, Frame};
 
 use crate::ui::{
     action::Action,
@@ -159,72 +155,33 @@ impl ContextMenu {
     }
 
     pub fn draw(&self, frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut HitMap) {
-        let theme = &ui.theme;
-        let width = 34u16.min(area.width.saturating_sub(2)).max(18);
-        let height = (self.items.len() as u16 + 2)
-            .min(area.height.saturating_sub(2))
-            .max(4);
-        let x = self.anchor.0.min(area.x + area.width.saturating_sub(width));
-        let y = self
-            .anchor
-            .1
-            .min(area.y + area.height.saturating_sub(height));
-        let rect = Rect::new(x, y, width, height);
-
         hitmap.add(area, HitTarget::OverlayBackdrop);
-        bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
-        hitmap.add(rect, HitTarget::OverlayBody);
+        let chrome_items: Vec<ContextMenuItem> = self
+            .items
+            .iter()
+            .map(|item| ContextMenuItem::new(item.label.clone(), item.shortcut.as_deref()))
+            .collect();
+        let mut state = ContextMenuState::new("Actions", self.anchor, chrome_items);
+        state.selected = self.selected.min(self.items.len().saturating_sub(1));
 
-        let block = Block::default()
-            .borders(Borders::ALL)
-            .border_type(BorderType::Rounded)
-            .style(Style::default().bg(theme.bg_elevated).fg(theme.fg))
-            .title(Line::from(Span::styled(" Actions ", theme.title(true))))
-            .border_style(theme.border_style(true));
-        let inner = block.inner(rect);
-        frame.render_widget(block, rect);
-        if inner.width == 0 || inner.height == 0 {
+        let rect = render_context_menu(frame.buffer_mut(), area, &state, &ui.theme.styles);
+        if rect.width < 4 || rect.height < 3 {
             return;
         }
+        hitmap.add(rect, HitTarget::OverlayBody);
 
-        let height = inner.height as usize;
-        let selected = self.selected.min(self.items.len().saturating_sub(1));
-        let offset = crate::ui::chrome::selection_offset(selected, height, self.items.len());
-        for (row_idx, item) in self.items.iter().skip(offset).take(height).enumerate() {
-            let idx = offset + row_idx;
-            let row_y = inner.y + row_idx as u16;
-            let is_sel = idx == selected;
-            let style = if is_sel {
-                theme.selection()
-            } else {
-                Style::default().bg(theme.bg_elevated).fg(theme.fg)
-            };
-            let sc = item
-                .shortcut
-                .as_deref()
-                .map(|s| format!(" [{s}]"))
-                .unwrap_or_default();
-            let left_w = (inner.width as usize).saturating_sub(sc.len() + 2);
-            let left = crate::ui::chrome::truncate_width(&item.label, left_w);
-            let line = Line::from(vec![
-                Span::styled(format!(" {left}"), style),
-                Span::styled(
-                    sc,
-                    if is_sel {
-                        style
-                    } else {
-                        Style::default().bg(theme.bg_elevated).fg(theme.fg_muted)
-                    },
-                ),
-            ]);
-            frame.render_widget(
-                Paragraph::new(line).style(style),
-                Rect::new(inner.x, row_y, inner.width, 1),
-            );
+        let inner_w = rect.width.saturating_sub(2);
+        let visible = usize::from(rect.height.saturating_sub(2));
+        if inner_w == 0 || visible == 0 || self.items.is_empty() {
+            return;
+        }
+        let skip =
+            bitefoundry_tui_chrome::selection_offset(state.selected, self.items.len(), visible, 0);
+        for (row_idx, idx) in (0..self.items.len()).skip(skip).take(visible).enumerate() {
             hitmap.add_line(
-                inner.x,
-                row_y,
-                inner.width,
+                rect.x + 1,
+                rect.y + 1 + row_idx as u16,
+                inner_w,
                 HitTarget::OverlayItem { index: idx },
             );
         }

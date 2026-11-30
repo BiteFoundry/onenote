@@ -4,13 +4,13 @@
 //! prev/next cycling (`[`/`]`, `←`/`→`), zoom (`+`/`-`/`0`), protocol cycle (`p`),
 //! open (`o`), download (`d`), and close (`Esc`/`q`/`v` or clicking `[✕ Esc]`).
 
+use bitefoundry_tui_mouse::{render_scrollbar, ScrollbarGeom, ScrollbarStyle};
+use bitefoundry_tui_preview::{clamp_zoom_pct, crop_cache_key, DEFAULT_ZOOM_PCT, ZOOM_STEP_PCT};
 use ratatui::{
     layout::Rect,
     style::Style,
     text::{Line, Span},
-    widgets::{
-        Block, BorderType, Borders, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState,
-    },
+    widgets::{Block, BorderType, Borders, Paragraph},
     Frame,
 };
 use unicode_width::UnicodeWidthStr;
@@ -219,9 +219,9 @@ impl ImagePreviewOverlay {
             }
             Action::MouseZoom { delta, .. } => {
                 if *delta < 0 {
-                    self.zoom_pct = (self.zoom_pct + 25).min(300);
+                    self.zoom_pct = clamp_zoom_pct(self.zoom_pct.saturating_add(ZOOM_STEP_PCT));
                 } else {
-                    self.zoom_pct = self.zoom_pct.saturating_sub(25).max(25);
+                    self.zoom_pct = clamp_zoom_pct(self.zoom_pct.saturating_sub(ZOOM_STEP_PCT));
                     self.scroll_y = 0;
                     self.scroll_x = 0;
                 }
@@ -248,17 +248,17 @@ impl ImagePreviewOverlay {
                 OverlayOutcome::Handled
             }
             Action::Input('+') | Action::Input('=') => {
-                self.zoom_pct = (self.zoom_pct + 25).min(300);
+                self.zoom_pct = clamp_zoom_pct(self.zoom_pct.saturating_add(ZOOM_STEP_PCT));
                 OverlayOutcome::Dispatch(Action::LoadPreviewImage)
             }
             Action::Input('-') => {
-                self.zoom_pct = self.zoom_pct.saturating_sub(25).max(25);
+                self.zoom_pct = clamp_zoom_pct(self.zoom_pct.saturating_sub(ZOOM_STEP_PCT));
                 self.scroll_y = 0;
                 self.scroll_x = 0;
                 OverlayOutcome::Dispatch(Action::LoadPreviewImage)
             }
             Action::Input('0') => {
-                self.zoom_pct = 100;
+                self.zoom_pct = DEFAULT_ZOOM_PCT;
                 self.scroll_y = 0;
                 self.scroll_x = 0;
                 OverlayOutcome::Dispatch(Action::LoadPreviewImage)
@@ -415,7 +415,6 @@ impl ImagePreviewOverlay {
                 rendered.lines.len() as u16
             };
             let total_cols = rendered.cols;
-
             let avail_h = if is_pixel
                 && !ui.graphics_caps.cell_px_exact
                 && proto == TerminalImageProtocol::Sixel
@@ -437,45 +436,43 @@ impl ImagePreviewOverlay {
             self.scroll_x = self.scroll_x.min(max_scroll_x);
             let sy = self.scroll_y;
             let sx = self.scroll_x;
+            let draw_w = total_cols.saturating_sub(sx).min(avail_w);
+            let draw_h = total_rows.saturating_sub(sy).min(avail_h);
+            let target_rect = Rect::new(
+                inner.x + avail_w.saturating_sub(draw_w) / 2,
+                inner.y + avail_h.saturating_sub(draw_h) / 2,
+                draw_w,
+                draw_h,
+            );
 
             if is_pixel {
-                let draw_w = total_cols.saturating_sub(sx).min(avail_w);
-                let draw_h = total_rows.saturating_sub(sy).min(avail_h);
-                let px_x = inner.x + avail_w.saturating_sub(draw_w) / 2;
-                let px_y = inner.y + avail_h.saturating_sub(draw_h) / 2;
+                let effective_key =
+                    crop_cache_key(&cache_key, sx, sy, avail_w, avail_h, total_cols, total_rows);
                 ui.pending_pixel_graphics.push(PendingPixelGraphic {
-                    cache_key: format!("{cache_key}#crop:{sx},{sy},{avail_w},{avail_h}"),
-                    rect: Rect::new(px_x, px_y, draw_w, draw_h),
+                    cache_key: effective_key,
+                    rect: target_rect,
                     protocol: proto,
                     preencoded_payload: None,
                 });
             } else {
-                let view_w = total_cols.saturating_sub(sx).min(avail_w);
-                let view_h = total_rows.saturating_sub(sy).min(avail_h);
-                let pad_x = avail_w.saturating_sub(view_w) / 2;
-                let pad_y = avail_h.saturating_sub(view_h) / 2;
-                let draw_rect = Rect::new(inner.x + pad_x, inner.y + pad_y, view_w, view_h);
                 let start_row = (sy as usize).min(rendered.lines.len());
                 let end_row = start_row
-                    .saturating_add(view_h as usize)
+                    .saturating_add(draw_h as usize)
                     .min(rendered.lines.len());
                 let visible_lines = rendered.lines[start_row..end_row].to_vec();
-                frame.render_widget(Paragraph::new(visible_lines).scroll((0, sx)), draw_rect);
+                frame.render_widget(Paragraph::new(visible_lines).scroll((0, sx)), target_rect);
             }
 
             if show_scrollbar {
                 let sb_area = Rect::new(inner.right().saturating_sub(1), inner.y, 1, inner.height);
-                let mut sb_state = ScrollbarState::new(max_scroll_y.saturating_add(1) as usize)
-                    .position(sy as usize);
-                let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
-                    .thumb_style(Style::default().fg(theme.accent))
-                    .track_style(theme.muted_style());
-                frame.render_stateful_widget(scrollbar, sb_area, &mut sb_state);
-                let geom = bitefoundry_tui_mouse::ScrollbarGeom::new(
-                    sb_area,
-                    total_rows as usize,
-                    avail_h as usize,
-                    sy as usize,
+                let geom =
+                    ScrollbarGeom::new(sb_area, total_rows as usize, avail_h as usize, sy as usize);
+                render_scrollbar(
+                    frame.buffer_mut(),
+                    geom,
+                    Style::default().fg(theme.accent),
+                    theme.muted_style(),
+                    ScrollbarStyle::TrackAndThumb,
                 );
                 hitmap.add(
                     sb_area,

@@ -1,23 +1,21 @@
 //! Interactive File Picker Overlay (`Ctrl+F` in OneNote Editor): browse local directories and
-//! files to attach to an OneNote page, with type-to-filter, Backspace parent navigation, and
-//! `z` key directory jumping via `zoxide query -l` when `zoxide` is installed.
+//! files to attach to a OneNote page, with type-to-filter, Backspace parent navigation, and
+//! `z` key directory jumping via `zoxide query -l`, rendered via `bitefoundry_tui_chrome::modals`.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use ratatui::{
-    layout::Rect,
-    style::{Modifier, Style},
-    text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Paragraph},
-    Frame,
+use bitefoundry_tui_chrome::modals::{
+    parse_zoxide_output as chrome_parse_zoxide_output, render_file_picker_modal,
+    FilePickerEntry as ChromeEntry, FilePickerMode as ChromeMode, FilePickerState,
 };
+use ratatui::{layout::Rect, Frame};
 
 use crate::ui::{
     action::Action,
     app::UiState,
     hitmap::{HitMap, HitTarget},
-    overlays::{centered_rect, OverlayOutcome},
+    overlays::OverlayOutcome,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -303,187 +301,78 @@ impl FilePickerOverlay {
     }
 
     pub fn draw(&self, frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut HitMap) {
-        let theme = &ui.theme;
         hitmap.add(area, HitTarget::OverlayBackdrop);
-        let rect = centered_rect(
-            area,
-            area.width.saturating_sub(6).min(86),
-            area.height.saturating_sub(4).min(24),
-        );
-        bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
+        let status = self
+            .error
+            .as_ref()
+            .map(|e| format!("Error: {e}"))
+            .or_else(|| self.status.clone());
+        let state = FilePickerState {
+            current_dir: self.current_dir.clone(),
+            entries: self
+                .entries
+                .iter()
+                .map(|e| ChromeEntry {
+                    name: e.name.clone(),
+                    path: e.path.clone(),
+                    is_dir: e.is_dir,
+                    size: (!e.is_dir).then_some(e.size_bytes),
+                })
+                .collect(),
+            filter: self.filter.clone(),
+            selected: self.selected,
+            mode: match self.mode {
+                FilePickerMode::Browse => ChromeMode::Browse,
+                FilePickerMode::ZoxideJump => ChromeMode::ZoxideJump,
+            },
+            zoxide_dirs: self.zoxide_dirs.clone(),
+            zoxide_filter: self.zoxide_query.clone(),
+            zoxide_selected: self.zoxide_selected,
+            status,
+            enable_zoxide: true,
+        };
+
+        let rect = render_file_picker_modal(frame.buffer_mut(), area, &state, &ui.theme.styles);
+        if rect.width < 4 || rect.height < 3 {
+            return;
+        }
         hitmap.add(rect, HitTarget::OverlayBody);
 
-        let title = match self.mode {
-            FilePickerMode::Browse => {
-                " Attach File · Enter Open/Select · Backspace Up · z Zoxide · Esc Close "
-            }
-            FilePickerMode::ZoxideJump => " Zoxide Jump · Type to Filter · Enter Jump · Esc Back ",
+        let inner_w = rect.width.saturating_sub(2);
+        let inner_h = rect.height.saturating_sub(2);
+        if inner_w == 0 || inner_h < 2 {
+            return;
+        }
+        let list_y = if state.mode == ChromeMode::Browse && inner_h >= 3 {
+            rect.y + 3
+        } else {
+            rect.y + 2
         };
-        let block = Block::default()
-            .borders(Borders::ALL)
-            .border_type(BorderType::Rounded)
-            .style(Style::default().bg(theme.bg_elevated).fg(theme.fg))
-            .title(Line::from(Span::styled(
-                crate::ui::chrome::truncate_width(title, rect.width.saturating_sub(2) as usize),
-                theme.title(true),
-            )))
-            .border_style(theme.border_style(true));
-        let inner = block.inner(rect);
-        frame.render_widget(block, rect);
-        if inner.width == 0 || inner.height < 3 {
+        let inner_bottom = rect.y + 1 + inner_h;
+        let has_status = state.status.is_some() && inner_bottom > list_y + 1;
+        let visible = usize::from(
+            inner_bottom
+                .saturating_sub(u16::from(has_status))
+                .saturating_sub(list_y),
+        );
+        if visible == 0 {
             return;
         }
 
-        // Row 0: current path
-        let dir_label = format!(" Dir: {}", self.current_dir.display());
-        frame.render_widget(
-            Paragraph::new(Span::styled(
-                crate::ui::chrome::truncate_width(&dir_label, inner.width as usize),
-                theme.accent_style().add_modifier(Modifier::BOLD),
-            )),
-            Rect::new(inner.x, inner.y, inner.width, 1),
-        );
-
-        // Row 1: filter / zoxide search input
-        let (prompt, query_val) = match self.mode {
-            FilePickerMode::Browse => (" Filter: ", self.filter.as_str()),
-            FilePickerMode::ZoxideJump => (" Zoxide: ", self.zoxide_query.as_str()),
+        let (total, sel) = match self.mode {
+            FilePickerMode::Browse => (self.filtered_entries().len(), self.selected),
+            FilePickerMode::ZoxideJump => (self.filtered_zoxide_dirs().len(), self.zoxide_selected),
         };
-        let filter_line = Line::from(vec![
-            Span::styled(prompt, theme.muted_style()),
-            Span::raw(query_val.to_string()),
-            Span::styled("▏", theme.accent_style()),
-        ]);
-        frame.render_widget(
-            Paragraph::new(filter_line),
-            Rect::new(inner.x, inner.y + 1, inner.width, 1),
-        );
-
-        let list_y = inner.y + 2;
-        let has_footer = self.error.is_some() || self.status.is_some();
-        let footer_rows: u16 = if has_footer { 1 } else { 0 };
-        let list_h = inner.height.saturating_sub(2 + footer_rows) as usize;
-
-        match self.mode {
-            FilePickerMode::Browse => {
-                let items = self.filtered_entries();
-                if items.is_empty() {
-                    frame.render_widget(
-                        Paragraph::new(Span::styled(
-                            " (empty directory or no matching files)",
-                            theme.muted_style(),
-                        )),
-                        Rect::new(inner.x, list_y, inner.width, 1),
-                    );
-                } else if list_h > 0 {
-                    let active_sel = self.selected.min(items.len() - 1);
-                    let skip = active_sel.saturating_sub(list_h.saturating_sub(1));
-                    for (row, (idx, entry)) in
-                        items.iter().enumerate().skip(skip).take(list_h).enumerate()
-                    {
-                        let y = list_y + row as u16;
-                        let is_sel = idx == active_sel;
-                        let icon = if entry.is_dir { "📁 " } else { "📄 " };
-                        let right = if entry.is_dir {
-                            "[DIR]".to_string()
-                        } else {
-                            format_file_size(entry.size_bytes)
-                        };
-                        let right_w = right.len().max(6);
-                        let left_budget = (inner.width as usize).saturating_sub(right_w + 3).max(8);
-                        let left_raw = format!(" {icon}{}", entry.name);
-                        let left_trunc = crate::ui::chrome::truncate_width(&left_raw, left_budget);
-                        let left_used = unicode_width::UnicodeWidthStr::width(left_trunc.as_str());
-                        let pad = left_budget.saturating_sub(left_used);
-
-                        let line = if is_sel {
-                            Line::from(Span::styled(
-                                format!("{left_trunc}{} {right:>right_w$}", " ".repeat(pad)),
-                                theme.selection(),
-                            ))
-                        } else {
-                            let name_style = if entry.is_dir {
-                                theme.accent_style().add_modifier(Modifier::BOLD)
-                            } else {
-                                Style::default().fg(theme.fg_primary)
-                            };
-                            Line::from(vec![
-                                Span::styled(left_trunc, name_style),
-                                Span::raw(" ".repeat(pad + 1)),
-                                Span::styled(format!("{right:>right_w$}"), theme.muted_style()),
-                            ])
-                        };
-                        frame.render_widget(
-                            Paragraph::new(line),
-                            Rect::new(inner.x, y, inner.width, 1),
-                        );
-                        hitmap.add_line(
-                            inner.x,
-                            y,
-                            inner.width,
-                            HitTarget::OverlayItem { index: idx },
-                        );
-                    }
-                }
-            }
-            FilePickerMode::ZoxideJump => {
-                let dirs = self.filtered_zoxide_dirs();
-                if dirs.is_empty() {
-                    frame.render_widget(
-                        Paragraph::new(Span::styled(
-                            " (no matching zoxide directories)",
-                            theme.muted_style(),
-                        )),
-                        Rect::new(inner.x, list_y, inner.width, 1),
-                    );
-                } else if list_h > 0 {
-                    let active_sel = self.zoxide_selected.min(dirs.len() - 1);
-                    let skip = active_sel.saturating_sub(list_h.saturating_sub(1));
-                    for (row, (idx, dir)) in
-                        dirs.iter().enumerate().skip(skip).take(list_h).enumerate()
-                    {
-                        let y = list_y + row as u16;
-                        let is_sel = idx == active_sel;
-                        let label = format!(" ⚡ {}", dir.display());
-                        let trunc = crate::ui::chrome::truncate_width(&label, inner.width as usize);
-                        let style = if is_sel {
-                            theme.selection()
-                        } else {
-                            Style::default().fg(theme.fg_primary)
-                        };
-                        frame.render_widget(
-                            Paragraph::new(Span::styled(trunc, style)),
-                            Rect::new(inner.x, y, inner.width, 1),
-                        );
-                        hitmap.add_line(
-                            inner.x,
-                            y,
-                            inner.width,
-                            HitTarget::OverlayItem { index: idx },
-                        );
-                    }
-                }
-            }
+        if total == 0 {
+            return;
         }
-
-        if let Some(ref err) = self.error {
-            frame.render_widget(
-                Paragraph::new(Span::styled(
-                    crate::ui::chrome::truncate_width(
-                        &format!(" Error: {err}"),
-                        inner.width as usize,
-                    ),
-                    Style::default().fg(theme.error),
-                )),
-                Rect::new(inner.x, inner.bottom() - 1, inner.width, 1),
-            );
-        } else if let Some(ref status) = self.status {
-            frame.render_widget(
-                Paragraph::new(Span::styled(
-                    crate::ui::chrome::truncate_width(&format!(" {status}"), inner.width as usize),
-                    theme.muted_style(),
-                )),
-                Rect::new(inner.x, inner.bottom() - 1, inner.width, 1),
+        let skip = bitefoundry_tui_chrome::selection_offset(sel.min(total - 1), total, visible, 0);
+        for (row_idx, idx) in (0..total).skip(skip).take(visible).enumerate() {
+            hitmap.add_line(
+                rect.x + 1,
+                list_y + row_idx as u16,
+                inner_w,
+                HitTarget::OverlayItem { index: idx },
             );
         }
     }
@@ -523,11 +412,8 @@ fn read_dir_entries(dir: &Path) -> std::io::Result<Vec<FilePickerEntry>> {
 
 /// Parses newline-delimited output from `zoxide query -l` into existing directory paths.
 pub fn parse_zoxide_output(stdout: &str) -> Vec<PathBuf> {
-    stdout
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .map(PathBuf::from)
+    chrome_parse_zoxide_output(stdout)
+        .into_iter()
         .filter(|p| p.is_dir())
         .collect()
 }
@@ -540,16 +426,6 @@ fn query_zoxide_dirs() -> Result<Vec<PathBuf>, String> {
         }
         Ok(_) => Err("zoxide query returned an error".to_string()),
         Err(_) => Err("zoxide is not installed in PATH".to_string()),
-    }
-}
-
-fn format_file_size(bytes: u64) -> String {
-    if bytes < 1024 {
-        format!("{bytes} B")
-    } else if bytes < 1024 * 1024 {
-        format!("{:.1} KB", bytes as f64 / 1024.0)
-    } else {
-        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
     }
 }
 
@@ -568,23 +444,19 @@ mod tests {
         std::fs::write(&notes, b"hello").unwrap();
 
         let mut picker = FilePickerOverlay::new_in_dir(root.path().to_path_buf());
-        // Directories sort before files
         assert_eq!(picker.entries.len(), 2);
         assert!(picker.entries[0].is_dir);
         assert_eq!(picker.entries[0].name, "docs");
         assert_eq!(picker.entries[1].name, "notes.txt");
 
-        // Enter descends into `docs`
         assert_eq!(picker.handle(&Action::Activate), OverlayOutcome::Handled);
         assert_eq!(picker.current_dir, sub);
         assert_eq!(picker.entries.len(), 1);
         assert_eq!(picker.entries[0].name, "quarterly.pdf");
 
-        // Backspace with empty filter navigates to parent
         assert_eq!(picker.handle(&Action::Backspace), OverlayOutcome::Handled);
         assert_eq!(picker.current_dir, root.path());
 
-        // Type-to-filter narrows to `notes.txt`, Enter attaches it
         picker.handle(&Action::Input('n'));
         picker.handle(&Action::Input('o'));
         assert_eq!(picker.filtered_entries().len(), 1);

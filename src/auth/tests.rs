@@ -3,9 +3,6 @@ use tempfile::tempdir;
 use tokio::net::TcpListener;
 
 use super::external::*;
-use super::jwt::*;
-use super::oauth::*;
-use super::token_store::*;
 use super::*;
 use crate::config::{EnvVarGuard, TEST_ENV_LOCK as ENV_LOCK};
 
@@ -249,63 +246,13 @@ async fn test_hot_reload_external_f12_token_from_disk() {
 }
 
 #[test]
-fn test_linux_secret_service_availability_detection() {
-    let dir = tempdir().unwrap();
-    let existing_socket = dir.path().join("bus");
-    std::fs::write(&existing_socket, b"").unwrap();
-    let existing_str = existing_socket.to_string_lossy().to_string();
-    let missing_str = dir.path().join("missing-bus").to_string_lossy().to_string();
-
-    assert!(!linux_secret_service_likely_available_with(
-        None,
-        false,
-        |p| p.exists()
-    ));
-    assert!(!linux_secret_service_likely_available_with(
-        Some("   "),
-        false,
-        |p| p.exists()
-    ));
-
-    let missing_addr = format!("unix:path={missing_str}");
-    assert!(!linux_secret_service_likely_available_with(
-        Some(&missing_addr),
-        false,
-        |p| p.exists()
-    ));
-
-    let existing_addr = format!("unix:path={existing_str},guid=123456");
-    assert!(linux_secret_service_likely_available_with(
-        Some(&existing_addr),
-        false,
-        |p| p.exists()
-    ));
-
-    assert!(!linux_secret_service_likely_available_with(
-        Some(&existing_addr),
-        true,
-        |p| p.exists()
-    ));
-
-    let multi_addr = format!("unix:path={missing_str};unix:path={existing_str}");
-    assert!(linux_secret_service_likely_available_with(
-        Some(&multi_addr),
-        false,
-        |p| p.exists()
-    ));
-
-    assert!(linux_secret_service_likely_available_with(
-        Some("unix:abstract=/tmp/dbus-test"),
-        false,
-        |p| p.exists()
-    ));
-}
-
-#[test]
 fn test_should_open_browser_headless_linux_and_overrides() {
+    use bitefoundry_auth::pkce::should_open_browser_with_env;
+
     assert!(!should_open_browser_with_env(
         false,
         Some("1"),
+        None,
         Some(":0"),
         None,
         None
@@ -313,15 +260,21 @@ fn test_should_open_browser_headless_linux_and_overrides() {
     assert!(!should_open_browser_with_env(
         true,
         Some("true"),
+        None,
         Some(":0"),
         Some("wayland-0"),
         Some("Ubuntu")
     ));
-    assert!(should_open_browser_with_env(false, None, None, None, None));
-    assert!(!should_open_browser_with_env(true, None, None, None, None));
+    assert!(should_open_browser_with_env(
+        false, None, None, None, None, None
+    ));
+    assert!(!should_open_browser_with_env(
+        true, None, None, None, None, None
+    ));
     assert!(!should_open_browser_with_env(
         true,
         Some("0"),
+        None,
         Some("  "),
         Some(""),
         None
@@ -329,6 +282,7 @@ fn test_should_open_browser_headless_linux_and_overrides() {
     assert!(should_open_browser_with_env(
         true,
         None,
+        None,
         Some(":0"),
         None,
         None
@@ -337,11 +291,13 @@ fn test_should_open_browser_headless_linux_and_overrides() {
         true,
         None,
         None,
+        None,
         Some("wayland-0"),
         None
     ));
     assert!(should_open_browser_with_env(
         true,
+        None,
         None,
         None,
         None,
@@ -376,13 +332,14 @@ fn test_parse_jwt_claims_padded_and_standard_base64() {
     let jwt_url = make_test_jwt_with_encoder(&payload, false);
 
     for tok in [&jwt_std, &jwt_url, &format!("Bearer {jwt_std}")] {
-        let claims = parse_jwt_claims(tok).expect("claims must parse");
+        let claims =
+            bitefoundry_auth::decode_jwt_claims_unverified(tok).expect("claims must parse");
         assert_eq!(claims.exp, Some(exp));
-        assert_eq!(claims.user_id.as_deref(), Some("oid-user-123?>"));
-        assert_eq!(claims.user_display_name.as_deref(), Some("Bob"));
-        assert_eq!(claims.user_email.as_deref(), Some("bob@contoso.com"));
-        assert_eq!(claims.tenant_id.as_deref(), Some("tenant-abc"));
-        assert_eq!(claims.client_id.as_deref(), Some("app-xyz"));
+        assert_eq!(claims.oid.as_deref(), Some("oid-user-123?>"));
+        assert_eq!(claims.name.as_deref(), Some("Bob"));
+        assert_eq!(claims.upn.as_deref(), Some("bob@contoso.com"));
+        assert_eq!(claims.tid.as_deref(), Some("tenant-abc"));
+        assert_eq!(claims.appid.as_deref(), Some("app-xyz"));
     }
 }
 
@@ -537,7 +494,9 @@ async fn test_external_token_skips_keyring_and_persistence() {
         token_file: token_path.to_string_lossy().to_string(),
         ..AppConfig::default()
     };
-    assert!(should_skip_keyring_on_init(&cfg));
+    let spec = onenote_m365_spec(&cfg);
+    let broker = build_external_broker(&cfg, &spec);
+    assert!(should_skip_keyring_on_init(&cfg, &broker));
 
     let ext_tok = read_external_token_file(&token_path, &cfg).unwrap();
     let mgr = AuthManager::from_tokens(cfg, ext_tok).with_token_path(cred_path.clone());
@@ -871,8 +830,15 @@ async fn test_accept_pkce_callback_ignores_stray_requests() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
 
-    let server_task =
-        tokio::spawn(async move { accept_pkce_callback(&listener, "expected-state-123").await });
+    let server_task = tokio::spawn(async move {
+        bitefoundry_auth::await_loopback_callback(
+            listener,
+            "expected-state-123",
+            std::time::Duration::from_secs(5),
+            "Microsoft OneNote CLI",
+        )
+        .await
+    });
 
     let client = reqwest::Client::new();
     let stray1 = client
@@ -897,9 +863,12 @@ async fn test_accept_pkce_callback_ignores_stray_requests() {
         .await
         .unwrap();
     assert_eq!(ok_resp.status(), reqwest::StatusCode::OK);
+    let ok_body = ok_resp.text().await.unwrap();
+    assert!(ok_body.contains("Microsoft OneNote CLI Login Complete"));
+    assert!(!ok_body.contains("Outlook"));
 
-    let code = server_task.await.unwrap().unwrap();
-    assert_eq!(code, "valid-auth-code");
+    let res = server_task.await.unwrap().unwrap();
+    assert_eq!(res.code, "valid-auth-code");
 }
 
 #[tokio::test]
@@ -1281,7 +1250,9 @@ async fn test_effective_scopes_for_tenant_and_consent_fallback() {
 
 #[test]
 fn login_success_page_names_onenote() {
-    assert!(LOGIN_SUCCESS_HTML.contains("<title>OneNote CLI Login</title>"));
-    assert!(LOGIN_SUCCESS_HTML.contains("Microsoft OneNote CLI Login Complete"));
-    assert!(!LOGIN_SUCCESS_HTML.contains("Outlook"));
+    let spec = onenote_m365_spec(&AppConfig::default());
+    assert_eq!(spec.app_name, "Microsoft OneNote CLI");
+    assert_eq!(spec.keyring_service, "onenote-cli");
+    assert_eq!(spec.external_env_prefix, "ONENOTE");
+    assert!(!spec.app_name.contains("Outlook"));
 }

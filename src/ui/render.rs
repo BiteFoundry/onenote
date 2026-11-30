@@ -214,8 +214,8 @@ fn draw_status_bar(
     let mut left_spans: Vec<Span<'static>> = Vec::new();
     let sep = if ui.icons.is_ascii() { " | " } else { " · " };
     let spinner_glyph = ui.icons.spinner_frame(ui.spinner_tick);
-    if let Some(toast) = ui.toasts.latest() {
-        let fg = match toast.kind {
+    if let Some(toast) = ui.toasts.current() {
+        let fg = match toast.level {
             ToastKind::Info => theme.accent_soft,
             ToastKind::Success => theme.success,
             ToastKind::Warning => theme.warning,
