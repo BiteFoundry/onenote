@@ -39,12 +39,13 @@ impl AppState {
         self.sections = self.storage.list_onenote_sections(None).unwrap_or_default();
 
         if self.active_notebook_key.is_none() {
-            self.active_notebook_key = self
+            let initial_nb = self
                 .notebooks
                 .iter()
                 .find(|n| n.is_default && n.scope.is_personal())
                 .or_else(|| self.notebooks.first())
                 .map(|n| n.notebook_key.clone());
+            self.set_active_notebook_key(initial_nb);
         }
         self.ensure_active_section_and_pages_cached();
         if self.active_notebook_key.is_some()
@@ -116,7 +117,7 @@ impl AppState {
             .as_deref()
             .is_some_and(|k| nb_sections.iter().any(|sk| sk == k));
         if !valid_sec {
-            self.active_section_key = nb_sections.into_iter().next();
+            self.set_active_section_key(nb_sections.into_iter().next());
         }
         if let Some(sec_key) = self.active_section_key.clone() {
             self.pages = self
@@ -143,9 +144,9 @@ impl AppState {
     pub(super) fn set_active_page(&mut self, page_key: Option<String>) {
         if self.active_page_key != page_key {
             if self.active_page_key.is_some() {
-                self.previous_page_key = self.active_page_key.take();
+                self.previous_page_key = self.active_page_key.clone();
             }
-            self.active_page_key = page_key;
+            self.set_active_page_key(page_key);
             self.loading_onenote_detail = false;
             self.page_details.retain(|key, _| {
                 Some(key) == self.active_page_key.as_ref()
@@ -187,8 +188,8 @@ impl AppState {
             self.flush_inline_editor(ui, true);
         }
         self.active_html_resource_req = None;
-        self.active_notebook_key = Some(notebook_key);
-        self.active_section_key = None;
+        self.set_active_notebook_key(Some(notebook_key));
+        self.set_active_section_key(None);
         ui.onenote_scroll = 0;
         ui.onenote_selected_block = 0;
         self.ensure_active_section_and_pages_cached();
@@ -208,10 +209,11 @@ impl AppState {
         self.active_html_resource_req = None;
         if let Some(sec) = self.sections.iter().find(|s| s.section_key == section_key) {
             if let Some(nb_id) = sec.notebook_id.as_deref() {
-                self.active_notebook_key = Some(sec.scope.make_entity_key(nb_id));
+                let nb_key = sec.scope.make_entity_key(nb_id);
+                self.set_active_notebook_key(Some(nb_key));
             }
         }
-        self.active_section_key = Some(section_key.clone());
+        self.set_active_section_key(Some(section_key.clone()));
         ui.onenote_scroll = 0;
         ui.onenote_selected_block = 0;
         self.pages = self

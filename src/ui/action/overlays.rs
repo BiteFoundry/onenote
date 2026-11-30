@@ -209,7 +209,8 @@ pub(super) fn try_dispatch(
                 let sec_key = hit.scope.make_entity_key(&hit.section_id);
                 if let Some(sec) = app.sections.iter().find(|s| s.section_key == sec_key) {
                     if let Some(nb_id) = sec.notebook_id.as_deref() {
-                        app.active_notebook_key = Some(sec.scope.make_entity_key(nb_id));
+                        let nb_key = sec.scope.make_entity_key(nb_id);
+                        app.set_active_notebook_key(Some(nb_key));
                     }
                 }
                 app.select_section(sec_key, ui);

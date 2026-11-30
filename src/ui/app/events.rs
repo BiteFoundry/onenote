@@ -57,12 +57,13 @@ impl AppState {
                     .as_deref()
                     .is_some_and(|k| self.notebooks.iter().any(|n| n.notebook_key == k));
                 if !nb_valid {
-                    self.active_notebook_key = self
+                    let next_nb = self
                         .notebooks
                         .iter()
                         .find(|n| n.is_default && n.scope.is_personal())
                         .or_else(|| self.notebooks.first())
                         .map(|n| n.notebook_key.clone());
+                    self.set_active_notebook_key(next_nb);
                 }
                 self.ensure_active_section_and_pages_cached();
                 let current_pages = self.pages.clone();

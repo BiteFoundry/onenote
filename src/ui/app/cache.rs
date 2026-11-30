@@ -205,10 +205,11 @@ impl AppState {
             .find(|s| s.section_key == moved_section_key)
         {
             if let Some(nb_id) = sec.notebook_id.as_deref() {
-                self.active_notebook_key = Some(sec.scope.make_entity_key(nb_id));
+                let nb_key = sec.scope.make_entity_key(nb_id);
+                self.set_active_notebook_key(Some(nb_key));
             }
         }
-        self.active_section_key = Some(moved_section_key.clone());
+        self.set_active_section_key(Some(moved_section_key.clone()));
         self.pages = self
             .storage
             .list_onenote_pages(&moved_section_key)

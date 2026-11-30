@@ -13,7 +13,12 @@
 //!   - Bordered code blocks with language badge
 //!   - Inline image chips + half-block terminal thumbnails (`img_preview`) & `<object>` attachment chips
 
-use std::collections::HashMap;
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    hash::{Hash, Hasher},
+    sync::Arc,
+};
 
 use bitefoundry_html::layout::{
     render_wrapped_table, wrap_styled_spans, TableBorder, TableSpec, WrapPrefix,
@@ -25,6 +30,8 @@ use ratatui::{
     widgets::{Block, Borders, Paragraph},
     Frame,
 };
+use rustc_hash::{FxHashMap, FxHasher};
+use smallvec::{smallvec, SmallVec};
 use unicode_width::UnicodeWidthStr;
 
 use crate::{
@@ -43,26 +50,27 @@ use crate::{
 };
 
 const SPLIT_MIN_WIDTH: u16 = 76;
+const BLOCK_RENDER_CACHE_MAX: usize = 1024;
 
 /// A rendered canvas line with optional whole-line and inline clickable `HitTarget`s.
 #[derive(Debug, Clone)]
+#[cfg_attr(test, derive(PartialEq))]
 pub struct RenderedLine {
     pub line: Line<'static>,
     pub hit: Option<HitTarget>,
-    pub inline_hits: Vec<(u16, u16, HitTarget)>,
+    pub inline_hits: SmallVec<[(u16, u16, HitTarget); 2]>,
 }
 
-/// Cache key for pre-wrapped OneNote page canvas lines.
+/// Cache key for pre-wrapped OneNote page canvas segments (selection-independent).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CanvasCacheKey {
     pub page_key: String,
     pub content_gen: u64,
     pub width: usize,
-    pub selected_block: usize,
     pub show_inline_hrefs: bool,
     pub inline_images: bool,
-    pub thumbs_count: usize,
-    pub theme_preset: crate::config::ThemePreset,
+    pub thumbs_sig: u64,
+    pub env_sig: u64,
     pub blocks_len: usize,
     pub raw_xhtml_len: usize,
     pub title: String,
@@ -70,12 +78,355 @@ pub struct CanvasCacheKey {
     pub synced_at: Option<String>,
 }
 
-/// Cached rendered canvas lines and block-to-line index ranges for the active OneNote page.
+/// Segment in a cached OneNote page stream.
+#[derive(Debug, Clone)]
+pub enum CanvasSegment {
+    Static(Arc<[RenderedLine]>),
+    Block {
+        block_idx: usize,
+        lines: Arc<[RenderedLine]>,
+    },
+}
+
+/// Cached rendered canvas segments and block-to-line index ranges for the active OneNote page.
 #[derive(Debug, Clone)]
 pub struct CanvasRenderCache {
     pub key: CanvasCacheKey,
-    pub lines: Vec<RenderedLine>,
+    pub segments: Arc<[CanvasSegment]>,
+    pub prefix_sums: Arc<[usize]>,
     pub block_line_ranges: HashMap<usize, (usize, usize)>,
+    pub total_lines: usize,
+}
+
+impl CanvasRenderCache {
+    /// Iterates only the visible viewport `offset..(offset + height)` in O(log S) via
+    /// binary search over `prefix_sums` without flattening or cloning non-visible segments.
+    fn for_each_visible_line(
+        &self,
+        offset: usize,
+        height: usize,
+        mut f: impl FnMut(usize, &RenderedLine, Option<(usize, usize)>),
+    ) {
+        let end = offset.saturating_add(height).min(self.total_lines);
+        if offset >= end {
+            return;
+        }
+        let mut seg_idx = self.prefix_sums.partition_point(|&cum| cum <= offset);
+        let mut global_idx = offset;
+        while global_idx < end && seg_idx < self.segments.len() {
+            let seg_start = if seg_idx == 0 {
+                0
+            } else {
+                self.prefix_sums[seg_idx - 1]
+            };
+            let local_start = global_idx.saturating_sub(seg_start);
+            match &self.segments[seg_idx] {
+                CanvasSegment::Static(lines) => {
+                    let take = (end - global_idx).min(lines.len().saturating_sub(local_start));
+                    for line in &lines[local_start..local_start + take] {
+                        f(global_idx, line, None);
+                        global_idx += 1;
+                    }
+                }
+                CanvasSegment::Block { block_idx, lines } => {
+                    let take = (end - global_idx).min(lines.len().saturating_sub(local_start));
+                    for (rel_idx, line) in lines[local_start..local_start + take].iter().enumerate()
+                    {
+                        f(global_idx, line, Some((*block_idx, local_start + rel_idx)));
+                        global_idx += 1;
+                    }
+                }
+            }
+            seg_idx += 1;
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct BlockRenderKey {
+    block_hash: u64,
+    env_sig: u64,
+    width: u16,
+    selected: bool,
+}
+
+struct BlockRenderCache {
+    entries: FxHashMap<BlockRenderKey, (u64, u64, Arc<[RenderedLine]>)>,
+    frame_clock: u64,
+    access_seq: u64,
+}
+
+impl BlockRenderCache {
+    fn new() -> Self {
+        Self {
+            entries: FxHashMap::default(),
+            frame_clock: 0,
+            access_seq: 0,
+        }
+    }
+
+    fn bump_frame(&mut self) -> u64 {
+        self.frame_clock = self.frame_clock.wrapping_add(1);
+        self.frame_clock
+    }
+
+    fn next_seq(&mut self) -> u64 {
+        self.access_seq = self.access_seq.wrapping_add(1);
+        self.access_seq
+    }
+
+    fn get(&mut self, key: &BlockRenderKey, frame: u64) -> Option<Arc<[RenderedLine]>> {
+        let seq = self.next_seq();
+        let entry = self.entries.get_mut(key)?;
+        entry.0 = frame;
+        entry.1 = seq;
+        Some(Arc::clone(&entry.2))
+    }
+
+    fn insert(&mut self, key: BlockRenderKey, frame: u64, lines: Arc<[RenderedLine]>) {
+        let seq = self.next_seq();
+        self.entries.insert(key, (frame, seq, lines));
+        if self.entries.len() > BLOCK_RENDER_CACHE_MAX {
+            self.evict_half(frame);
+        }
+    }
+
+    fn evict_half(&mut self, current_frame: u64) {
+        let target_keep = BLOCK_RENDER_CACHE_MAX / 2;
+        if self.entries.len() <= target_keep {
+            return;
+        }
+        let current_frame_count = self
+            .entries
+            .values()
+            .filter(|(f, _, _)| *f == current_frame)
+            .count();
+        let old_count = self.entries.len() - current_frame_count;
+        if old_count > 0
+            && current_frame_count > target_keep
+            && current_frame_count <= BLOCK_RENDER_CACHE_MAX
+        {
+            self.entries.retain(|_, (f, _, _)| *f == current_frame);
+            return;
+        }
+
+        let mut seqs: Vec<u64> = self.entries.values().map(|(_, seq, _)| *seq).collect();
+        let pivot_idx = seqs.len().saturating_sub(target_keep);
+        let (_, pivot, _) = seqs.select_nth_unstable(pivot_idx);
+        let cutoff = *pivot;
+        self.entries.retain(|_, (_, seq, _)| *seq >= cutoff);
+    }
+
+    #[cfg(test)]
+    fn clear(&mut self) {
+        self.entries.clear();
+    }
+}
+
+thread_local! {
+    static BLOCK_RENDER_CACHE: RefCell<BlockRenderCache> = RefCell::new(BlockRenderCache::new());
+    #[cfg(test)]
+    static RENDERED_CANVAS_BLOCKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn compute_env_sig(theme: &Theme, show_inline_hrefs: bool) -> u64 {
+    let mut h = FxHasher::default();
+    theme.no_color.hash(&mut h);
+    theme.ansi16_only.hash(&mut h);
+    theme.is_light.hash(&mut h);
+    theme.fg.hash(&mut h);
+    theme.muted.hash(&mut h);
+    theme.accent.hash(&mut h);
+    theme.accent_soft.hash(&mut h);
+    theme.success.hash(&mut h);
+    theme.warning.hash(&mut h);
+    theme.error.hash(&mut h);
+    theme.selection_bg.hash(&mut h);
+    theme.bg_canvas.hash(&mut h);
+    theme.bg_code.hash(&mut h);
+    theme.border.hash(&mut h);
+    show_inline_hrefs.hash(&mut h);
+    h.finish()
+}
+
+fn hash_rich_spans(h: &mut FxHasher, spans: &[RichSpan]) {
+    spans.len().hash(h);
+    for sp in spans {
+        sp.text.hash(h);
+        sp.style.bold.hash(h);
+        sp.style.italic.hash(h);
+        sp.style.underline.hash(h);
+        sp.style.strike.hash(h);
+        sp.style.code.hash(h);
+        sp.style.link_url.hash(h);
+    }
+}
+
+fn compute_block_hash(block: &OnenoteBlock, thumb: Option<(&str, &RenderedTerminalImage)>) -> u64 {
+    let mut h = FxHasher::default();
+    match &block.tag {
+        None => 0u8.hash(&mut h),
+        Some(OnenoteTagKind::Todo { completed }) => {
+            1u8.hash(&mut h);
+            completed.hash(&mut h);
+        }
+        Some(OnenoteTagKind::Important) => 2u8.hash(&mut h),
+        Some(OnenoteTagKind::Question) => 3u8.hash(&mut h),
+        Some(OnenoteTagKind::Critical) => 4u8.hash(&mut h),
+        Some(OnenoteTagKind::Highlight) => 5u8.hash(&mut h),
+        Some(OnenoteTagKind::Idea) => 6u8.hash(&mut h),
+        Some(OnenoteTagKind::Custom(s)) => {
+            7u8.hash(&mut h);
+            s.hash(&mut h);
+        }
+    }
+    match &block.kind {
+        OnenoteBlockKind::Heading { level, spans } => {
+            1u8.hash(&mut h);
+            level.hash(&mut h);
+            hash_rich_spans(&mut h, spans);
+        }
+        OnenoteBlockKind::Paragraph { spans } => {
+            2u8.hash(&mut h);
+            hash_rich_spans(&mut h, spans);
+        }
+        OnenoteBlockKind::ListItem {
+            ordered,
+            index,
+            depth,
+            spans,
+        } => {
+            3u8.hash(&mut h);
+            ordered.hash(&mut h);
+            index.hash(&mut h);
+            depth.hash(&mut h);
+            hash_rich_spans(&mut h, spans);
+        }
+        OnenoteBlockKind::Quote { spans } => {
+            4u8.hash(&mut h);
+            hash_rich_spans(&mut h, spans);
+        }
+        OnenoteBlockKind::Table { headers, rows } => {
+            5u8.hash(&mut h);
+            headers.len().hash(&mut h);
+            for cell in headers {
+                hash_rich_spans(&mut h, cell);
+            }
+            rows.len().hash(&mut h);
+            for row in rows {
+                row.len().hash(&mut h);
+                for cell in row {
+                    hash_rich_spans(&mut h, cell);
+                }
+            }
+        }
+        OnenoteBlockKind::CodeBlock { lang, code } => {
+            6u8.hash(&mut h);
+            lang.hash(&mut h);
+            code.hash(&mut h);
+        }
+        OnenoteBlockKind::Image {
+            resource_index,
+            alt,
+            width,
+            height,
+            ..
+        } => {
+            7u8.hash(&mut h);
+            resource_index.hash(&mut h);
+            alt.hash(&mut h);
+            width.hash(&mut h);
+            height.hash(&mut h);
+            if let Some((thumb_key, img)) = thumb {
+                1u8.hash(&mut h);
+                thumb_key.hash(&mut h);
+                img.width_px.hash(&mut h);
+                img.height_px.hash(&mut h);
+                img.cols.hash(&mut h);
+                img.rows.hash(&mut h);
+                img.format_label.hash(&mut h);
+                img.lines.len().hash(&mut h);
+            } else {
+                0u8.hash(&mut h);
+            }
+        }
+        OnenoteBlockKind::Attachment {
+            resource_index,
+            name,
+            mime_type,
+            ..
+        } => {
+            8u8.hash(&mut h);
+            resource_index.hash(&mut h);
+            name.hash(&mut h);
+            mime_type.hash(&mut h);
+        }
+        OnenoteBlockKind::Divider => {
+            9u8.hash(&mut h);
+        }
+    }
+    h.finish()
+}
+
+fn remap_block_hit(target: HitTarget, block_idx: usize) -> HitTarget {
+    match target {
+        HitTarget::OnenoteBlock(_) => HitTarget::OnenoteBlock(block_idx),
+        HitTarget::OnenoteTodoToggle(_) => HitTarget::OnenoteTodoToggle(block_idx),
+        other => other,
+    }
+}
+
+#[derive(Clone, Copy)]
+struct BlockRenderEnv<'a> {
+    theme: &'a Theme,
+    width: usize,
+    show_inline_hrefs: bool,
+    env_sig: u64,
+}
+
+fn render_block_cached_in(
+    cache: &mut BlockRenderCache,
+    frame: u64,
+    block: &OnenoteBlock,
+    selected: bool,
+    thumb: Option<(&str, &RenderedTerminalImage)>,
+    env: BlockRenderEnv<'_>,
+) -> Arc<[RenderedLine]> {
+    let key = BlockRenderKey {
+        block_hash: compute_block_hash(block, thumb),
+        env_sig: env.env_sig,
+        width: env.width.min(u16::MAX as usize) as u16,
+        selected,
+    };
+    if let Some(hit) = cache.get(&key, frame) {
+        return hit;
+    }
+
+    #[cfg(test)]
+    RENDERED_CANVAS_BLOCKS.with(|c| c.set(c.get().saturating_add(1)));
+
+    let mut lines = Vec::new();
+    let expanded_storage;
+    let effective_block = if env.show_inline_hrefs {
+        expanded_storage = expand_block_hrefs(block);
+        &expanded_storage
+    } else {
+        block
+    };
+    // Render with canonical block_idx = 0; viewport pass remaps block HitTargets.
+    render_block_into(
+        &mut lines,
+        0,
+        effective_block,
+        selected,
+        thumb.map(|(_, img)| img),
+        env.theme,
+        env.width,
+    );
+    lines.push(RenderedLine::plain(Line::from("")));
+    let arc: Arc<[RenderedLine]> = Arc::from(lines);
+    cache.insert(key, frame, Arc::clone(&arc));
+    arc
 }
 
 impl RenderedLine {
@@ -83,7 +434,7 @@ impl RenderedLine {
         Self {
             line,
             hit: None,
-            inline_hits: Vec::new(),
+            inline_hits: SmallVec::new(),
         }
     }
 
@@ -91,19 +442,19 @@ impl RenderedLine {
         Self {
             line,
             hit: Some(hit),
-            inline_hits: Vec::new(),
+            inline_hits: SmallVec::new(),
         }
     }
 
     pub fn with_inline(
         line: Line<'static>,
         hit: Option<HitTarget>,
-        inline_hits: Vec<(u16, u16, HitTarget)>,
+        inline_hits: impl Into<SmallVec<[(u16, u16, HitTarget); 2]>>,
     ) -> Self {
         Self {
             line,
             hit,
-            inline_hits,
+            inline_hits: inline_hits.into(),
         }
     }
 }
@@ -131,6 +482,44 @@ pub fn render_scrolled_lines(
             }
         }
     }
+}
+
+fn render_scrolled_canvas(
+    frame: &mut Frame,
+    area: Rect,
+    cache: &CanvasRenderCache,
+    offset: usize,
+    height: usize,
+    selected_overlay: Option<(usize, &[RenderedLine])>,
+    hitmap: &mut HitMap,
+) {
+    cache.for_each_visible_line(offset, height, |global_idx, base_line, block_loc| {
+        let row_idx = global_idx.saturating_sub(offset);
+        let y = area.y + row_idx as u16;
+        let row_rect = Rect::new(area.x, y, area.width, 1);
+
+        let (rendered, remap_idx) = match (block_loc, selected_overlay) {
+            (Some((b_idx, local_idx)), Some((sel_idx, sel_lines))) if b_idx == sel_idx => {
+                (sel_lines.get(local_idx).unwrap_or(base_line), Some(b_idx))
+            }
+            (Some((b_idx, _)), _) => (base_line, Some(b_idx)),
+            (None, _) => (base_line, None),
+        };
+
+        frame.render_widget(Paragraph::new(rendered.line.clone()), row_rect);
+        if let Some(hit) = rendered.hit {
+            let mapped = remap_idx.map_or(hit, |idx| remap_block_hit(hit, idx));
+            hitmap.add_line(area.x, y, area.width, mapped);
+        }
+        for &(col_off, width, target) in &rendered.inline_hits {
+            let x = area.x.saturating_add(col_off);
+            if x < area.x + area.width {
+                let w = width.min((area.x + area.width).saturating_sub(x));
+                let mapped = remap_idx.map_or(target, |idx| remap_block_hit(target, idx));
+                hitmap.add_line(x, y, w, mapped);
+            }
+        }
+    });
 }
 
 pub fn draw(
@@ -827,16 +1216,32 @@ fn draw_note_canvas(
     }
 
     let detail = app.active_page_detail()?;
+    let env_sig = compute_env_sig(theme, ui.show_inline_hrefs);
+    let thumbs_sig = {
+        let mut h = FxHasher::default();
+        thumb_keys.len().hash(&mut h);
+        for (resource_index, key) in &thumb_keys {
+            resource_index.hash(&mut h);
+            key.hash(&mut h);
+            if let Some(img) = app.image_cache.get(key) {
+                img.width_px.hash(&mut h);
+                img.height_px.hash(&mut h);
+                img.cols.hash(&mut h);
+                img.rows.hash(&mut h);
+                img.lines.len().hash(&mut h);
+            }
+        }
+        h.finish()
+    };
 
     let cache_hit = ui.onenote_canvas_cache.as_ref().is_some_and(|c| {
         c.key.page_key == detail.summary.page_key
             && c.key.content_gen == app.canvas_content_gen
             && c.key.width == width
-            && c.key.selected_block == ui.onenote_selected_block
             && c.key.show_inline_hrefs == ui.show_inline_hrefs
             && c.key.inline_images == ui.inline_images
-            && c.key.thumbs_count == thumb_keys.len()
-            && c.key.theme_preset == ui.theme_preset
+            && c.key.thumbs_sig == thumbs_sig
+            && c.key.env_sig == env_sig
             && c.key.blocks_len == detail.blocks.len()
             && c.key.raw_xhtml_len == detail.raw_xhtml.len()
             && c.key.title == detail.summary.title
@@ -845,40 +1250,37 @@ fn draw_note_canvas(
     });
 
     if !cache_hit {
-        let mut cached_thumbs: HashMap<usize, &RenderedTerminalImage> =
-            HashMap::with_capacity(thumb_keys.len());
+        let mut cached_thumbs: FxHashMap<usize, (&str, &RenderedTerminalImage)> =
+            FxHashMap::default();
+        cached_thumbs.reserve(thumb_keys.len());
         for (resource_index, key) in &thumb_keys {
             if let Some(img) = app.image_cache.get(key) {
-                cached_thumbs.insert(*resource_index, img);
+                cached_thumbs.insert(*resource_index, (key.as_str(), img));
             }
         }
-        let (lines, block_line_ranges) = build_page_canvas_lines_with_thumb_refs(
+        let built = build_page_canvas_cache(
             detail,
-            Some(ui.onenote_selected_block),
             &cached_thumbs,
             theme,
             width,
             ui.show_inline_hrefs,
-        );
-        ui.onenote_canvas_cache = Some(CanvasRenderCache {
-            key: CanvasCacheKey {
+            env_sig,
+            CanvasCacheKey {
                 page_key: detail.summary.page_key.clone(),
                 content_gen: app.canvas_content_gen,
                 width,
-                selected_block: ui.onenote_selected_block,
                 show_inline_hrefs: ui.show_inline_hrefs,
                 inline_images: ui.inline_images,
-                thumbs_count: thumb_keys.len(),
-                theme_preset: ui.theme_preset,
+                thumbs_sig,
+                env_sig,
                 blocks_len: detail.blocks.len(),
                 raw_xhtml_len: detail.raw_xhtml.len(),
                 title: detail.summary.title.clone(),
                 last_modified_at: detail.summary.last_modified_at.clone(),
                 synced_at: detail.synced_at.clone(),
             },
-            lines,
-            block_line_ranges,
-        });
+        );
+        ui.onenote_canvas_cache = Some(built);
     }
 
     let cache = ui
@@ -886,7 +1288,7 @@ fn draw_note_canvas(
         .as_ref()
         .expect("canvas cache populated above");
     let height = inner.height as usize;
-    let total_lines = cache.lines.len();
+    let total_lines = cache.total_lines;
 
     // Auto-scroll to keep the selected block visible when navigated by keyboard
     if ui.onenote_follow_selection {
@@ -908,7 +1310,50 @@ fn draw_note_canvas(
     let offset = ui.onenote_scroll.min(max_off);
     ui.onenote_scroll = offset;
 
-    render_scrolled_lines(frame, inner, &cache.lines, offset, height, hitmap);
+    // Viewport-only selection overlay: resolve the single selected block ONLY when it intersects
+    // the visible viewport, without invalidating the page canvas cache.
+    let selected_overlay: Option<(usize, Arc<[RenderedLine]>)> = cache
+        .block_line_ranges
+        .get(&ui.onenote_selected_block)
+        .and_then(|&(start, end)| {
+            if end > offset && start < offset.saturating_add(height) {
+                let block = detail.blocks.get(ui.onenote_selected_block)?;
+                let thumb = match &block.kind {
+                    OnenoteBlockKind::Image { resource_index, .. } => thumb_keys
+                        .iter()
+                        .find(|(ri, _)| ri == resource_index)
+                        .and_then(|(_, key)| {
+                            app.image_cache.get(key).map(|img| (key.as_str(), img))
+                        }),
+                    _ => None,
+                };
+                let block_env = BlockRenderEnv {
+                    theme,
+                    width: width.max(20),
+                    show_inline_hrefs: ui.show_inline_hrefs,
+                    env_sig,
+                };
+                let lines = BLOCK_RENDER_CACHE.with_borrow_mut(|block_cache| {
+                    let frame_no = block_cache.frame_clock;
+                    render_block_cached_in(block_cache, frame_no, block, true, thumb, block_env)
+                });
+                Some((ui.onenote_selected_block, lines))
+            } else {
+                None
+            }
+        });
+
+    render_scrolled_canvas(
+        frame,
+        inner,
+        cache,
+        offset,
+        height,
+        selected_overlay
+            .as_ref()
+            .map(|(idx, lines)| (*idx, lines.as_ref())),
+        hitmap,
+    );
 
     if total_lines > height && area.width >= 3 {
         let track = Rect::new(area.right().saturating_sub(1), area.y, 1, area.height);
@@ -987,17 +1432,13 @@ pub fn build_page_canvas_lines_with_opts(
     )
 }
 
-fn build_page_canvas_lines_with_thumb_refs(
+fn build_page_header_lines(
     detail: &OnenotePageDetail,
-    selected_block: Option<usize>,
-    cached_thumbs: &HashMap<usize, &RenderedTerminalImage>,
     theme: &Theme,
     width: usize,
     show_inline_hrefs: bool,
-) -> (Vec<RenderedLine>, HashMap<usize, (usize, usize)>) {
-    let width = width.max(20);
+) -> Vec<RenderedLine> {
     let mut lines: Vec<RenderedLine> = Vec::new();
-    let mut ranges: HashMap<usize, (usize, usize)> = HashMap::new();
 
     // Page Title Header with inline clickable `[H: HTML]` pill
     let page_title = if detail.summary.title.trim().is_empty() {
@@ -1024,7 +1465,7 @@ fn build_page_canvas_lines_with_thumb_refs(
                 .add_modifier(Modifier::BOLD),
         ),
     ];
-    let mut title_hits = Vec::new();
+    let mut title_hits: SmallVec<[(u16, u16, HitTarget); 2]> = SmallVec::new();
     if (pill_col as usize) + html_pill_w <= width {
         title_spans.push(Span::raw("  "));
         title_spans.push(Span::styled(
@@ -1115,6 +1556,81 @@ fn build_page_canvas_lines_with_thumb_refs(
                 lines.push(RenderedLine::plain(line));
             }
         }
+    }
+
+    lines
+}
+
+fn build_page_canvas_cache(
+    detail: &OnenotePageDetail,
+    cached_thumbs: &FxHashMap<usize, (&str, &RenderedTerminalImage)>,
+    theme: &Theme,
+    width: usize,
+    show_inline_hrefs: bool,
+    env_sig: u64,
+    key: CanvasCacheKey,
+) -> CanvasRenderCache {
+    let width = width.max(20);
+    let header_lines = build_page_header_lines(detail, theme, width, show_inline_hrefs);
+    let mut segments: Vec<CanvasSegment> = Vec::with_capacity(detail.blocks.len() + 1);
+    let mut prefix_sums: Vec<usize> = Vec::with_capacity(detail.blocks.len() + 1);
+    let mut ranges: HashMap<usize, (usize, usize)> = HashMap::with_capacity(detail.blocks.len());
+    let mut cum_lines = header_lines.len();
+    segments.push(CanvasSegment::Static(Arc::from(header_lines)));
+    prefix_sums.push(cum_lines);
+
+    if !detail.blocks.is_empty() {
+        let block_env = BlockRenderEnv {
+            theme,
+            width,
+            show_inline_hrefs,
+            env_sig,
+        };
+        BLOCK_RENDER_CACHE.with_borrow_mut(|block_cache| {
+            let frame_no = block_cache.bump_frame();
+            for (block_idx, block) in detail.blocks.iter().enumerate() {
+                let start = cum_lines;
+                let thumb = match &block.kind {
+                    OnenoteBlockKind::Image { resource_index, .. } => {
+                        cached_thumbs.get(resource_index).copied()
+                    }
+                    _ => None,
+                };
+                let block_lines =
+                    render_block_cached_in(block_cache, frame_no, block, false, thumb, block_env);
+                cum_lines += block_lines.len();
+                ranges.insert(block_idx, (start, cum_lines));
+                segments.push(CanvasSegment::Block {
+                    block_idx,
+                    lines: block_lines,
+                });
+                prefix_sums.push(cum_lines);
+            }
+        });
+    }
+
+    CanvasRenderCache {
+        key,
+        segments: Arc::from(segments),
+        prefix_sums: Arc::from(prefix_sums),
+        block_line_ranges: ranges,
+        total_lines: cum_lines,
+    }
+}
+
+fn build_page_canvas_lines_with_thumb_refs(
+    detail: &OnenotePageDetail,
+    selected_block: Option<usize>,
+    cached_thumbs: &HashMap<usize, &RenderedTerminalImage>,
+    theme: &Theme,
+    width: usize,
+    show_inline_hrefs: bool,
+) -> (Vec<RenderedLine>, HashMap<usize, (usize, usize)>) {
+    let width = width.max(20);
+    let mut lines = build_page_header_lines(detail, theme, width, show_inline_hrefs);
+    let mut ranges: HashMap<usize, (usize, usize)> = HashMap::new();
+
+    if detail.blocks.is_empty() {
         return (lines, ranges);
     }
 
@@ -1128,12 +1644,18 @@ fn build_page_canvas_lines_with_thumb_refs(
         } else {
             block
         };
+        let thumb = match &effective_block.kind {
+            OnenoteBlockKind::Image { resource_index, .. } => {
+                cached_thumbs.get(resource_index).copied()
+            }
+            _ => None,
+        };
         render_block_into(
             &mut lines,
             block_idx,
             effective_block,
             is_selected,
-            cached_thumbs,
+            thumb,
             theme,
             width,
         );
@@ -1253,7 +1775,7 @@ fn render_block_into(
     block_idx: usize,
     block: &OnenoteBlock,
     selected: bool,
-    cached_thumbs: &HashMap<usize, &RenderedTerminalImage>,
+    image_thumb: Option<&RenderedTerminalImage>,
     theme: &Theme,
     width: usize,
 ) {
@@ -1523,10 +2045,10 @@ fn render_block_into(
                 },
             ) {
                 let hit_w = (line.width() as u16).saturating_sub(off);
-                let inline_hits = if hit_w > 0 {
-                    vec![(off, hit_w, HitTarget::OnenoteResource(*resource_index))]
+                let inline_hits: SmallVec<[(u16, u16, HitTarget); 2]> = if hit_w > 0 {
+                    smallvec![(off, hit_w, HitTarget::OnenoteResource(*resource_index))]
                 } else {
-                    Vec::new()
+                    SmallVec::new()
                 };
                 out.push(RenderedLine::with_inline(
                     line,
@@ -1535,14 +2057,14 @@ fn render_block_into(
                 ));
             }
 
-            if let Some(thumb) = cached_thumbs.get(resource_index) {
+            if let Some(thumb) = image_thumb {
                 for img_line in &thumb.lines {
                     let mut spans = vec![Span::styled("    ", Style::default())];
                     spans.extend(img_line.spans.clone());
                     out.push(RenderedLine::with_inline(
                         Line::from(spans),
                         Some(block_hit),
-                        vec![(4, thumb.cols, HitTarget::OnenoteResource(*resource_index))],
+                        smallvec![(4, thumb.cols, HitTarget::OnenoteResource(*resource_index))],
                     ));
                 }
             }
@@ -1579,10 +2101,10 @@ fn render_block_into(
                 },
             ) {
                 let hit_w = (line.width() as u16).saturating_sub(off);
-                let inline_hits = if hit_w > 0 {
-                    vec![(off, hit_w, HitTarget::OnenoteResource(*resource_index))]
+                let inline_hits: SmallVec<[(u16, u16, HitTarget); 2]> = if hit_w > 0 {
+                    smallvec![(off, hit_w, HitTarget::OnenoteResource(*resource_index))]
                 } else {
-                    Vec::new()
+                    SmallVec::new()
                 };
                 out.push(RenderedLine::with_inline(
                     line,
@@ -1644,7 +2166,7 @@ fn render_rich_text_lines(
     let lead_w = UnicodeWidthStr::width(lead_prefix);
 
     let mut first_prefix = vec![Span::styled(sel_marker, sel_marker_style)];
-    let mut first_inline_hits = Vec::new();
+    let mut first_inline_hits: SmallVec<[(u16, u16, HitTarget); 2]> = SmallVec::new();
     let mut col_off = UnicodeWidthStr::width(sel_marker) as u16;
 
     if !lead_prefix.is_empty() {
@@ -1691,7 +2213,7 @@ fn render_rich_text_lines(
         let inline_hits = if line_idx == 0 {
             std::mem::take(&mut first_inline_hits)
         } else {
-            Vec::new()
+            SmallVec::new()
         };
         out.push(RenderedLine::with_inline(
             line,
@@ -2534,5 +3056,170 @@ mod tests {
                 rl.line.width()
             );
         }
+    }
+
+    #[test]
+    fn incremental_canvas_cache_skips_rebuilds_on_hover_scroll_search_and_reuses_unchanged_blocks()
+    {
+        use ratatui::{backend::TestBackend, Terminal};
+
+        BLOCK_RENDER_CACHE.with_borrow_mut(BlockRenderCache::clear);
+        RENDERED_CANVAS_BLOCKS.with(|c| c.set(0));
+
+        let cfg = crate::config::AppConfig::default();
+        let tokens = crate::auth::StoredTokens {
+            access_token: "test-token".to_string(),
+            refresh_token: None,
+            expires_at: chrono::Utc::now().timestamp() + 3600,
+            client_id: "cid".to_string(),
+            tenant_id: "tid".to_string(),
+            user_id: Some("u1".to_string()),
+            user_display_name: Some("Tester".to_string()),
+            user_email: Some("tester@example.com".to_string()),
+            auth_mode: "access_token".to_string(),
+        };
+        let auth = crate::auth::AuthManager::from_tokens(cfg.clone(), tokens);
+        let graph = crate::graph::GraphClient::new(cfg.clone(), auth.clone()).unwrap();
+        let storage = crate::storage::Storage::open_in_memory().unwrap();
+        let (focus_tx, _focus_rx) =
+            tokio::sync::watch::channel(crate::sync::FocusTarget::default());
+        let (cmd_tx, _cmd_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (ui_tx, _ui_rx) = tokio::sync::mpsc::unbounded_channel();
+        let sync_ctrl = crate::sync::SyncController::from_channels(focus_tx, cmd_tx);
+        let mut app = AppState::new(cfg.clone(), auth, graph, storage, sync_ctrl, ui_tx);
+        let mut ui = UiState::from_config(&cfg);
+
+        let page_key = "me|p-cache".to_string();
+        let blocks: Vec<OnenoteBlock> = (0..12)
+            .map(|i| OnenoteBlock {
+                element_id: Some(format!("p:{i}")),
+                tag: if i == 1 {
+                    Some(OnenoteTagKind::Todo { completed: false })
+                } else {
+                    None
+                },
+                raw_html: None,
+                kind: OnenoteBlockKind::Paragraph {
+                    spans: vec![RichSpan::plain(format!(
+                        "Block {i} body content for cache test"
+                    ))],
+                },
+            })
+            .collect();
+        let detail = OnenotePageDetail {
+            summary: OnenotePageSummary {
+                page_key: page_key.clone(),
+                ..sample_summary("Cache Test Page", 0, true)
+            },
+            raw_xhtml: "<p>test</p>".to_string(),
+            body_markdown: String::new(),
+            body_plain: String::new(),
+            blocks,
+            resources: Vec::new(),
+            primary_div_id: None,
+            synced_at: Some("2026-11-20T00:00:00Z".to_string()),
+        };
+        app.page_details.insert(page_key.clone(), detail);
+        app.set_active_page_key(Some(page_key.clone()));
+
+        let area = Rect::new(0, 0, 80, 14);
+        let theme = ui.theme.clone();
+        let mut term = Terminal::new(TestBackend::new(area.width, area.height)).unwrap();
+
+        // 1. Initial draw renders all 12 unselected blocks + 1 visible selected block (0) = 13.
+        let mut hitmap = HitMap::new();
+        term.draw(|f| {
+            draw_note_canvas(f, area, &mut app, &mut ui, &theme, &mut hitmap);
+        })
+        .unwrap();
+        assert_eq!(RENDERED_CANVAS_BLOCKS.with(std::cell::Cell::get), 13);
+        let initial_segments = Arc::clone(&ui.onenote_canvas_cache.as_ref().unwrap().segments);
+
+        // Verify cell-for-cell equivalence against direct `build_page_canvas_lines` output.
+        let (direct_lines, _) = build_page_canvas_lines(
+            app.active_page_detail().unwrap(),
+            Some(0),
+            &HashMap::new(),
+            &theme,
+            (area.width - 2) as usize,
+        );
+        let mut direct_term = Terminal::new(TestBackend::new(area.width, area.height)).unwrap();
+        let mut direct_hitmap = HitMap::new();
+        direct_term
+            .draw(|f| {
+                let inner = Rect::new(1, 0, area.width - 2, area.height);
+                render_scrolled_lines(
+                    f,
+                    inner,
+                    &direct_lines,
+                    0,
+                    area.height as usize,
+                    &mut direct_hitmap,
+                );
+            })
+            .unwrap();
+        let cached_buf = term.backend().buffer();
+        let direct_buf = direct_term.backend().buffer();
+        for y in 0..area.height {
+            for x in 1..(area.width - 1) {
+                assert_eq!(
+                    cached_buf[(x, y)],
+                    direct_buf[(x, y)],
+                    "cell mismatch at ({x}, {y})"
+                );
+            }
+        }
+
+        // 2. Hover, scroll, and search query changes cause ZERO cache invalidations & ZERO block renders.
+        RENDERED_CANVAS_BLOCKS.with(|c| c.set(0));
+        ui.hover.set_coords(10, 5);
+        ui.onenote_scroll = 2;
+        app.search_query = "Block 1".to_string();
+        term.draw(|f| {
+            draw_note_canvas(f, area, &mut app, &mut ui, &theme, &mut hitmap);
+        })
+        .unwrap();
+        assert_eq!(RENDERED_CANVAS_BLOCKS.with(std::cell::Cell::get), 0);
+        assert!(Arc::ptr_eq(
+            &initial_segments,
+            &ui.onenote_canvas_cache.as_ref().unwrap().segments
+        ));
+
+        // 3. Moving selection to block 1 keeps `CanvasRenderCache` intact (0 page rebuilds) and renders only 1 selected block.
+        ui.onenote_selected_block = 1;
+        term.draw(|f| {
+            draw_note_canvas(f, area, &mut app, &mut ui, &theme, &mut hitmap);
+        })
+        .unwrap();
+        assert_eq!(RENDERED_CANVAS_BLOCKS.with(std::cell::Cell::get), 1);
+        assert!(Arc::ptr_eq(
+            &initial_segments,
+            &ui.onenote_canvas_cache.as_ref().unwrap().segments
+        ));
+
+        // Moving selection back to block 0 is a 100% BlockRenderCache hit (0 renders).
+        RENDERED_CANVAS_BLOCKS.with(|c| c.set(0));
+        ui.onenote_selected_block = 0;
+        term.draw(|f| {
+            draw_note_canvas(f, area, &mut app, &mut ui, &theme, &mut hitmap);
+        })
+        .unwrap();
+        assert_eq!(RENDERED_CANVAS_BLOCKS.with(std::cell::Cell::get), 0);
+
+        // 4. Editing a single block (e.g., toggling todo on block 1) re-renders ONLY that 1 block out of 12!
+        RENDERED_CANVAS_BLOCKS.with(|c| c.set(0));
+        if let Some(d) = app.page_details.get_mut(&page_key) {
+            d.blocks[1].tag = Some(OnenoteTagKind::Todo { completed: true });
+        }
+        app.bump_canvas_gen();
+        term.draw(|f| {
+            draw_note_canvas(f, area, &mut app, &mut ui, &theme, &mut hitmap);
+        })
+        .unwrap();
+        assert_eq!(
+            RENDERED_CANVAS_BLOCKS.with(std::cell::Cell::get),
+            1,
+            "mutating 1 block must reuse the other 11 cached blocks"
+        );
     }
 }

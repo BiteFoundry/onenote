@@ -278,7 +278,7 @@ impl AppState {
             self.active_html_resource_req = None;
         }
         if self.active_page_key.as_deref() == Some(page_key.as_str()) {
-            self.active_page_key = None;
+            self.set_active_page_key(None);
             ui.onenote_scroll = 0;
             ui.onenote_selected_block = 0;
             ui.onenote_follow_selection = false;

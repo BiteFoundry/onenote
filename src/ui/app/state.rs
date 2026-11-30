@@ -449,6 +449,7 @@ pub struct AppState {
     pub active_notebook_key: Option<String>,
     pub active_section_key: Option<String>,
     pub active_page_key: Option<String>,
+    pub active_selection_epoch: u64,
     pub loading_onenote_pages: bool,
     pub loading_onenote_detail: bool,
 
@@ -541,6 +542,7 @@ impl AppState {
             active_notebook_key: None,
             active_section_key: None,
             active_page_key: None,
+            active_selection_epoch: 0,
             loading_onenote_pages: false,
             loading_onenote_detail: false,
             search_query: String::new(),
@@ -563,6 +565,27 @@ impl AppState {
 
     pub fn bump_canvas_gen(&mut self) {
         self.canvas_content_gen = self.canvas_content_gen.wrapping_add(1);
+    }
+
+    pub fn set_active_notebook_key(&mut self, key: Option<String>) {
+        if self.active_notebook_key != key {
+            self.active_notebook_key = key;
+            self.active_selection_epoch = self.active_selection_epoch.wrapping_add(1);
+        }
+    }
+
+    pub fn set_active_section_key(&mut self, key: Option<String>) {
+        if self.active_section_key != key {
+            self.active_section_key = key;
+            self.active_selection_epoch = self.active_selection_epoch.wrapping_add(1);
+        }
+    }
+
+    pub fn set_active_page_key(&mut self, key: Option<String>) {
+        if self.active_page_key != key {
+            self.active_page_key = key;
+            self.active_selection_epoch = self.active_selection_epoch.wrapping_add(1);
+        }
     }
 }
 

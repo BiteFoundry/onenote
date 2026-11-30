@@ -197,6 +197,16 @@ impl OnenoteInlineEditor {
             })
     }
 
+    pub fn next_autosave_deadline(&self) -> Option<Instant> {
+        if self.dirty && !self.saving && !matches!(self.save_status, InlineSaveStatus::Conflict(_))
+        {
+            self.dirty_since
+                .map(|t| t + Duration::from_millis(INLINE_AUTOSAVE_DEBOUNCE_MS))
+        } else {
+            None
+        }
+    }
+
     pub fn mark_dirty(&mut self) {
         self.dirty = true;
         if !matches!(self.save_status, InlineSaveStatus::Conflict(_)) {
