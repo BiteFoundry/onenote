@@ -47,6 +47,46 @@ pub(super) fn try_dispatch(
                     Ok(()) => ui.success("Copied page Markdown to clipboard"),
                     Err(err) => ui.error(format!("Clipboard copy failed: {err}")),
                 }
+            } else {
+                ui.warn("No OneNote page loaded to copy");
+            }
+            Ok(false)
+        }
+        Action::CopyActivePageLink => {
+            let url = app
+                .active_page_summary()
+                .and_then(|p| p.web_url.clone())
+                .or_else(|| app.active_onenote_section().and_then(|s| s.web_url.clone()))
+                .or_else(|| {
+                    app.active_onenote_notebook()
+                        .and_then(|n| n.web_url.clone())
+                });
+            if let Some(u) = url {
+                match composer::copy_to_clipboard(&u) {
+                    Ok(()) => ui.success(format!("Copied web link: {u}")),
+                    Err(err) => ui.error(format!("Clipboard copy failed: {err}")),
+                }
+            } else {
+                ui.warn("No web link available for this item");
+            }
+            Ok(false)
+        }
+        Action::CopyActivePageId => {
+            let id = app
+                .active_page_summary()
+                .map(|p| p.page_key.clone())
+                .or_else(|| app.active_onenote_section().map(|s| s.section_key.clone()))
+                .or_else(|| {
+                    app.active_onenote_notebook()
+                        .map(|n| n.notebook_key.clone())
+                });
+            if let Some(key) = id {
+                match composer::copy_to_clipboard(&key) {
+                    Ok(()) => ui.success(format!("Copied ID: {key}")),
+                    Err(err) => ui.error(format!("Clipboard copy failed: {err}")),
+                }
+            } else {
+                ui.warn("No active page ID available");
             }
             Ok(false)
         }

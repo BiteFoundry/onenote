@@ -10,13 +10,12 @@ use ratatui::{
 use unicode_width::UnicodeWidthStr;
 
 use super::{
+    action::{leader_title, OnenoteActionScope, ONENOTE_ACTIONS},
     app::{AppState, Focus, NarrowPane, UiState},
     hitmap::{ButtonId, DividerId, HitMap, HitTarget},
     nav_pane, onenote_view, theme,
     toast::ToastKind,
 };
-
-const SPINNER_FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
 pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(u16, u16)> {
     let area = frame.area();
@@ -55,7 +54,9 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
     let status = rows[1];
 
     let mut cursor_pos = None;
-    if area.width < 80 {
+    if ui.zoomed_pane.is_some() {
+        cursor_pos = onenote_view::draw(frame, body, app, ui, &mut hitmap);
+    } else if area.width < 80 {
         // Narrow mode: compact top switcher + active pane
         let split = Layout::default()
             .direction(Direction::Vertical)
@@ -92,7 +93,8 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
             bitefoundry_tui_mouse::divider_hit_rect(cols[1].x, cols[1].y, cols[1].height, 1);
         let div_highlighted =
             ui.divider_drag.active_id() == Some(DividerId::NavRail) || ui.hover.is_hovered(div_hit);
-        draw_vertical_divider(frame, cols[1], &theme, div_highlighted);
+        let sep_glyph = if ui.icons.is_ascii() { "|" } else { "│" };
+        draw_vertical_divider(frame, cols[1], &theme, div_highlighted, sep_glyph);
         cursor_pos = onenote_view::draw(frame, cols[2], app, ui, &mut hitmap);
         hitmap.add(div_hit, HitTarget::PaneDivider(DividerId::NavRail));
     } else {
@@ -100,6 +102,24 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
     }
 
     draw_status_bar(frame, status, app, ui, &mut hitmap);
+
+    // Docked `which-key` leader popup when awaiting follow-up chord (`g`, `y`).
+    if ui.overlays.is_empty() {
+        if let Some(leader) = ui.leader {
+            let scope = OnenoteActionScope::from_focus(ui.focus());
+            let title = leader_title(leader.leader);
+            let popup_area = Rect::new(area.x, area.y, area.width, area.height.saturating_sub(1));
+            let _ = bitefoundry_tui_chrome::render_which_key_for_leader(
+                frame.buffer_mut(),
+                popup_area,
+                &ONENOTE_ACTIONS,
+                leader.leader,
+                scope,
+                title,
+                &ui.theme.styles,
+            );
+        }
+    }
 
     // Render overlay stack (bottom to top).
     // Register a full-screen backdrop before each overlay so only the top-most modal
@@ -129,14 +149,20 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
     cursor_pos
 }
 
-fn draw_vertical_divider(frame: &mut Frame, area: Rect, theme: &theme::Theme, highlighted: bool) {
+fn draw_vertical_divider(
+    frame: &mut Frame,
+    area: Rect,
+    theme: &theme::Theme,
+    highlighted: bool,
+    glyph: &'static str,
+) {
     let color = if highlighted {
         theme.accent
     } else {
         theme.border
     };
     let lines: Vec<Line<'static>> = (0..area.height)
-        .map(|_| Line::from(Span::styled("│", Style::default().fg(color))))
+        .map(|_| Line::from(Span::styled(glyph, Style::default().fg(color))))
         .collect();
     frame.render_widget(Paragraph::new(lines), area);
 }
@@ -186,6 +212,8 @@ fn draw_status_bar(
     let bg = theme.bg_header;
 
     let mut left_spans: Vec<Span<'static>> = Vec::new();
+    let sep = if ui.icons.is_ascii() { " | " } else { " · " };
+    let spinner_glyph = ui.icons.spinner_frame(ui.spinner_tick);
     if let Some(toast) = ui.toasts.latest() {
         let fg = match toast.kind {
             ToastKind::Info => theme.accent_soft,
@@ -198,17 +226,13 @@ fn draw_status_bar(
             Style::default().bg(bg).fg(fg).add_modifier(Modifier::BOLD),
         ));
     } else if let Some(task) = ui.tasks.first_running() {
-        let spin = SPINNER_FRAMES[ui.spinner_tick % SPINNER_FRAMES.len()];
         left_spans.push(Span::styled(
-            format!(" {spin} {}... ", task.label),
+            format!(" {spinner_glyph} {}... ", task.label),
             Style::default().bg(bg).fg(theme.accent_soft),
         ));
     } else {
         let spin = if app.syncing || ui.poll_retrying {
-            format!(
-                "{} ",
-                SPINNER_FRAMES[ui.spinner_tick % SPINNER_FRAMES.len()]
-            )
+            format!("{spinner_glyph} ")
         } else {
             String::new()
         };
@@ -218,14 +242,19 @@ fn draw_status_bar(
             Focus::Canvas => "Canvas",
             Focus::Overlay => "Modal",
         };
+        let zoom_tag = if ui.zoomed_pane.is_some() {
+            format!(" [{} ZOOM]", ui.icons.zoom)
+        } else {
+            String::new()
+        };
         let user_tag = app
             .profile
             .as_ref()
-            .map(|p| format!(" · {}", p.display_name))
+            .map(|p| format!("{sep}{}", p.display_name))
             .unwrap_or_default();
         left_spans.push(Span::styled(
             format!(
-                " OneNote · {focus_tag}{user_tag} · {spin}{} ",
+                " OneNote{sep}{focus_tag}{zoom_tag}{user_tag}{sep}{spin}{} ",
                 app.sync_summary
             ),
             Style::default().bg(bg).fg(theme.fg_secondary),
@@ -236,7 +265,10 @@ fn draw_status_bar(
         crate::config::DensityMode::Cozy => " [Cozy]",
         crate::config::DensityMode::Compact => " [Cmpct]",
     };
-    let mut right_buttons: Vec<(&str, ButtonId)> = Vec::with_capacity(7);
+    let mut right_buttons: Vec<(&str, ButtonId)> = Vec::with_capacity(8);
+    if ui.zoomed_pane.is_some() {
+        right_buttons.push((" [z] Unzoom", ButtonId::ZoomToggle));
+    }
     if !ui.hover.capture_enabled {
         right_buttons.push((" [Mouse: OFF]", ButtonId::MouseCaptureToggle));
     }

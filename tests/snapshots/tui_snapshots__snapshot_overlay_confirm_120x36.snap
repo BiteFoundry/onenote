@@ -15,15 +15,15 @@ expression: rendered
                           ││                          │     WAL + RFC-412 Spec and Live Dashboard.                     │
                           ││                          │                                                                │
                           ││                          │   ☑ Benchmark WAL 4-reader pool under 64 agents                │
-                          ││    ╭ Confirm ─────────────────────────────────────────────╮                               │
-                          ││    │                                                      │H for checklist toggles        │
-                          ││    │Delete page "Q4 Architecture RFC" from Architecture?  │                               │
-                          ││    │This cannot be undone.                                │oper Portal                    │
-                          ││    │                                                      │                               │
-                          ││    │                                                      │─────┬──────────┐              │
-                          ││    │                                                      │99   │ Status   │              │
-                          ││    │  [Enter] Confirm     [Esc] Cancel                    │─────┼──────────┤              │
-                          ││    ╰──────────────────────────────────────────────────────╯.8ms │ Verified │              │
+                          ││                          │                                                                │
+                          │╭─ Confirm ──────────────────────────────────────────────────────╮ checklist toggles        │
+                          ││                                                                │                          │
+                          ││ Delete page "Q4 Architecture RFC" from Architecture? This      │Portal                    │
+                          ││ cannot be undone.                                              │                          │
+                          ││────────────────────────────────────────────────────────────────│┬──────────┐              │
+                          ││ [Enter/y] Confirm   [Esc/n] Cancel                             ││ Status   │              │
+                          │╰────────────────────────────────────────────────────────────────╯┼──────────┤              │
+                          ││                          │   │ SQLite FTS5      │ 1.1ms │ 3.8ms │ Verified │              │
                           ││                          │   │ Graph Delta Sync │ 42ms  │ 118ms │ Canary   │              │
                           ││                          │   └──────────────────┴───────┴───────┴──────────┘              │
                           ││                          │                                                                │

@@ -7,6 +7,7 @@ use std::{
     time::Instant,
 };
 
+use bitefoundry_tui_chrome::{IconSet, LeaderState};
 use bitefoundry_tui_mouse::{
     ClickTracker, DragSelectionState, HoverState, LinkHitMap, PaneDividerDrag, ScrollbarDrag,
 };
@@ -209,6 +210,9 @@ pub enum UiMsg {
 pub struct UiState {
     pub focus: Focus,
     pub narrow_pane: NarrowPane,
+    pub zoomed_pane: Option<Focus>,
+    pub leader: Option<LeaderState>,
+    pub icons: IconSet,
     pub show_nav_rail: bool,
     pub notify: bool,
     pub inline_images: bool,
@@ -283,6 +287,14 @@ impl UiState {
         cfg: &AppConfig,
         cli_theme_override: Option<&str>,
     ) -> Self {
+        Self::from_config_with_options(cfg, cli_theme_override, false)
+    }
+
+    pub fn from_config_with_options(
+        cfg: &AppConfig,
+        cli_theme_override: Option<&str>,
+        no_nerd_fonts: bool,
+    ) -> Self {
         let (w, h) = ratatui::crossterm::terminal::size().unwrap_or((120, 36));
         let cli_override = cli_theme_override
             .map(str::trim)
@@ -297,6 +309,9 @@ impl UiState {
         Self {
             focus: Focus::Pages,
             narrow_pane: NarrowPane::Pages,
+            zoomed_pane: None,
+            leader: None,
+            icons: IconSet::resolve(no_nerd_fonts),
             show_nav_rail: cfg.show_nav_rail,
             notify: cfg.notify,
             inline_images: cfg.inline_images,

@@ -848,3 +848,107 @@ fn parses_global_theme_flag() {
     assert_eq!(cli.theme.as_deref(), Some("dracula"));
     assert!(matches!(cli.command, Some(Command::Notebooks { .. })));
 }
+
+#[test]
+fn parses_no_nerd_fonts_and_read_print_pager_flags() {
+    let cli = Cli::try_parse_from(["onenote", "--no-nerd-fonts"]).unwrap();
+    assert!(cli.no_nerd_fonts);
+    assert!(cli.command.is_none());
+
+    let cli = Cli::try_parse_from(["onenote", "read", "me|p1", "-p"]).unwrap();
+    assert!(matches!(
+        cli.command,
+        Some(Command::Read {
+            print: true,
+            pager: false,
+            json: false,
+            ..
+        })
+    ));
+
+    let cli = Cli::try_parse_from([
+        "onenote",
+        "--no-nerd-fonts",
+        "read",
+        "me|p1",
+        "--print",
+        "--pager",
+    ])
+    .unwrap();
+    assert!(cli.no_nerd_fonts);
+    assert!(matches!(
+        cli.command,
+        Some(Command::Read {
+            print: true,
+            pager: true,
+            json: false,
+            ..
+        })
+    ));
+
+    // `-p` / `--print` and `--pager` conflict cleanly with `--json`
+    assert!(Cli::try_parse_from(["onenote", "read", "me|p1", "-p", "--json"]).is_err());
+    assert!(Cli::try_parse_from(["onenote", "read", "me|p1", "--pager", "--json"]).is_err());
+}
+
+#[test]
+fn format_page_ansi_emits_truecolor_sgr_and_zero_esc_bytes_in_no_color() {
+    use bitefoundry_theme::TerminalColorTier;
+
+    let summary = OnenotePageSummary {
+        page_key: "me|p-print".to_string(),
+        id: "p-print".to_string(),
+        scope: OnenoteScope::Me,
+        section_id: "sec-1".to_string(),
+        section_name: Some("Specs".to_string()),
+        notebook_id: Some("nb-1".to_string()),
+        notebook_name: Some("Engineering".to_string()),
+        title: "Wave S2 ANSI Print".to_string(),
+        level: 0,
+        order: 0,
+        created_at: None,
+        last_modified_at: Some("2026-11-30T02:00:00Z".to_string()),
+        content_url: None,
+        web_url: Some("https://acme.example/onenote/p-print".to_string()),
+        preview_text: None,
+        has_todo: true,
+    };
+    let html = r#"<html><body><div>
+        <h2 id="h2:1">Overview</h2>
+        <p id="p:1">Ship <b>styled</b> CLI printing with <code>NO_COLOR=1</code> safety.</p>
+        <p id="p:2" data-tag="to-do">Verify zero ESC bytes in NoColor tier</p>
+    </div></body></html>"#;
+    let detail = crate::parser::parse_onenote_page_xhtml(summary, html);
+
+    let dark_theme = crate::ui::theme::Theme::midnight_dark();
+    let tc = format_page_ansi(
+        &detail,
+        &dark_theme,
+        TerminalColorTier::TrueColor,
+        88,
+        false,
+    );
+    assert!(
+        tc.contains("\x1b["),
+        "TrueColor print must contain ANSI SGR escape sequences: {tc:?}"
+    );
+    assert!(tc.contains("Wave S2 ANSI Print"), "tc:\n{tc}");
+    assert!(tc.contains("Overview"), "tc:\n{tc}");
+
+    let a256 = format_page_ansi(&detail, &dark_theme, TerminalColorTier::Ansi256, 88, false);
+    assert!(a256.contains("\x1b["), "Ansi256 print must contain SGR");
+    assert!(!a256.contains("38;2;"), "Ansi256 must not leak RGB SGR");
+
+    let a16 = format_page_ansi(&detail, &dark_theme, TerminalColorTier::Ansi16, 88, false);
+    assert!(a16.contains("\x1b["), "Ansi16 print must contain SGR");
+    assert!(!a16.contains("38;2;") && !a16.contains("38;5;"));
+
+    let mono_theme = crate::ui::theme::Theme::no_color();
+    let no_color = format_page_ansi(&detail, &mono_theme, TerminalColorTier::NoColor, 88, false);
+    assert!(
+        !no_color.as_bytes().contains(&0x1b),
+        "NoColor output MUST contain 0 ESC bytes: {no_color:?}"
+    );
+    assert!(no_color.contains("Wave S2 ANSI Print"), "nc:\n{no_color}");
+    assert!(no_color.contains("Overview"), "nc:\n{no_color}");
+}

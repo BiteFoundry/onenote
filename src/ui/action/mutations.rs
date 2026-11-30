@@ -158,8 +158,36 @@ pub(super) fn try_dispatch(
         }
         Action::ConfirmDeleteOnenotePage => {
             if let Some(page) = app.active_page_summary() {
-                ui.overlays.push(Overlay::confirm(
-                    format!("Delete OneNote page '{}'?", page.title),
+                let page_title = if page.title.trim().is_empty() {
+                    "(Untitled page)".to_string()
+                } else {
+                    page.title.clone()
+                };
+                let section_name = page
+                    .section_name
+                    .clone()
+                    .or_else(|| app.active_onenote_section().map(|s| s.display_name.clone()))
+                    .unwrap_or_else(|| "Unknown section".to_string());
+                let notebook_name = page
+                    .notebook_name
+                    .clone()
+                    .or_else(|| {
+                        app.active_onenote_notebook()
+                            .map(|n| n.display_name.clone())
+                    })
+                    .unwrap_or_else(|| "Unknown notebook".to_string());
+                ui.overlays.push(Overlay::confirm_destructive(
+                    "Delete OneNote Page",
+                    "Permanently delete this page from Microsoft OneNote. This cannot be undone.",
+                    vec![
+                        ("Page".to_string(), page_title),
+                        ("Section".to_string(), section_name),
+                        ("Notebook".to_string(), notebook_name),
+                        (
+                            "Action".to_string(),
+                            "Delete page permanently from OneNote".to_string(),
+                        ),
+                    ],
                     Some(Action::DeleteOnenotePage),
                 ));
             }

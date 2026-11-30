@@ -3,11 +3,15 @@
 use std::path::Path;
 
 use anyhow::{Context, Result};
+use bitefoundry_theme::TerminalColorTier;
+use bitefoundry_tui_chrome::{lines_to_ansi_string, print_lines_with_pager};
 use serde_json::json;
 
 use crate::{
+    config::{self, AppConfig},
     models::{OnenotePageDetail, OnenotePageSummary},
     safe_text::sanitize_terminal_inline,
+    ui::{onenote_view, theme::Theme},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -103,6 +107,58 @@ pub(super) fn read_json_is_compact(format_explicit: bool, compact: bool, full: b
     } else {
         !format_explicit
     }
+}
+
+pub(super) fn resolve_print_theme_and_tier(
+    cfg: &AppConfig,
+    theme_override: Option<&str>,
+) -> (Theme, TerminalColorTier) {
+    let theme = Theme::resolve_theme(
+        cfg.theme,
+        cfg.theme_name.as_deref(),
+        theme_override,
+        &config::config_dir(),
+    );
+    let tier = if theme.no_color {
+        TerminalColorTier::NoColor
+    } else {
+        bitefoundry_theme::detect_terminal_tier()
+    };
+    (theme, tier)
+}
+
+pub(super) fn detect_print_width() -> usize {
+    ratatui::crossterm::terminal::size()
+        .map(|(w, _)| usize::from(w))
+        .unwrap_or(100)
+        .clamp(40, 140)
+}
+
+/// Renders a OneNote page to an ANSI SGR string quantized to `tier` (guaranteed 0 ESC bytes for `NoColor`).
+#[allow(dead_code)]
+pub(crate) fn format_page_ansi(
+    detail: &OnenotePageDetail,
+    theme: &Theme,
+    tier: TerminalColorTier,
+    width: usize,
+    show_inline_hrefs: bool,
+) -> String {
+    let lines = onenote_view::build_page_print_lines(detail, theme, width, show_inline_hrefs);
+    lines_to_ansi_string(&lines, tier)
+}
+
+/// Prints a OneNote page as styled Ratatui lines to stdout or `$PAGER`.
+pub(super) fn print_page_ansi(
+    detail: &OnenotePageDetail,
+    cfg: &AppConfig,
+    theme_override: Option<&str>,
+    use_pager: bool,
+) -> Result<()> {
+    let (theme, tier) = resolve_print_theme_and_tier(cfg, theme_override);
+    let width = detect_print_width();
+    let lines = onenote_view::build_page_print_lines(detail, &theme, width, cfg.show_inline_hrefs);
+    print_lines_with_pager(&lines, tier, use_pager)?;
+    Ok(())
 }
 
 /// Confirmation question for `onenote delete`, naming the page that was resolved.

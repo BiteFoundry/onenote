@@ -26,8 +26,9 @@ use crate::{
 
 use super::{
     format::{
-        default_preview_dimensions, delete_prompt_text, page_content_json, read_json_is_compact,
-        resolve_markdown_input, truncate_single_line, write_result_json, PageSurface,
+        default_preview_dimensions, delete_prompt_text, page_content_json, print_page_ansi,
+        read_json_is_compact, resolve_markdown_input, truncate_single_line, write_result_json,
+        PageSurface,
     },
     runtime::{next_cursor, nudge_live_daemon, open_runtime, open_runtime_inner, IdentityMode},
 };
@@ -44,6 +45,9 @@ pub(super) async fn cmd_read(
     json_out: bool,
     compact: bool,
     full: bool,
+    print_ansi: bool,
+    use_pager: bool,
+    theme_override: Option<&str>,
 ) -> Result<()> {
     let mode = if offline {
         IdentityMode::LocalOnly
@@ -66,35 +70,39 @@ pub(super) async fn cmd_read(
         return Ok(());
     }
 
-    match format.unwrap_or("md") {
-        "xhtml" => println!("{}", detail.raw_xhtml),
-        "plain" => {
-            println!("# {}\n", sanitize_terminal_inline(&detail.summary.title));
-            println!("{}", sanitize_terminal_text(&detail.body_plain));
-        }
-        "blocks" => {
-            println!(
-                "# {} [{}]\n",
-                sanitize_terminal_inline(&detail.summary.title),
-                sanitize_terminal_inline(&detail.summary.page_key),
-            );
-            for (idx, blk) in detail.blocks.iter().enumerate() {
-                let id = sanitize_terminal_inline(blk.element_id.as_deref().unwrap_or("-"));
-                let tag = blk
-                    .tag
-                    .as_ref()
-                    .map(|t| format!(" [{}]", sanitize_terminal_inline(&t.data_tag_value())))
-                    .unwrap_or_default();
-                let preview = truncate_single_line(
-                    &parser::onenote_blocks_to_plain(std::slice::from_ref(blk)),
-                    90,
-                );
-                println!("[{idx}] id={id}{tag}  {preview}");
+    if print_ansi || use_pager {
+        print_page_ansi(&detail, cfg, theme_override, use_pager)?;
+    } else {
+        match format.unwrap_or("md") {
+            "xhtml" => println!("{}", detail.raw_xhtml),
+            "plain" => {
+                println!("# {}\n", sanitize_terminal_inline(&detail.summary.title));
+                println!("{}", sanitize_terminal_text(&detail.body_plain));
             }
-        }
-        _ => {
-            println!("# {}\n", sanitize_terminal_inline(&detail.summary.title));
-            println!("{}", sanitize_terminal_text(&detail.body_markdown));
+            "blocks" => {
+                println!(
+                    "# {} [{}]\n",
+                    sanitize_terminal_inline(&detail.summary.title),
+                    sanitize_terminal_inline(&detail.summary.page_key),
+                );
+                for (idx, blk) in detail.blocks.iter().enumerate() {
+                    let id = sanitize_terminal_inline(blk.element_id.as_deref().unwrap_or("-"));
+                    let tag = blk
+                        .tag
+                        .as_ref()
+                        .map(|t| format!(" [{}]", sanitize_terminal_inline(&t.data_tag_value())))
+                        .unwrap_or_default();
+                    let preview = truncate_single_line(
+                        &parser::onenote_blocks_to_plain(std::slice::from_ref(blk)),
+                        90,
+                    );
+                    println!("[{idx}] id={id}{tag}  {preview}");
+                }
+            }
+            _ => {
+                println!("# {}\n", sanitize_terminal_inline(&detail.summary.title));
+                println!("{}", sanitize_terminal_text(&detail.body_markdown));
+            }
         }
     }
 

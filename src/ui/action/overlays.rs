@@ -17,10 +17,21 @@ pub(super) fn try_dispatch(
 ) -> Result<bool, Action> {
     match action {
         Action::CloseOverlay => {
+            if ui.leader.take().is_some() {
+                return Ok(false);
+            }
             app.cancel_pending_html_resource_load();
-            if matches!(ui.overlays.pop(), Some(Overlay::ThemePicker(_))) {
-                ui.theme_picker_hover = None;
-                ui.theme_picker_layout = bitefoundry_theme::ThemePickerLayout::default();
+            match ui.overlays.pop() {
+                Some(Overlay::ThemePicker(_)) => {
+                    ui.theme_picker_hover = None;
+                    ui.theme_picker_layout = bitefoundry_theme::ThemePickerLayout::default();
+                }
+                Some(_) => {}
+                None => {
+                    if ui.zoomed_pane.take().is_some() {
+                        return Ok(false);
+                    }
+                }
             }
             Ok(false)
         }

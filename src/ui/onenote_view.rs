@@ -540,7 +540,16 @@ pub fn draw(
         .active_onenote_section()
         .map(|s| s.display_name.as_str())
         .unwrap_or("No section");
-    let pane_title = format!(" 📓 {nb_name} › {sec_name} ");
+    let zoom_suffix = if ui.zoomed_pane.is_some() {
+        format!("[{} ZOOM] ", ui.icons.zoom)
+    } else {
+        String::new()
+    };
+    let pane_title = if ui.icons.is_ascii() {
+        format!(" {} {nb_name} > {sec_name} {zoom_suffix}", ui.icons.doc)
+    } else {
+        format!(" 📓 {nb_name} › {sec_name} {zoom_suffix}")
+    };
 
     let title_style = if focused {
         Style::default()
@@ -600,7 +609,9 @@ pub fn draw(
     );
     ui.last_body_width = body_area.width;
 
-    if body_area.width >= SPLIT_MIN_WIDTH {
+    if ui.zoomed_pane.is_some() {
+        draw_note_canvas(frame, body_area, app, ui, &theme, hitmap)
+    } else if body_area.width >= SPLIT_MIN_WIDTH {
         let default_page_w = ((body_area.width as usize * 30) / 100).clamp(26, 32) as u16;
         let max_page_w = body_area.width.saturating_sub(30).max(16);
         let page_col_w = ui
@@ -623,8 +634,9 @@ pub fn draw(
             if ui.divider_drag.active_id() == Some(DividerId::PageList)
                 || ui.hover.is_hovered(div_hit)
             {
+                let div_glyph = if ui.icons.is_ascii() { "|" } else { "│" };
                 let lines: Vec<Line<'static>> = (0..div_h)
-                    .map(|_| Line::from(Span::styled("│", Style::default().fg(theme.accent))))
+                    .map(|_| Line::from(Span::styled(div_glyph, Style::default().fg(theme.accent))))
                     .collect();
                 frame.render_widget(Paragraph::new(lines), Rect::new(divider_x, div_y, 1, div_h));
             }
@@ -641,7 +653,14 @@ pub fn draw(
                 body_area.width,
                 body_area.height - 1,
             );
-            draw_compact_page_bar(frame, selector_rect, app, &theme, hitmap);
+            draw_compact_page_bar(
+                frame,
+                selector_rect,
+                app,
+                &theme,
+                ui.icons.is_ascii(),
+                hitmap,
+            );
             draw_note_canvas(frame, canvas_rect, app, ui, &theme, hitmap)
         } else {
             draw_note_canvas(frame, body_area, app, ui, &theme, hitmap)
@@ -894,11 +913,38 @@ fn draw_action_toolbar(frame: &mut Frame, area: Rect, theme: &Theme, hitmap: &mu
 
 /// Formats a page row label with authentic OneNote subpage indentation (`level 0`, `1`, `2+`).
 pub fn format_page_row_label(page: &OnenotePageSummary) -> (&'static str, String) {
+    format_page_row_label_with_ascii(page, false)
+}
+
+fn format_page_row_label_with_ascii(
+    page: &OnenotePageSummary,
+    ascii: bool,
+) -> (&'static str, String) {
     let title = if page.title.trim().is_empty() {
         "(Untitled page)".to_string()
     } else {
         page.title.trim().to_string()
     };
+    if ascii {
+        return match page.level {
+            lvl if lvl <= 0 => {
+                let prefix = if page.has_todo { "[ ] " } else { "* " };
+                (prefix, title)
+            }
+            1 => {
+                let prefix = if page.has_todo { "  +- [ ] " } else { "  +- " };
+                (prefix, title)
+            }
+            _ => {
+                let prefix = if page.has_todo {
+                    "    +- [ ] "
+                } else {
+                    "    +- "
+                };
+                (prefix, title)
+            }
+        };
+    }
     match page.level {
         lvl if lvl <= 0 => {
             let prefix = if page.has_todo { "☐ " } else { "• " };
@@ -978,10 +1024,11 @@ fn draw_page_list_column(
         .unwrap_or_else(|| selection_offset(active_idx, height, app.pages.len()));
     let width = inner.width as usize;
 
+    let ascii = ui.icons.is_ascii();
     let mut lines = Vec::with_capacity(height);
     for (idx, page) in app.pages.iter().enumerate().skip(offset).take(height) {
         let is_active = app.active_page_key.as_deref() == Some(page.page_key.as_str());
-        let (prefix, clean_title) = format_page_row_label(page);
+        let (prefix, clean_title) = format_page_row_label_with_ascii(page, ascii);
         let avail_w = width.saturating_sub(UnicodeWidthStr::width(prefix)).max(3);
         let body = truncate_clean(&clean_title, avail_w);
         let pad = width
@@ -1048,6 +1095,7 @@ fn draw_compact_page_bar(
     area: Rect,
     app: &AppState,
     theme: &Theme,
+    ascii: bool,
     hitmap: &mut HitMap,
 ) {
     if app.pages.is_empty() {
@@ -1067,8 +1115,8 @@ fn draw_compact_page_bar(
     let prev_idx = (idx + total - 1) % total;
     let next_idx = (idx + 1) % total;
 
-    let prev_btn = "[◀ K]";
-    let next_btn = "[J ▶]";
+    let prev_btn = if ascii { "[< K]" } else { "[◀ K]" };
+    let next_btn = if ascii { "[J >]" } else { "[J ▶]" };
     let prev_w = UnicodeWidthStr::width(prev_btn) as u16;
     let next_w = UnicodeWidthStr::width(next_btn) as u16;
     let mid_budget = area.width.saturating_sub(prev_w + next_w + 2).max(6) as usize;
@@ -1077,7 +1125,11 @@ fn draw_compact_page_bar(
         .get(idx)
         .map(|p| p.title.as_str())
         .unwrap_or("(Untitled)");
-    let mid_label = format!(" 📄 {}/{}: {} ", idx + 1, total, page_title);
+    let mid_label = if ascii {
+        format!(" [D] {}/{}: {} ", idx + 1, total, page_title)
+    } else {
+        format!(" 📄 {}/{}: {} ", idx + 1, total, page_title)
+    };
     let mid_trunc = crate::ui::chrome::truncate_width(&mid_label, mid_budget);
 
     let spans = vec![
@@ -1430,6 +1482,110 @@ pub fn build_page_canvas_lines_with_opts(
         width,
         show_inline_hrefs,
     )
+}
+
+/// Renders a OneNote page into styled Ratatui [`Line`]s for non-interactive `-p` / `--print`
+/// and `--pager` CLI output without interactive TUI buttons (`[H: HTML]`).
+pub fn build_page_print_lines(
+    detail: &OnenotePageDetail,
+    theme: &Theme,
+    width: usize,
+    show_inline_hrefs: bool,
+) -> Vec<Line<'static>> {
+    let width = width.max(20);
+    let page_title = if detail.summary.title.trim().is_empty() {
+        "(Untitled page)"
+    } else {
+        detail.summary.title.trim()
+    };
+    let mut lines: Vec<Line<'static>> = Vec::new();
+    lines.push(Line::from(vec![
+        Span::styled(
+            "# ",
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            truncate_clean(page_title, width.saturating_sub(2).max(8)),
+            Style::default()
+                .fg(theme.fg_primary)
+                .add_modifier(Modifier::BOLD),
+        ),
+    ]));
+
+    let nb = detail
+        .summary
+        .notebook_name
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("My Notebooks");
+    let sec = detail
+        .summary
+        .section_name
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("Section");
+    let modified = detail
+        .summary
+        .last_modified_at
+        .as_deref()
+        .map(short_timestamp)
+        .unwrap_or_else(|| "-".to_string());
+    let meta = format!(
+        "{nb} › {sec} · Updated {modified} · {} blocks",
+        detail.blocks.len()
+    );
+    lines.push(Line::from(Span::styled(
+        crate::ui::chrome::truncate_width(&meta, width),
+        theme.muted_style(),
+    )));
+    lines.push(Line::from(Span::styled(
+        "─".repeat(width.min(72)),
+        theme.muted_style(),
+    )));
+
+    if detail.blocks.is_empty() {
+        let fallback_src = if !detail.body_markdown.trim().is_empty() {
+            detail.body_markdown.as_str()
+        } else {
+            detail.body_plain.as_str()
+        };
+        if !fallback_src.trim().is_empty() {
+            let html_theme = theme.to_html_theme();
+            let render_width = width.saturating_sub(2).clamp(12, u16::MAX as usize) as u16;
+            lines.extend(bitefoundry_html::markdown::render_markdown(
+                fallback_src,
+                render_width,
+                &html_theme,
+                show_inline_hrefs,
+            ));
+        }
+        return lines;
+    }
+
+    let mut rendered: Vec<RenderedLine> = Vec::new();
+    for (block_idx, block) in detail.blocks.iter().enumerate() {
+        let expanded_storage;
+        let effective_block = if show_inline_hrefs {
+            expanded_storage = expand_block_hrefs(block);
+            &expanded_storage
+        } else {
+            block
+        };
+        render_block_into(
+            &mut rendered,
+            block_idx,
+            effective_block,
+            false,
+            None,
+            theme,
+            width,
+        );
+        rendered.push(RenderedLine::plain(Line::from("")));
+    }
+    lines.extend(rendered.into_iter().map(|rl| rl.line));
+    lines
 }
 
 fn build_page_header_lines(

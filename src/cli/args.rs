@@ -21,6 +21,9 @@ pub struct Cli {
     /// (e.g. default, midnight-dark, catppuccin-mocha, tokyo-night, nord, dracula, warm-paper, or custom .toml stem)
     #[arg(long, global = true, value_name = "THEME")]
     pub theme: Option<String>,
+    /// Use pure 7-bit ASCII glyphs instead of Unicode icons (also enabled by BITEFOUNDRY_ASCII=1 or TERM=dumb)
+    #[arg(long, global = true)]
+    pub no_nerd_fonts: bool,
     #[command(subcommand)]
     pub command: Option<Command>,
 }
@@ -234,6 +237,12 @@ pub enum Command {
         /// With --json: return the compact page (the default when --format is not given)
         #[arg(long, requires = "json")]
         compact: bool,
+        /// Render styled ANSI output to stdout using the active theme (0 ESC bytes with NO_COLOR=1)
+        #[arg(short = 'p', long = "print", conflicts_with = "json")]
+        print: bool,
+        /// Pipe styled ANSI output through $PAGER (defaults to `less -FRX` on Unix; implies --print)
+        #[arg(long, conflicts_with = "json")]
+        pager: bool,
     },
     /// Create a new OneNote page from Markdown and optional inline images
     Create {

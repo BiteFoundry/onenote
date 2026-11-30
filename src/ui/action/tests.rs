@@ -2169,3 +2169,412 @@ fn test_pane_divider_drag_scrollbar_and_alt_m_mouse_capture_toggle() {
     dispatch(Action::ToggleMouseCapture, &mut app, &mut ui);
     assert!(ui.hover.capture_enabled);
 }
+
+fn buffer_text(terminal: &Terminal<TestBackend>) -> String {
+    terminal
+        .backend()
+        .buffer()
+        .content
+        .iter()
+        .map(|cell| cell.symbol())
+        .collect()
+}
+
+#[test]
+fn wave_s2_pane_zoom_korean_ime_esc_unzoom_and_text_input_guard() {
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    let (mut app, mut ui, _rx) = make_ui_test_harness();
+    let mut terminal = Terminal::new(TestBackend::new(120, 34)).unwrap();
+
+    // Unzoomed baseline draws nav pane + page list + canvas
+    terminal
+        .draw(|frame| {
+            ui::draw(frame, &mut app, &mut ui);
+        })
+        .unwrap();
+    assert_eq!(ui.zoomed_pane, None);
+    assert!(ui.pane_nav_rect.width > 0);
+    assert!(ui.pane_pages_rect.width > 0);
+    let baseline_canvas_w = ui.pane_canvas_rect.width;
+
+    // `z` toggles zoom on active canvas pane
+    let act_z = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('z'), KeyModifiers::NONE),
+        &mut ui,
+    );
+    assert_eq!(act_z, Some(Action::ToggleZoom));
+    dispatch(act_z.unwrap(), &mut app, &mut ui);
+    assert_eq!(ui.zoomed_pane, Some(Focus::Canvas));
+    assert_eq!(ui.focus, Focus::Canvas);
+
+    // Zoomed render expands canvas full-width, hides nav/pages, shows ZOOM badge & [z] Unzoom button
+    terminal
+        .draw(|frame| {
+            ui::draw(frame, &mut app, &mut ui);
+        })
+        .unwrap();
+    assert_eq!(ui.pane_nav_rect.width, 0);
+    assert_eq!(ui.pane_pages_rect.width, 0);
+    assert!(ui.pane_canvas_rect.width > baseline_canvas_w);
+    let zoomed_text = buffer_text(&terminal);
+    assert!(zoomed_text.contains("ZOOM"), "text:\n{zoomed_text}");
+    assert!(zoomed_text.contains("[z] Unzoom"), "text:\n{zoomed_text}");
+    assert!(ui
+        .hitmap
+        .region_of(HitTarget::Button(ButtonId::ZoomToggle))
+        .is_some());
+
+    // `Esc` unzooms when no overlay/leader/editor is active
+    let act_esc = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+        &mut ui,
+    );
+    assert_eq!(act_esc, Some(Action::CloseOverlay));
+    dispatch(act_esc.unwrap(), &mut app, &mut ui);
+    assert_eq!(ui.zoomed_pane, None);
+
+    // Korean 2-beolsik `ㅋ` and `Shift+ㅋ` (`Z`) toggle zoom cleanly
+    let act_ko = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('ㅋ'), KeyModifiers::NONE),
+        &mut ui,
+    );
+    assert_eq!(act_ko, Some(Action::ToggleZoom));
+    dispatch(act_ko.unwrap(), &mut app, &mut ui);
+    assert_eq!(ui.zoomed_pane, Some(Focus::Canvas));
+
+    let act_ko_shift = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('ㅋ'), KeyModifiers::SHIFT),
+        &mut ui,
+    );
+    assert_eq!(act_ko_shift, Some(Action::ToggleZoom));
+    dispatch(act_ko_shift.unwrap(), &mut app, &mut ui);
+    assert_eq!(ui.zoomed_pane, None);
+
+    // Typing `z` or `ㅋ` inside Search overlay or inline editor MUST NOT toggle zoom
+    dispatch(Action::OpenSearch, &mut app, &mut ui);
+    assert!(ui.accepts_text_input());
+    let in_search = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('z'), KeyModifiers::NONE),
+        &mut ui,
+    );
+    assert_eq!(in_search, Some(Action::Input('z')));
+    dispatch(in_search.unwrap(), &mut app, &mut ui);
+    assert_eq!(ui.zoomed_pane, None);
+    dispatch(Action::CloseOverlay, &mut app, &mut ui);
+}
+
+#[test]
+fn wave_s2_list_focus_preview_scroll_and_korean_ime() {
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    let (mut app, mut ui, _rx) = make_ui_test_harness();
+    ui.pane_canvas_rect = ratatui::layout::Rect::new(40, 2, 70, 24);
+
+    for list_focus in [Focus::Nav, Focus::Pages] {
+        ui.focus = list_focus;
+        ui.onenote_scroll = 0;
+
+        // Shift+J (+3 lines) without changing focus
+        let j_down = crate::ui::event::resolve_key_with_leader(
+            KeyEvent::new(KeyCode::Char('J'), KeyModifiers::SHIFT),
+            &mut ui,
+        );
+        assert_eq!(j_down, Some(Action::PreviewScrollDown));
+        dispatch(j_down.unwrap(), &mut app, &mut ui);
+        assert_eq!(ui.focus, list_focus);
+        assert_eq!(ui.onenote_scroll, 3);
+
+        // Korean Shift+ㅓ -> Shift+J (+3 lines)
+        let ko_j = crate::ui::event::resolve_key_with_leader(
+            KeyEvent::new(KeyCode::Char('ㅓ'), KeyModifiers::SHIFT),
+            &mut ui,
+        );
+        assert_eq!(ko_j, Some(Action::PreviewScrollDown));
+        dispatch(ko_j.unwrap(), &mut app, &mut ui);
+        assert_eq!(ui.focus, list_focus);
+        assert_eq!(ui.onenote_scroll, 6);
+
+        // Ctrl+D (+half-page = 12)
+        let ctrl_d = crate::ui::event::resolve_key_with_leader(
+            KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL),
+            &mut ui,
+        );
+        assert_eq!(ctrl_d, Some(Action::PreviewScrollHalfPageDown));
+        dispatch(ctrl_d.unwrap(), &mut app, &mut ui);
+        assert_eq!(ui.focus, list_focus);
+        assert_eq!(ui.onenote_scroll, 18);
+
+        // Korean Ctrl+ㅇ -> Ctrl+D (+half-page = 12)
+        let ko_ctrl_d = crate::ui::event::resolve_key_with_leader(
+            KeyEvent::new(KeyCode::Char('ㅇ'), KeyModifiers::CONTROL),
+            &mut ui,
+        );
+        assert_eq!(ko_ctrl_d, Some(Action::PreviewScrollHalfPageDown));
+        dispatch(ko_ctrl_d.unwrap(), &mut app, &mut ui);
+        assert_eq!(ui.onenote_scroll, 30);
+
+        // Shift+K (-3 lines) and Korean Shift+ㅏ (-3 lines)
+        let k_up = crate::ui::event::resolve_key_with_leader(
+            KeyEvent::new(KeyCode::Char('K'), KeyModifiers::SHIFT),
+            &mut ui,
+        );
+        assert_eq!(k_up, Some(Action::PreviewScrollUp));
+        dispatch(k_up.unwrap(), &mut app, &mut ui);
+        assert_eq!(ui.onenote_scroll, 27);
+
+        let ko_k = crate::ui::event::resolve_key_with_leader(
+            KeyEvent::new(KeyCode::Char('ㅏ'), KeyModifiers::SHIFT),
+            &mut ui,
+        );
+        assert_eq!(ko_k, Some(Action::PreviewScrollUp));
+        dispatch(ko_k.unwrap(), &mut app, &mut ui);
+        assert_eq!(ui.onenote_scroll, 24);
+
+        // Ctrl+U (-half-page = 12) and Korean Ctrl+ㅕ (-half-page = 12)
+        let ctrl_u = crate::ui::event::resolve_key_with_leader(
+            KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL),
+            &mut ui,
+        );
+        assert_eq!(ctrl_u, Some(Action::PreviewScrollHalfPageUp));
+        dispatch(ctrl_u.unwrap(), &mut app, &mut ui);
+        assert_eq!(ui.onenote_scroll, 12);
+
+        let ko_ctrl_u = crate::ui::event::resolve_key_with_leader(
+            KeyEvent::new(KeyCode::Char('ㅕ'), KeyModifiers::CONTROL),
+            &mut ui,
+        );
+        assert_eq!(ko_ctrl_u, Some(Action::PreviewScrollHalfPageUp));
+        dispatch(ko_ctrl_u.unwrap(), &mut app, &mut ui);
+        assert_eq!(ui.onenote_scroll, 0);
+        assert_eq!(ui.focus, list_focus);
+    }
+
+    // In Focus::Canvas, Ctrl+D still toggles density as before
+    ui.focus = Focus::Canvas;
+    let canvas_ctrl_d = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL),
+        &mut ui,
+    );
+    assert_eq!(canvas_ctrl_d, Some(Action::ToggleDensity));
+}
+
+#[test]
+fn wave_s2_which_key_leaders_g_and_y_with_korean_ime_and_popup_render() {
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    let (mut app, mut ui, _rx) = make_ui_test_harness();
+    let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+
+    // `g` opens Go leader & renders docked `which-key` popup
+    let g_press = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('g'), KeyModifiers::NONE),
+        &mut ui,
+    );
+    assert_eq!(g_press, Some(Action::BeginLeader('g')));
+    dispatch(g_press.unwrap(), &mut app, &mut ui);
+    assert_eq!(ui.leader.map(|l| l.leader), Some('g'));
+
+    terminal
+        .draw(|frame| {
+            ui::draw(frame, &mut app, &mut ui);
+        })
+        .unwrap();
+    let popup_text = buffer_text(&terminal);
+    assert!(popup_text.contains("g · Go"), "text:\n{popup_text}");
+    assert!(
+        popup_text.contains("Go to Notebooks sidebar"),
+        "text:\n{popup_text}"
+    );
+    assert!(popup_text.contains("[Esc] Cancel"), "text:\n{popup_text}");
+
+    // `gn` focuses Notebooks sidebar and clears leader
+    let n_chord = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('n'), KeyModifiers::NONE),
+        &mut ui,
+    );
+    assert_eq!(n_chord, Some(Action::LeaderChord('n')));
+    dispatch(n_chord.unwrap(), &mut app, &mut ui);
+    assert_eq!(ui.leader, None);
+    assert_eq!(ui.focus, Focus::Nav);
+
+    // Korean `ㅎ` (`g`) + `ㅔ` (`p`) focuses Pages
+    let ko_g = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('ㅎ'), KeyModifiers::NONE),
+        &mut ui,
+    );
+    assert_eq!(ko_g, Some(Action::BeginLeader('g')));
+    dispatch(ko_g.unwrap(), &mut app, &mut ui);
+    let ko_p = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('ㅔ'), KeyModifiers::NONE),
+        &mut ui,
+    );
+    assert_eq!(ko_p, Some(Action::LeaderChord('p')));
+    dispatch(ko_p.unwrap(), &mut app, &mut ui);
+    assert_eq!(ui.focus, Focus::Pages);
+
+    // `gr` focuses Reader/Canvas
+    dispatch(Action::BeginLeader('g'), &mut app, &mut ui);
+    dispatch(Action::LeaderChord('r'), &mut app, &mut ui);
+    assert_eq!(ui.focus, Focus::Canvas);
+
+    // `gg` jumps to top of canvas
+    ui.onenote_scroll = 25;
+    dispatch(Action::BeginLeader('g'), &mut app, &mut ui);
+    dispatch(Action::LeaderChord('g'), &mut app, &mut ui);
+    assert_eq!(ui.onenote_scroll, 0);
+
+    // `y` opens Yank leader & renders `y · Yank` popup; `Esc` cancels cleanly
+    let y_press = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE),
+        &mut ui,
+    );
+    assert_eq!(y_press, Some(Action::BeginLeader('y')));
+    dispatch(y_press.unwrap(), &mut app, &mut ui);
+    assert_eq!(ui.leader.map(|l| l.leader), Some('y'));
+
+    terminal
+        .draw(|frame| {
+            ui::draw(frame, &mut app, &mut ui);
+        })
+        .unwrap();
+    let yank_text = buffer_text(&terminal);
+    assert!(yank_text.contains("y · Yank"), "text:\n{yank_text}");
+    assert!(
+        yank_text.contains("Copy web link / URL"),
+        "text:\n{yank_text}"
+    );
+    assert!(yank_text.contains("Copy page ID"), "text:\n{yank_text}");
+
+    let esc_cancel = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+        &mut ui,
+    );
+    assert_eq!(esc_cancel, Some(Action::CancelLeader));
+    dispatch(esc_cancel.unwrap(), &mut app, &mut ui);
+    assert_eq!(ui.leader, None);
+
+    // Registry SSOT resolves all `y` chords cleanly (`ym`, `yy`, `yl`, `yi`)
+    let scope = OnenoteActionScope::Canvas;
+    assert_eq!(
+        ONENOTE_ACTIONS.resolve_leader_chord('y', 'm', scope),
+        Some(OnenoteActionId::YankMarkdown)
+    );
+    assert_eq!(
+        ONENOTE_ACTIONS.resolve_leader_chord('y', 'y', scope),
+        Some(OnenoteActionId::YankMarkdownQuick)
+    );
+    assert_eq!(
+        ONENOTE_ACTIONS.resolve_leader_chord('y', 'l', scope),
+        Some(OnenoteActionId::YankWebLink)
+    );
+    assert_eq!(
+        ONENOTE_ACTIONS.resolve_leader_chord('y', 'i', scope),
+        Some(OnenoteActionId::YankPageId)
+    );
+}
+
+#[test]
+fn wave_s2_destructive_delete_confirm_enforces_shift_y_and_korean_shift_yo() {
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    let (mut app, mut ui, _rx) = make_ui_test_harness();
+
+    // Opening delete confirmation pushes a DestructiveUppercaseY confirm modal with blast radius
+    dispatch(Action::ConfirmDeleteOnenotePage, &mut app, &mut ui);
+    match ui.overlays.last() {
+        Some(Overlay::Confirm(dialog)) => {
+            assert_eq!(
+                dialog.spec.friction,
+                bitefoundry_tui_chrome::ConfirmFriction::DestructiveUppercaseY
+            );
+            assert!(dialog.spec.blast_radius.iter().any(|(k, _)| k == "Page"));
+            assert!(dialog.spec.blast_radius.iter().any(|(k, _)| k == "Section"));
+        }
+        other => panic!("expected destructive Confirm overlay, got {other:?}"),
+    }
+
+    // Enter, lowercase `y`, and unshifted Korean `ㅛ` MUST NOT close or confirm
+    for ignored in [
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE),
+        KeyEvent::new(KeyCode::Char('ㅛ'), KeyModifiers::NONE),
+    ] {
+        let act = crate::ui::event::resolve_key_with_leader(ignored, &mut ui).unwrap();
+        dispatch(act, &mut app, &mut ui);
+        assert!(
+            matches!(ui.overlays.last(), Some(Overlay::Confirm(_))),
+            "destructive confirm must remain open after {ignored:?}"
+        );
+    }
+
+    // Esc cancels cleanly
+    let esc = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+        &mut ui,
+    )
+    .unwrap();
+    dispatch(esc, &mut app, &mut ui);
+    assert!(ui.overlays.is_empty());
+
+    // Re-open with a safe action to verify Korean Shift+ㅛ confirms through full event routing
+    ui.overlays.push(Overlay::confirm_destructive(
+        "Delete OneNote Page",
+        "Permanent action",
+        vec![("Page".to_string(), "Page 1".to_string())],
+        Some(Action::ShowToast("confirmed".to_string())),
+    ));
+    let ko_shift_yo = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('ㅛ'), KeyModifiers::SHIFT),
+        &mut ui,
+    );
+    assert_eq!(ko_shift_yo, Some(Action::Input('Y')));
+    dispatch(ko_shift_yo.unwrap(), &mut app, &mut ui);
+    assert!(ui.overlays.is_empty());
+    assert_eq!(
+        ui.toasts.latest().map(|t| t.message.as_str()),
+        Some("confirmed")
+    );
+}
+
+#[test]
+fn wave_s2_color_tiers_and_ascii_icons_render_cleanly() {
+    let (mut app, mut ui, _rx) = make_ui_test_harness();
+    ui.icons = bitefoundry_tui_chrome::ASCII_ICONS;
+    ui.zoomed_pane = Some(Focus::Canvas);
+    app.syncing = true;
+
+    let presets = [
+        ThemePreset::Dark,
+        ThemePreset::Ansi256,
+        ThemePreset::Ansi16,
+        ThemePreset::NoColor,
+    ];
+    for preset in presets {
+        ui.theme_preset = preset;
+        ui.theme = Theme::detect(preset);
+        let mut terminal = Terminal::new(TestBackend::new(100, 28)).unwrap();
+        terminal
+            .draw(|frame| {
+                ui::draw(frame, &mut app, &mut ui);
+            })
+            .unwrap();
+        let text = buffer_text(&terminal);
+        assert!(
+            text.contains("[Z] ZOOM"),
+            "ASCII zoom icon missing for {preset:?}:\n{text}"
+        );
+        assert!(
+            text.contains("[z] Unzoom"),
+            "Unzoom hint missing for {preset:?}:\n{text}"
+        );
+        assert!(
+            text.contains(" | "),
+            "ASCII status separator missing for {preset:?}:\n{text}"
+        );
+        assert!(
+            !text.contains('📓') && !text.contains('⤢') && !text.contains('⠋'),
+            "Unicode chrome leaked in ASCII mode for {preset:?}:\n{text}"
+        );
+    }
+}

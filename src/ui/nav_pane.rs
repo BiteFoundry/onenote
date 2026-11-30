@@ -185,7 +185,16 @@ fn draw_notebook_row(
         theme.bg_sidebar
     };
 
-    let marker = if is_active { "▌" } else { " " };
+    let marker = if is_active {
+        if ui.icons.is_ascii() {
+            ">"
+        } else {
+            "▌"
+        }
+    } else {
+        " "
+    };
+    let dot_prefix = format!("{} ", ui.icons.active_dot);
     let scope_tag = if nb.scope.is_personal() {
         ""
     } else {
@@ -215,7 +224,7 @@ fn draw_notebook_row(
 
     let line = Line::from(vec![
         Span::styled(marker, Style::default().bg(row_bg).fg(badge_color)),
-        Span::styled("● ", Style::default().bg(row_bg).fg(badge_color)),
+        Span::styled(dot_prefix, Style::default().bg(row_bg).fg(badge_color)),
         Span::styled(name_display, name_style),
         Span::styled(count_suffix, Style::default().bg(row_bg).fg(theme.fg_muted)),
     ]);

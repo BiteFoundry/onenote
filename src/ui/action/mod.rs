@@ -4,10 +4,13 @@ mod mouse;
 mod mutations;
 mod navigation;
 mod overlays;
+pub mod registry;
 mod workspace;
 
 #[cfg(test)]
 mod tests;
+
+pub use registry::{leader_title, OnenoteActionId, OnenoteActionScope, ONENOTE_ACTIONS};
 
 use std::path::PathBuf;
 
@@ -30,6 +33,18 @@ pub enum Action {
     SetFocus(Focus),
     NextFocus,
     PrevFocus,
+    ToggleZoom,
+    Unzoom,
+    PreviewScrollDown,
+    PreviewScrollUp,
+    PreviewScrollHalfPageDown,
+    PreviewScrollHalfPageUp,
+    BeginLeader(char),
+    LeaderChord(char),
+    CancelLeader,
+    GoNotebooks,
+    GoPages,
+    GoReader,
     MoveUp,
     MoveDown,
     CursorUp,
@@ -125,6 +140,8 @@ pub enum Action {
     OnenoteOpenWeb,
     DownloadResource(usize),
     CopyActivePageMarkdown,
+    CopyActivePageLink,
+    CopyActivePageId,
 
     // Search
     SearchLocalPages(String),

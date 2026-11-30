@@ -15,10 +15,10 @@ use ratatui::{
 };
 
 use crate::ui::{
-    action::Action,
+    action::{Action, OnenoteActionId, ONENOTE_ACTIONS},
     app::{AppState, UiState},
     hitmap::{HitMap, HitTarget},
-    overlays::{centered_rect, OverlayKind, OverlayOutcome},
+    overlays::{centered_rect, OverlayOutcome},
 };
 
 #[derive(Debug, Clone)]
@@ -30,95 +30,19 @@ pub struct PaletteItem {
 }
 
 fn palette_commands() -> Vec<PaletteItem> {
-    let cmds = [
-        (
-            "New OneNote Page",
-            "n",
-            Action::OpenOnenoteCreatePage { level: 0 },
-        ),
-        ("Append Markdown Block", "a", Action::OpenOnenoteAppend),
-        ("Edit Selected Block", "e", Action::OpenOnenoteEditBlock),
-        (
-            "Toggle Selected To-Do Checkbox",
-            "Space / x",
-            Action::OnenoteToggleTodo(None),
-        ),
-        ("New Notebook", "B", Action::OpenOnenoteCreateNotebook),
-        ("New Section", "S", Action::OpenOnenoteCreateSection),
-        (
-            "Delete Active Page",
-            "D / Del",
-            Action::ConfirmDeleteOnenotePage,
-        ),
-        ("Open Active Page in Browser", "o", Action::OnenoteOpenWeb),
-        ("Copy Page Markdown", "y", Action::CopyActivePageMarkdown),
-        ("Search OneNote Pages (FTS5)", "/", Action::OpenSearch),
-        ("Extract Links from Page", "u", Action::OpenLinkExtractor),
-        (
-            "Toggle Inline Link URLs (href)",
-            "h",
-            Action::ToggleShowLinkUrls,
-        ),
-        (
-            "Inspect Page HTML (Interactive)",
-            "H",
-            Action::OpenHtmlPreview,
-        ),
-        (
-            "Preview Embedded Images",
-            "v / Alt+v",
-            Action::OpenImagePreview,
-        ),
-        (
-            "Page Resources & Attachments",
-            "A",
-            Action::OpenOverlay(OverlayKind::Attachments),
-        ),
-        (
-            "Open File Picker (zoxide)",
-            "Ctrl+F",
-            Action::OpenFilePicker,
-        ),
-        ("Sync / Refresh All", "Ctrl+R / F5", Action::RefreshAll),
-        ("Toggle Left Sidebar", "Ctrl+B", Action::ToggleNavRail),
-        (
-            "Toggle Density (Cozy / Compact)",
-            "Ctrl+D",
-            Action::ToggleDensity,
-        ),
-        (
-            "Theme: Switch Theme / Picker",
-            "Ctrl+T / T",
-            Action::OpenThemePicker,
-        ),
-        ("Cycle Color Theme", "", Action::CycleTheme),
-        ("Cycle Image Protocol", "", Action::CycleImageProtocol),
-        (
-            "Toggle Inline Image Previews",
-            "",
-            Action::ToggleInlineImages,
-        ),
-        ("Toggle Notifications", "", Action::ToggleNotify),
-        ("Check for Updates", "", Action::CheckForUpdates),
-        ("Install Self-Update", "", Action::ApplySelfUpdate),
-        (
-            "Settings",
-            "Ctrl+,",
-            Action::OpenOverlay(OverlayKind::Settings),
-        ),
-        (
-            "Keyboard Shortcuts Help",
-            "?",
-            Action::OpenOverlay(OverlayKind::Help),
-        ),
-        ("Quit OneNote", "Ctrl+Q", Action::QuitConfirm),
-    ];
-
-    cmds.into_iter()
-        .map(|(label, shortcut, action)| PaletteItem {
-            label: label.to_string(),
-            shortcut: shortcut.to_string(),
-            action,
+    ONENOTE_ACTIONS
+        .all()
+        .iter()
+        .filter(|desc| {
+            !matches!(
+                desc.id,
+                OnenoteActionId::OpenCommandPalette | OnenoteActionId::YankMarkdownQuick
+            )
+        })
+        .map(|desc| PaletteItem {
+            label: desc.label.to_string(),
+            shortcut: desc.keys.join(" "),
+            action: desc.id.to_action(),
             priority: 10,
         })
         .collect()

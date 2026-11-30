@@ -11,6 +11,7 @@ pub enum KeyCommand {
     Help,
     Search,
     Refresh,
+    ToggleZoom,
     ToggleNavRail,
     ToggleDensity,
     ToggleMouseCapture,
@@ -101,7 +102,7 @@ impl KeyMap {
             KeyCode::Char('o') => Some(KeyCommand::OpenWeb),
             KeyCode::Char(']') => Some(KeyCommand::NextSection),
             KeyCode::Char('[') => Some(KeyCommand::PrevSection),
-            KeyCode::Char('y') => Some(KeyCommand::CopySelection),
+            KeyCode::Char('z') | KeyCode::Char('Z') => Some(KeyCommand::ToggleZoom),
             KeyCode::Char('T') => Some(KeyCommand::OpenThemePicker),
             _ => None,
         }

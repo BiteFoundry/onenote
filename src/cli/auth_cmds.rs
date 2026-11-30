@@ -22,15 +22,20 @@ use super::{
     runtime::{open_runtime, resolve_cache_user_id, IdentityMode, IdentitySource},
 };
 
-pub(super) async fn cmd_tui(cfg: &AppConfig, theme_override: Option<&str>) -> Result<()> {
+pub(super) async fn cmd_tui(
+    cfg: &AppConfig,
+    theme_override: Option<&str>,
+    no_nerd_fonts: bool,
+) -> Result<()> {
     let (auth, graph, storage) = open_runtime(cfg, true).await?;
-    tui::run_with_persona_and_theme(
+    tui::run_with_options(
         cfg.clone(),
         Persona::detect(),
         auth,
         graph,
         storage,
         theme_override,
+        no_nerd_fonts,
     )
     .await
 }

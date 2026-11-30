@@ -137,7 +137,13 @@ pub async fn run_from_env() -> Result<()> {
     let mut cfg = AppConfig::load();
     let cli = Cli::parse();
     let wants_json = cli.command.as_ref().is_some_and(Command::wants_json);
-    let res = dispatch_command_with_theme(&mut cfg, cli.command, cli.theme.as_deref()).await;
+    let res = dispatch_command_with_options(
+        &mut cfg,
+        cli.command,
+        cli.theme.as_deref(),
+        cli.no_nerd_fonts,
+    )
+    .await;
     if let Err(ref err) = res {
         if wants_json {
             if let Ok(rendered) = serde_json::to_string_pretty(&cli_error_json(err)) {
@@ -149,7 +155,7 @@ pub async fn run_from_env() -> Result<()> {
 }
 
 pub async fn dispatch_command(cfg: &mut AppConfig, cmd: Option<Command>) -> Result<()> {
-    dispatch_command_with_theme(cfg, cmd, None).await
+    dispatch_command_with_options(cfg, cmd, None, false).await
 }
 
 pub async fn dispatch_command_with_theme(
@@ -157,8 +163,17 @@ pub async fn dispatch_command_with_theme(
     cmd: Option<Command>,
     theme_override: Option<&str>,
 ) -> Result<()> {
+    dispatch_command_with_options(cfg, cmd, theme_override, false).await
+}
+
+pub async fn dispatch_command_with_options(
+    cfg: &mut AppConfig,
+    cmd: Option<Command>,
+    theme_override: Option<&str>,
+    no_nerd_fonts: bool,
+) -> Result<()> {
     match cmd {
-        None | Some(Command::Tui) => Box::pin(cmd_tui(cfg, theme_override)).await,
+        None | Some(Command::Tui) => Box::pin(cmd_tui(cfg, theme_override, no_nerd_fonts)).await,
         Some(Command::Login {
             client_id,
             tenant_id,
@@ -321,6 +336,8 @@ pub async fn dispatch_command_with_theme(
             json,
             full,
             compact,
+            print,
+            pager,
         }) => {
             cmd_read(
                 cfg,
@@ -333,6 +350,9 @@ pub async fn dispatch_command_with_theme(
                 json,
                 compact,
                 full,
+                print,
+                pager,
+                theme_override,
             )
             .await
         }

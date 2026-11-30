@@ -6,34 +6,34 @@ expression: rendered
 ▌● Acme Engineering (4)   ││[ ▌Architecture ] [ ▌Release Ops ] [ ▌Sprint 42 ] [ ▌ADRs ] [+Section S]                   │
  ● Core Specs [Team] (1)  ││[+Pg n][Add a][Edit e][Todo x][Url u][Href h][Img v][H: HTML][Att A][Web o][Del D]         │
  ● SRE Ops [Team] (1)     ││ Pages (5) ───────────────┐ # Q4 Architecture RFC  [H: HTML]                               │
- ● 1:1 & Notes            ││☐ Q4 Architecture RFC     │ Acme Engineering › Architecture · Updated 2026-11-19 16:40 · … │
-                          ││  └─ ☐ Migration Cutover  │ ────────────────────────────────────────────────────────────── │
-                     ╭ Microsoft OneNote TUI · Keyboard Shortcuts · Esc Close ────────────────────╮                    │
-                     │Navigation                                                                  │                    │
-                     │  1 / 2 / 3 or Tab      Switch focus (Notebooks / Pages / Note Canvas)      │                    │
-                     │  [ / ]                 Previous / Next section tab                         │ using local SQLite │
-                     │  j / k / Up / Down     Navigate notebooks, pages, or blocks                │                    │
-                     │  PgUp / PgDn / g / G   Scroll note canvas                                  │                    │
-                     │  Ctrl+P / Ctrl+K       Unified Command Palette & Omni-Switcher             │ents                │
-                     │  /                     Search OneNote pages (SQLite FTS5)                  │                    │
-                     │                                                                            │list toggles        │
-                     │OneNote Authoring & Actions                                                 │                    │
-                     │  n                     Create new page (Markdown + Ctrl+V image)           │                    │
-                     │  a                     Append Markdown block (Ctrl+V image · Ctrl+F file)  │                    │
-                     │  e / Enter             Edit selected block surgically                      │─────┐              │
-                     │  Space / x             Toggle selected to-do checkbox                      │us   │              │
-                     │  B / S                 Create new notebook / section                       │─────┤              │
-                     │  D / Del               Delete selected page (with confirmation)            │fied │              │
-                     │  o / y                 Open in browser / Copy page Markdown                │ry   │              │
-                     │                                                                            │─────┘              │
-                     │Reader, Links & Media                                                       │                    │
-                     │  u / h                 Link Extractor modal / Toggle inline href URLs      │────────────────┐   │
-                     │  H / [H: HTML]         Interactive HTML Viewer (m Raw · o Local Browser)   │                │   │
-                     │  v / Alt+v / A         HD Image Preview / Resources & Attachments tray     │                │   │
-                     │  Ctrl+F                Interactive File Picker (z = zoxide jump)           │                │   │
-                     ╰────────────────────────────────────────────────────────────────────────────╯────────────────┘   │
-                          ││                          │                                                                │
-                          ││                          │                                                                │
+ ● 1:1 & ╭ Microsoft OneNote TUI · Keyboard Shortcuts · Esc Close ────────────────────────────────────────────╮:40 · … │
+         │ Navigation & Go (g)                               Reader, Links & Media                            │─────── │
+         │  Ctrl+P / Ctrl+K Command Palette & Omni-Switcher   u               Extract Links from Page         │        │
+         │  g n             Go to Notebooks sidebar           h               Toggle Inline Link URLs (href)  │        │
+         │  g p             Go to Pages list                  H               Inspect Page HTML (Interactive) │        │
+         │  g r             Go to Note Canvas / Reader        v / Alt+v       Preview Embedded Images         │ SQLite │
+         │  g g             Jump to top                       A               Page Resources & Attachments    │        │
+         │  G               Jump to bottom                    Ctrl+F          Open File Picker (zoxide)       │        │
+         │  1-3 / Tab       Switch pane focus (Notebooks /…   .               Open Context Menu               │        │
+         │  [               Previous section tab                                                              │        │
+         │  ]               Next section tab                 View & Workspace                                 │        │
+         │  /               Search OneNote pages (SQLite F…   z               Toggle Pane Zoom                │        │
+         │                                                    Ctrl+B          Toggle Left Sidebar             │        │
+         │ Preview & Yank (y)                                 Ctrl+D          Toggle Density (Cozy / Compact) │        │
+         │  y m             Copy page Markdown                Ctrl+T / T      Theme: Switch Theme / Picker    │        │
+         │  y y             Copy page Markdown (quick)        r / F5          Sync / Refresh All              │        │
+         │  y l             Copy web link / URL               Ctrl+,          Settings                        │        │
+         │  y i             Copy page ID                      ?               Keyboard Shortcuts Help         │        │
+         │  J               Scroll page preview down 3 lin…   Ctrl+Q          Quit OneNote                    │        │
+         │  K               Scroll page preview up 3 lines                                                    │        │
+         │  Ctrl+D          Scroll page preview half-page …                                                   │        │
+         │  Ctrl+U          Scroll page preview half-page …                                                   │────┐   │
+         │                                                                                                    │    │   │
+         │ Authoring & Actions                                                                                │    │   │
+         │  n               New OneNote Page                                                                  │    │   │
+         │  a               Append Markdown Block                                                             │────┘   │
+         │  e / i           Edit Selected Block Inline                                                        │        │
+         ╰────────────────────────────────────────────────────────────────────────────────────────────────────╯        │
                           ││                          │                                                                │
                           ││                          │                                                                │
  [+ Notebook B]           │└───────────────────────────────────────────────────────────────────────────────────────────┘

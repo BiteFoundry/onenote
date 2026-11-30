@@ -504,6 +504,7 @@ wal_readers = 4</code></pre>
         ui.narrow_pane = NarrowPane::Canvas;
         ui.theme_preset = ThemePreset::Dark;
         ui.theme = Theme::midnight_dark();
+        ui.icons = bitefoundry_tui_chrome::UNICODE_ICONS;
         ui.graphics_caps = TerminalGraphicsCaps {
             protocol: TerminalImageProtocol::Kitty,
             ..TerminalGraphicsCaps::default()

@@ -64,8 +64,9 @@ pub enum ButtonId {
     InlineToggleMode,
     InlineSave,
     InlineDone,
-    // Mouse capture status pill
+    // Mouse capture & zoom status pills
     MouseCaptureToggle,
+    ZoomToggle,
 }
 
 /// Clickable targets on the screen.

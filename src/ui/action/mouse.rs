@@ -617,7 +617,7 @@ fn handle_mouse_click(
                 ui.overlays.clear();
             }
             match btn {
-                ButtonId::ConfirmOk => dispatch(Action::Activate, app, ui),
+                ButtonId::ConfirmOk => dispatch(Action::Input('Y'), app, ui),
                 ButtonId::ConfirmCancel => {
                     if matches!(ui.overlays.last(), Some(Overlay::HtmlPreview(_))) {
                         // `[✕ Esc]` closes HtmlPreview immediately even while editing an `<input>`.
@@ -660,6 +660,7 @@ fn handle_mouse_click(
                 ButtonId::ImageFit => dispatch(Action::Input('0'), app, ui),
                 ButtonId::ImageProtocol => dispatch_inner(Action::CycleImageProtocol, app, ui),
                 ButtonId::MouseCaptureToggle => dispatch(Action::ToggleMouseCapture, app, ui),
+                ButtonId::ZoomToggle => dispatch(Action::ToggleZoom, app, ui),
                 ButtonId::HtmlPreview => dispatch(Action::OpenHtmlPreview, app, ui),
                 ButtonId::HtmlToggleRaw => {
                     if let Some(Overlay::HtmlPreview(ref mut preview)) = ui.overlays.last_mut() {

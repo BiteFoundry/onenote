@@ -164,6 +164,27 @@ impl Overlay {
         Overlay::Confirm(ConfirmDialog::new(message, on_confirm))
     }
 
+    pub fn confirm_with_spec(
+        spec: bitefoundry_tui_chrome::ConfirmSpec,
+        on_confirm: Option<Action>,
+    ) -> Self {
+        Overlay::Confirm(ConfirmDialog::from_spec(spec, on_confirm))
+    }
+
+    pub fn confirm_destructive(
+        title: impl Into<String>,
+        summary: impl Into<String>,
+        blast_radius: Vec<(String, String)>,
+        on_confirm: Option<Action>,
+    ) -> Self {
+        Overlay::Confirm(ConfirmDialog::destructive(
+            title,
+            summary,
+            blast_radius,
+            on_confirm,
+        ))
+    }
+
     pub fn handle(&mut self, action: &Action, app: &AppState, ui: &UiState) -> OverlayOutcome {
         match self {
             Overlay::ContextMenu(menu) => match action {
@@ -447,7 +468,11 @@ impl HelpOverlay {
     pub fn draw(&mut self, frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut HitMap) {
         let theme = &ui.theme;
         hitmap.add(area, HitTarget::OverlayBackdrop);
-        let rect = centered_rect(area, 78, 24);
+        let rect = centered_rect(
+            area,
+            area.width.saturating_sub(6).min(102),
+            area.height.saturating_sub(3).min(28),
+        );
         bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
         hitmap.add(rect, HitTarget::OverlayBody);
 
@@ -462,47 +487,83 @@ impl HelpOverlay {
             .border_style(theme.border_style(true));
         let inner = block.inner(rect);
         frame.render_widget(block, rect);
+        if inner.width == 0 || inner.height == 0 {
+            return;
+        }
 
-        let lines = vec![
-            Line::from(Span::styled("Navigation", theme.title(true))),
-            Line::from("  1 / 2 / 3 or Tab      Switch focus (Notebooks / Pages / Note Canvas)"),
-            Line::from("  [ / ]                 Previous / Next section tab"),
-            Line::from("  j / k / Up / Down     Navigate notebooks, pages, or blocks"),
-            Line::from("  PgUp / PgDn / g / G   Scroll note canvas"),
-            Line::from("  Ctrl+P / Ctrl+K       Unified Command Palette & Omni-Switcher"),
-            Line::from("  /                     Search OneNote pages (SQLite FTS5)"),
-            Line::from(""),
-            Line::from(Span::styled(
-                "OneNote Authoring & Actions",
-                theme.title(true),
-            )),
-            Line::from("  n                     Create new page (Markdown + Ctrl+V image)"),
-            Line::from(
-                "  a                     Append Markdown block (Ctrl+V image · Ctrl+F file)",
-            ),
-            Line::from("  e / Enter             Edit selected block surgically"),
-            Line::from("  Space / x             Toggle selected to-do checkbox"),
-            Line::from("  B / S                 Create new notebook / section"),
-            Line::from("  D / Del               Delete selected page (with confirmation)"),
-            Line::from("  o / y                 Open in browser / Copy page Markdown"),
-            Line::from(""),
-            Line::from(Span::styled("Reader, Links & Media", theme.title(true))),
-            Line::from("  u / h                 Link Extractor modal / Toggle inline href URLs"),
-            Line::from("  H / [H: HTML]         Interactive HTML Viewer (m Raw · o Local Browser)"),
-            Line::from("  v / Alt+v / A         HD Image Preview / Resources & Attachments tray"),
-            Line::from("  Ctrl+F                Interactive File Picker (z = zoxide jump)"),
-            Line::from("  . / Right-click       Context Menu"),
-            Line::from("  Ctrl+B / Ctrl+D       Toggle sidebar / Cozy-Compact density"),
-            Line::from("  Ctrl+, / Ctrl+R       Settings / Refresh all · Ctrl+Q Quit"),
-        ];
-        let max_scroll = lines.len().saturating_sub(inner.height as usize) as u16;
-        self.scroll_y = self.scroll_y.min(max_scroll);
-        frame.render_widget(
-            Paragraph::new(lines)
-                .wrap(Wrap { trim: false })
-                .scroll((self.scroll_y, 0)),
-            inner,
-        );
+        let groups = crate::ui::action::ONENOTE_ACTIONS.help_groups();
+        let build_group_lines = |slice: &[(
+            &'static str,
+            Vec<
+                &'static bitefoundry_tui_chrome::ActionDescriptor<
+                    crate::ui::action::OnenoteActionId,
+                    crate::ui::action::OnenoteActionScope,
+                >,
+            >,
+        )],
+                                 col_width: usize|
+         -> Vec<Line<'static>> {
+            let key_cap_w = if col_width >= 48 { 15usize } else { 12usize };
+            let mut out: Vec<Line<'static>> = Vec::new();
+            for (g_idx, (title, entries)) in slice.iter().enumerate() {
+                if g_idx > 0 {
+                    out.push(Line::default());
+                }
+                out.push(Line::from(Span::styled(
+                    format!(" {title}"),
+                    theme.title(true),
+                )));
+                for action in entries {
+                    if action.keys.is_empty() {
+                        continue;
+                    }
+                    let key_str = action.keys.join(" ");
+                    let key_col = crate::ui::chrome::truncate_width(&key_str, key_cap_w);
+                    let pad = (key_cap_w + 1)
+                        .saturating_sub(unicode_width::UnicodeWidthStr::width(key_col.as_str()));
+                    let desc_budget = col_width.saturating_sub(key_cap_w + 4).max(8);
+                    let desc = crate::ui::chrome::truncate_width(action.label, desc_budget);
+                    out.push(Line::from(vec![
+                        Span::raw("  "),
+                        Span::styled(key_col, theme.accent_style()),
+                        Span::raw(" ".repeat(pad)),
+                        Span::styled(desc, Style::default().fg(theme.fg)),
+                    ]));
+                }
+            }
+            out
+        };
+
+        if inner.width >= 76 && groups.len() >= 2 {
+            let columns = Layout::default()
+                .direction(Direction::Horizontal)
+                .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
+                .split(inner);
+            let split_at = groups.len().div_ceil(2).min(groups.len());
+            let left_lines = build_group_lines(&groups[..split_at], columns[0].width as usize);
+            let right_lines = build_group_lines(&groups[split_at..], columns[1].width as usize);
+            let max_len = left_lines.len().max(right_lines.len());
+            let max_scroll = max_len.saturating_sub(inner.height as usize) as u16;
+            self.scroll_y = self.scroll_y.min(max_scroll);
+            frame.render_widget(
+                Paragraph::new(left_lines).scroll((self.scroll_y, 0)),
+                columns[0],
+            );
+            frame.render_widget(
+                Paragraph::new(right_lines).scroll((self.scroll_y, 0)),
+                columns[1],
+            );
+        } else {
+            let lines = build_group_lines(&groups, inner.width as usize);
+            let max_scroll = lines.len().saturating_sub(inner.height as usize) as u16;
+            self.scroll_y = self.scroll_y.min(max_scroll);
+            frame.render_widget(
+                Paragraph::new(lines)
+                    .wrap(Wrap { trim: false })
+                    .scroll((self.scroll_y, 0)),
+                inner,
+            );
+        }
     }
 }
 

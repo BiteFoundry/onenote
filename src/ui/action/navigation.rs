@@ -1,7 +1,12 @@
 //! Focus cycling, list/canvas scrolling, selection stepping, and notebook/section/page navigation.
 
+use std::time::Instant;
+
+use bitefoundry_tui_chrome::{LeaderState, WHICH_KEY_TIMEOUT};
+
 use crate::ui::app::{AppState, Focus, NarrowPane, UiState};
 
+use super::registry::{OnenoteActionScope, ONENOTE_ACTIONS};
 use super::{dispatch, Action};
 
 pub(super) fn try_dispatch(
@@ -13,6 +18,84 @@ pub(super) fn try_dispatch(
         Action::SetFocus(f) => {
             ui.focus = f;
             sync_narrow_from_focus(ui);
+            Ok(false)
+        }
+        Action::ToggleZoom => {
+            if ui.zoomed_pane.is_some() {
+                ui.zoomed_pane = None;
+            } else {
+                ui.focus = Focus::Canvas;
+                ui.narrow_pane = NarrowPane::Canvas;
+                ui.zoomed_pane = Some(Focus::Canvas);
+            }
+            Ok(false)
+        }
+        Action::Unzoom => {
+            ui.zoomed_pane = None;
+            Ok(false)
+        }
+        Action::BeginLeader(ch) => {
+            let scope = OnenoteActionScope::from_focus(ui.focus());
+            if ONENOTE_ACTIONS.is_leader(ch, scope) {
+                ui.leader = Some(LeaderState::new(ch, Instant::now()));
+            }
+            Ok(false)
+        }
+        Action::CancelLeader => {
+            ui.leader = None;
+            Ok(false)
+        }
+        Action::LeaderChord(chord) => {
+            if let Some(leader) = ui.leader.take() {
+                if !leader.is_expired(Instant::now(), WHICH_KEY_TIMEOUT) {
+                    let scope = OnenoteActionScope::from_focus(ui.focus());
+                    if let Some(action_id) =
+                        ONENOTE_ACTIONS.resolve_leader_chord(leader.leader, chord, scope)
+                    {
+                        return Ok(dispatch(action_id.to_action(), app, ui));
+                    }
+                }
+            }
+            Ok(false)
+        }
+        Action::GoNotebooks => {
+            ui.zoomed_pane = None;
+            ui.show_nav_rail = true;
+            ui.focus = Focus::Nav;
+            ui.narrow_pane = NarrowPane::Notebooks;
+            Ok(false)
+        }
+        Action::GoPages => {
+            ui.zoomed_pane = None;
+            ui.focus = Focus::Pages;
+            ui.narrow_pane = NarrowPane::Pages;
+            Ok(false)
+        }
+        Action::GoReader => {
+            ui.focus = Focus::Canvas;
+            ui.narrow_pane = NarrowPane::Canvas;
+            Ok(false)
+        }
+        Action::PreviewScrollDown => {
+            ui.onenote_scroll = ui.onenote_scroll.saturating_add(3);
+            ui.onenote_follow_selection = false;
+            Ok(false)
+        }
+        Action::PreviewScrollUp => {
+            ui.onenote_scroll = ui.onenote_scroll.saturating_sub(3);
+            ui.onenote_follow_selection = false;
+            Ok(false)
+        }
+        Action::PreviewScrollHalfPageDown => {
+            let half = (ui.pane_canvas_rect.height as usize / 2).max(6);
+            ui.onenote_scroll = ui.onenote_scroll.saturating_add(half);
+            ui.onenote_follow_selection = false;
+            Ok(false)
+        }
+        Action::PreviewScrollHalfPageUp => {
+            let half = (ui.pane_canvas_rect.height as usize / 2).max(6);
+            ui.onenote_scroll = ui.onenote_scroll.saturating_sub(half);
+            ui.onenote_follow_selection = false;
             Ok(false)
         }
         Action::NextFocus => {
