@@ -1,5 +1,6 @@
 //! Central TUI `Action` enum and state dispatcher (`action::dispatch`).
 
+mod drag_drop;
 mod mouse;
 mod mutations;
 mod navigation;
@@ -13,6 +14,8 @@ mod tests;
 pub use registry::{leader_title, OnenoteActionId, OnenoteActionScope, ONENOTE_ACTIONS};
 
 use std::path::PathBuf;
+
+use ratatui::crossterm::event::KeyModifiers;
 
 use crate::{
     models::InlineImageUpload,
@@ -137,6 +140,11 @@ pub enum Action {
     OnenoteToggleTodo(Option<usize>),
     ConfirmDeleteOnenotePage,
     DeleteOnenotePage,
+    CopyOrMovePageToSection {
+        page_key: String,
+        dest_section_key: String,
+        copy_only: bool,
+    },
     OnenoteOpenWeb,
     DownloadResource(usize),
     CopyActivePageMarkdown,
@@ -179,6 +187,7 @@ pub enum Action {
         target: HitTarget,
         col: u16,
         row: u16,
+        modifiers: KeyModifiers,
     },
     MouseRightClick {
         col: u16,
@@ -220,8 +229,13 @@ pub enum Action {
 /// Dispatches an `Action` against `AppState` and `UiState`. Returns `true` when the TUI should quit.
 pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
     // Block right-clicks while any modal overlay is open, except when replacing an open ContextMenu
-    // by right-clicking outside the menu itself.
+    // by right-clicking outside the menu itself. Right-clicking during an active item drag cancels it.
     if let Action::MouseRightClick { col, row } = action {
+        if ui.item_drag.is_active() {
+            ui.item_drag.cancel();
+            return false;
+        }
+        ui.item_drag.cancel();
         if !ui.overlays.is_empty() {
             if ui.overlays.len() == 1 && matches!(ui.overlays.last(), Some(Overlay::ContextMenu(_)))
             {
@@ -300,6 +314,15 @@ pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
         }
     }
 
+    // Esc cancels any engaged item drag before reaching the inline editor or pane unzoom.
+    if ui.overlays.is_empty()
+        && ui.item_drag.is_engaged()
+        && matches!(action, Action::CloseOverlay | Action::InlineClose)
+    {
+        ui.item_drag.cancel();
+        return false;
+    }
+
     // Route actions to the active in-place inline canvas editor when no modal overlay is open.
     if ui.overlays.is_empty() && ui.inline_editor.is_some() {
         match &action {
@@ -325,7 +348,9 @@ pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
                 target: HitTarget::InlineEditorBody,
                 col,
                 row,
+                ..
             } => {
+                ui.item_drag.cancel();
                 if let Some(ref mut ed) = ui.inline_editor {
                     ed.handle_click(*col, *row);
                     let editor_area = ed.last_editor_area;
@@ -343,8 +368,10 @@ pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
                         HitTarget::NavRow(_)
                             | HitTarget::PaneNav
                             | HitTarget::OnenotePageItem(_)
+                            | HitTarget::OnenotePageStep(_)
                             | HitTarget::PanePages
                             | HitTarget::OnenoteSectionTab(_)
+                            | HitTarget::OnenoteSectionOverflow(_)
                     )
                 );
                 if !over_other_pane {
@@ -409,7 +436,11 @@ pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
         }
     }
 
-    dispatch_inner(action, app, ui)
+    let quit = dispatch_inner(action, app, ui);
+    if !ui.overlays.is_empty() && ui.item_drag.is_engaged() {
+        ui.item_drag.cancel();
+    }
+    quit
 }
 
 pub(super) fn dispatch_inner(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {

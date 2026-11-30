@@ -8,7 +8,8 @@ use std::{
 
 use bitefoundry_tui_chrome::{IconSet, LeaderState};
 use bitefoundry_tui_mouse::{
-    ClickTracker, DragSelectionState, HoverState, LinkHitMap, PaneDividerDrag, ScrollbarDrag,
+    ClickTracker, DragDropState, DragSelectionState, HoverState, LinkHitMap, PaneDividerDrag,
+    ScrollbarDrag,
 };
 use ratatui::{buffer::Buffer, layout::Rect};
 use tokio::sync::mpsc;
@@ -48,6 +49,22 @@ pub enum NarrowPane {
     Notebooks,
     Pages,
     Canvas,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OnenoteDragPayload {
+    pub page_key: String,
+    pub page_id: String,
+    pub title: String,
+    pub source_section_key: String,
+    pub copy_only: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OnenoteDropTarget {
+    pub section_key: String,
+    pub section_id: String,
+    pub section_name: String,
 }
 
 #[derive(Debug, Clone)]
@@ -131,6 +148,23 @@ pub enum UiMsg {
     PageDeleted {
         task_id: u64,
         page_key: String,
+    },
+    PageCopiedOrMoved {
+        task_id: u64,
+        source_page_key: String,
+        source_section_key: String,
+        dest_section_key: String,
+        dest_section_name: String,
+        new_page_key: String,
+        title: String,
+        copy_only: bool,
+    },
+    PageCopyOrMoveFailed {
+        task_id: u64,
+        copy_only: bool,
+        title: String,
+        dest_section_name: String,
+        error: String,
     },
     ResourceDownloaded {
         task_id: u64,
@@ -233,9 +267,10 @@ pub struct UiState {
     pub pending_pixel_graphics: Vec<PendingPixelGraphic>,
     pub active_pixel_graphic: Option<(String, Rect, TerminalImageProtocol)>,
 
-    // Wave M0 + M1 interactive mouse engine state
+    // Wave M0 + M1 + DD interactive mouse engine state
     pub clicks: ClickTracker,
     pub drag_selection: DragSelectionState,
+    pub item_drag: DragDropState<OnenoteDragPayload, OnenoteDropTarget>,
     pub divider_drag: PaneDividerDrag<DividerId>,
     pub scrollbar_drag: ScrollbarDrag<ScrollbarId>,
     pub hover: HoverState,
@@ -332,6 +367,7 @@ impl UiState {
             active_pixel_graphic: None,
             clicks: ClickTracker::new(),
             drag_selection: DragSelectionState::Idle,
+            item_drag: DragDropState::new(),
             divider_drag: PaneDividerDrag::new(),
             scrollbar_drag: ScrollbarDrag::new(),
             hover: HoverState::new(),

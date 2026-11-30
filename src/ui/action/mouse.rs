@@ -1,7 +1,7 @@
 //! Mouse click, right-click context menu, drag, hover, scrollbar, divider, and scroll wheel dispatching.
 
 use bitefoundry_tui_mouse::{encode_osc52_auto, extract_selection_text};
-use ratatui::layout::Position;
+use ratatui::{crossterm::event::KeyModifiers, layout::Position};
 
 use crate::ui::{
     app::{AppState, Focus, UiState},
@@ -12,6 +12,7 @@ use crate::ui::{
 
 use super::{
     dispatch, dispatch_inner,
+    drag_drop::{handle_item_drag_move, handle_item_drag_up, handle_page_item_click},
     navigation::{
         move_notebook_selection, move_page_selection, move_section_selection,
         sync_narrow_from_focus,
@@ -83,6 +84,10 @@ pub(super) fn try_dispatch(
                 apply_scrollbar_offset(sb_id, new_offset, ui);
                 return Ok(false);
             }
+            if ui.item_drag.is_engaged() {
+                handle_item_drag_move(col, row, app, ui);
+                return Ok(false);
+            }
             let _ = ui.drag_selection.on_drag(Position::new(col, row));
             Ok(false)
         }
@@ -97,6 +102,12 @@ pub(super) fn try_dispatch(
                 return Ok(false);
             }
             if ui.scrollbar_drag.end().is_some() {
+                return Ok(false);
+            }
+            if ui.item_drag.is_engaged() {
+                if let Some(act) = handle_item_drag_up(col, row, app, ui) {
+                    return Ok(dispatch_inner(act, app, ui));
+                }
                 return Ok(false);
             }
             if let Some((pane, anchor, cursor)) = ui.drag_selection.on_up(Position::new(col, row)) {
@@ -126,7 +137,7 @@ pub(super) fn try_dispatch(
                 return Ok(false);
             }
             let target = match ui.hitmap.hit_under_overlay(row, col) {
-                Some(HitTarget::OnenotePageItem(idx)) => {
+                Some(HitTarget::OnenotePageItem(idx) | HitTarget::OnenotePageStep(idx)) => {
                     ui.focus = Focus::Pages;
                     sync_narrow_from_focus(ui);
                     if let Some(p) = app.pages.get(idx) {
@@ -169,7 +180,9 @@ pub(super) fn try_dispatch(
                     sync_narrow_from_focus(ui);
                     ContextTarget::Global
                 }
-                Some(HitTarget::OnenoteSectionTab(idx)) => {
+                Some(
+                    HitTarget::OnenoteSectionTab(idx) | HitTarget::OnenoteSectionOverflow(idx),
+                ) => {
                     let secs: Vec<String> = app
                         .sections_for_active_notebook()
                         .into_iter()
@@ -192,9 +205,12 @@ pub(super) fn try_dispatch(
             ui.overlays.push(Overlay::context_menu(menu));
             Ok(false)
         }
-        Action::MouseClick { target, col, row } => {
-            Ok(handle_mouse_click(target, col, row, app, ui))
-        }
+        Action::MouseClick {
+            target,
+            col,
+            row,
+            modifiers,
+        } => Ok(handle_mouse_click(target, col, row, modifiers, app, ui)),
         Action::MouseScrollHorizontal { delta, column, row } => {
             if let Some(Overlay::ImagePreview(preview)) = ui.overlays.last_mut() {
                 let _ = preview.handle(&Action::MouseScrollHorizontal { delta, column, row });
@@ -237,10 +253,14 @@ pub(super) fn try_dispatch(
                 Some(HitTarget::NavRow(_) | HitTarget::PaneNav) => {
                     move_notebook_selection(app, ui, if delta < 0 { -1 } else { 1 });
                 }
-                Some(HitTarget::OnenotePageItem(_) | HitTarget::PanePages) => {
+                Some(
+                    HitTarget::OnenotePageItem(_)
+                    | HitTarget::OnenotePageStep(_)
+                    | HitTarget::PanePages,
+                ) => {
                     move_page_selection(app, ui, if delta < 0 { -1 } else { 1 });
                 }
-                Some(HitTarget::OnenoteSectionTab(_)) => {
+                Some(HitTarget::OnenoteSectionTab(_) | HitTarget::OnenoteSectionOverflow(_)) => {
                     move_section_selection(app, ui, if delta < 0 { -1 } else { 1 });
                 }
                 _ => {
@@ -460,12 +480,17 @@ fn handle_mouse_click(
     target: HitTarget,
     col: u16,
     row: u16,
+    modifiers: KeyModifiers,
     app: &mut AppState,
     ui: &mut UiState,
 ) -> bool {
     // Active ThemePicker handles all clicks inside/outside modal via ThemePickerLayout.
     if matches!(ui.overlays.last(), Some(Overlay::ThemePicker(_))) {
+        ui.item_drag.cancel();
         return handle_theme_picker_click(col, row, app, ui);
+    }
+    if !matches!(target, HitTarget::OnenotePageItem(_)) {
+        ui.item_drag.cancel();
     }
 
     match target {
@@ -571,7 +596,7 @@ fn handle_mouse_click(
             }
             false
         }
-        HitTarget::OnenoteSectionTab(idx) => {
+        HitTarget::OnenoteSectionTab(idx) | HitTarget::OnenoteSectionOverflow(idx) => {
             ui.overlays.clear();
             let click_kind = ui.clicks.record(Position::new(col, row));
             let secs: Vec<String> = app
@@ -588,26 +613,19 @@ fn handle_mouse_click(
             }
             false
         }
-        HitTarget::OnenotePageItem(idx) => {
+        HitTarget::OnenotePageStep(idx) => {
             ui.overlays.clear();
             ui.focus = Focus::Pages;
             sync_narrow_from_focus(ui);
             ui.page_list_scroll = None;
-            let click_kind = ui.clicks.record(Position::new(col, row));
             if let Some(p) = app.pages.get(idx) {
                 let key = p.page_key.clone();
                 app.select_page(key, ui);
             }
-            if click_kind.is_double() {
-                ui.focus = Focus::Canvas;
-                sync_narrow_from_focus(ui);
-                if app.active_page_detail().is_some() {
-                    app.open_inline_editor(ui, None);
-                }
-            } else {
-                ui.drag_selection
-                    .on_down(ui.pane_pages_rect, Position::new(col, row));
-            }
+            false
+        }
+        HitTarget::OnenotePageItem(idx) => {
+            handle_page_item_click(idx, col, row, modifiers, app, ui);
             false
         }
         HitTarget::OnenoteBlock(idx) => {

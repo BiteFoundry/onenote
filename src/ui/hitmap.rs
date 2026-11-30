@@ -87,8 +87,12 @@ pub enum HitTarget {
     NavRow(usize),
     /// A section tab in the OneNote top section ribbon.
     OnenoteSectionTab(usize),
-    /// A page row in the OneNote page list.
+    /// A section ribbon overflow cue (`‹` / `›`) jumping to a hidden section (never a drop target).
+    OnenoteSectionOverflow(usize),
+    /// A page row in the OneNote wide page list (draggable to section tabs).
     OnenotePageItem(usize),
+    /// A narrow-mode compact page bar step button (`[◀ K]` / `[J ▶]`, never draggable).
+    OnenotePageStep(usize),
     /// A content block in the OneNote page reader canvas.
     OnenoteBlock(usize),
     /// An interactive `to-do` checkbox inside the OneNote page canvas.

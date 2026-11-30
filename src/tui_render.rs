@@ -10,10 +10,11 @@ use bitefoundry_media::pixel_layer::{
     flush_kitty_cleanup_if_used, parse_pixel_key, PixelLayerTracker,
 };
 use bitefoundry_tui_chrome::{
-    is_safe_terminal_area, mark_always_update_rects, run_with_suspended_tui, EventReader,
-    SyncGuard, TerminalGuard, TerminalOptions,
+    is_safe_terminal_area, mark_always_update_rects, open_resilient_terminal,
+    run_with_suspended_tui, EventReader, SafeCursorBackend, SyncGuard, TerminalGuard,
+    TerminalOptions,
 };
-use ratatui::backend::CrosstermBackend;
+use ratatui::backend::{Backend, CrosstermBackend};
 use ratatui::layout::{Position, Rect};
 use ratatui::Terminal;
 
@@ -26,7 +27,7 @@ use crate::ui::{
     overlays::Overlay,
 };
 
-pub(super) type TuiTerminal = Terminal<CrosstermBackend<BufWriter<Stdout>>>;
+pub(super) type TuiTerminal = Terminal<SafeCursorBackend<CrosstermBackend<BufWriter<Stdout>>>>;
 
 pub(super) fn cleanup_kitty_on_panic() {
     let mut stdout = io::stdout();
@@ -126,8 +127,7 @@ pub(super) fn enter_tui_terminal(
     let graphics_caps = img_preview::probe_terminal_graphics_caps(image_protocol);
     guard.set_mouse_capture(true)?;
 
-    let backend = CrosstermBackend::new(BufWriter::with_capacity(64 * 1024, io::stdout()));
-    let mut terminal = Terminal::new(backend)?;
+    let mut terminal = open_resilient_terminal(BufWriter::with_capacity(64 * 1024, io::stdout()))?;
     terminal.hide_cursor()?;
     terminal.clear()?;
     Ok((guard, terminal, graphics_caps))
@@ -196,7 +196,7 @@ pub(super) fn draw_frame(
     let plan = pixel_tracker.plan_transition(&desired, term_size);
 
     if plan.erase_and_redraw {
-        let _ = erase_pixel_plan(terminal.backend_mut(), &plan, term_size)?;
+        let _ = erase_pixel_plan(terminal.backend_mut().inner_mut(), &plan, term_size)?;
         mark_always_update_rects(terminal.current_buffer_mut(), &plan.erase_rects);
         ui.active_pixel_graphic = None;
     }
@@ -212,7 +212,7 @@ pub(super) fn draw_frame(
     let pending_ref = &ui.pending_pixel_graphics;
     let img_cache = &app.image_cache;
     let committed = emit_pixel_payloads(
-        terminal.backend_mut(),
+        terminal.backend_mut().inner_mut(),
         &desired,
         &plan,
         |idx, graphic| -> Option<Cow<'_, str>> {

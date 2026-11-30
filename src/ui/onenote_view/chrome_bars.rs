@@ -77,7 +77,7 @@ pub fn draw_section_ribbon(
     let mut x = area.x;
 
     // Overflow cues: `‹` / `›` act as the nearest hidden tab, so a click or
-    // wheel on them moves to it and scrolls the ribbon.
+    // wheel on them moves to it and scrolls the ribbon (kept distinct from real tabs for DnD).
     if start_idx > 0 {
         spans.push(Span::styled(
             format!("{RIBBON_CUE_LEFT} "),
@@ -85,7 +85,12 @@ pub fn draw_section_ribbon(
                 .fg(ONENOTE_PURPLE)
                 .add_modifier(Modifier::BOLD),
         ));
-        hitmap.add_line(x, area.y, 1, HitTarget::OnenoteSectionTab(start_idx - 1));
+        hitmap.add_line(
+            x,
+            area.y,
+            1,
+            HitTarget::OnenoteSectionOverflow(start_idx - 1),
+        );
         x = x.saturating_add(RIBBON_CUE_W);
     }
 
@@ -139,7 +144,7 @@ pub fn draw_section_ribbon(
                 .fg(ONENOTE_PURPLE)
                 .add_modifier(Modifier::BOLD),
         ));
-        hitmap.add_line(x, area.y, 1, HitTarget::OnenoteSectionTab(end_idx));
+        hitmap.add_line(x, area.y, 1, HitTarget::OnenoteSectionOverflow(end_idx));
         x = x.saturating_add(RIBBON_CUE_W);
     }
 
@@ -506,14 +511,14 @@ pub(super) fn draw_compact_page_bar(
         ),
     ];
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
-    hitmap.add_line(area.x, area.y, prev_w, HitTarget::OnenotePageItem(prev_idx));
+    hitmap.add_line(area.x, area.y, prev_w, HitTarget::OnenotePageStep(prev_idx));
     let next_x = area.x + prev_w + UnicodeWidthStr::width(mid_trunc.as_str()) as u16;
     if next_x < area.x + area.width {
         hitmap.add_line(
             next_x,
             area.y,
             next_w.min(area.x + area.width - next_x),
-            HitTarget::OnenotePageItem(next_idx),
+            HitTarget::OnenotePageStep(next_idx),
         );
     }
 }

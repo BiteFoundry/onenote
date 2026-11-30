@@ -121,6 +121,7 @@ async fn fixture(behavior: CopyBehavior) -> (GraphClient, Arc<Mutex<CopyLog>>) {
                         Json(json!({"id":"copy","title":"Release note","parentSection":{"id":section}})).into_response()
                     }
                     ("GET", "/v1.0/groups/team/onenote/pages/copy/content") if log.copy_exists => SOURCE_XHTML.into_response(),
+                    ("DELETE", "/v1.0/me/onenote/pages/source") => StatusCode::NO_CONTENT.into_response(),
                     _ => StatusCode::NOT_FOUND.into_response(),
                 }
             }
@@ -290,4 +291,86 @@ async fn copy_submission_does_not_replay_or_follow_foreign_and_redirected_locati
         .unwrap_err();
     assert!(error.to_string().contains("Untrusted Graph"));
     assert!(log.lock().unwrap().requests.is_empty());
+}
+
+#[tokio::test]
+async fn drag_drop_copy_or_move_only_deletes_source_after_verified_completed_copy() {
+    use onenote_cli::ui::app::{execute_copy_or_move_page, CopyOrMoveOutcome};
+
+    // 1. Move (copy_only = false) with Completed verified copy -> deletes source page.
+    let (graph, log) = fixture(CopyBehavior::Complete).await;
+    let storage = Storage::open_in_memory().unwrap();
+    let res =
+        execute_copy_or_move_page(&storage, &graph, "me|source", "group:team|target", false, 2)
+            .await;
+    assert_eq!(
+        res,
+        CopyOrMoveOutcome::Succeeded {
+            new_page_key: "group:team|copy".to_string(),
+            source_deleted: true,
+        }
+    );
+    assert!(
+        log.lock()
+            .unwrap()
+            .requests
+            .iter()
+            .any(|(m, p)| m == "DELETE" && p == "/v1.0/me/onenote/pages/source"),
+        "verified move must delete source page after verified completion"
+    );
+
+    // 2. Ctrl+Drag Copy (copy_only = true) with Completed copy -> NEVER deletes source page.
+    let (graph, log) = fixture(CopyBehavior::Complete).await;
+    let storage = Storage::open_in_memory().unwrap();
+    let res =
+        execute_copy_or_move_page(&storage, &graph, "me|source", "group:team|target", true, 2)
+            .await;
+    assert_eq!(
+        res,
+        CopyOrMoveOutcome::Succeeded {
+            new_page_key: "group:team|copy".to_string(),
+            source_deleted: false,
+        }
+    );
+    assert!(
+        !log.lock()
+            .unwrap()
+            .requests
+            .iter()
+            .any(|(m, _)| m == "DELETE"),
+        "copy_only must NEVER delete source page"
+    );
+
+    // 3. Move when copy is Pending (wait=0), Failed, VerificationFailed, or StatusUnavailable -> NEVER deletes source!
+    for (behavior, wait_secs) in [
+        (CopyBehavior::Complete, 0),
+        (CopyBehavior::Fail, 2),
+        (CopyBehavior::WrongDestination, 2),
+        (CopyBehavior::RedirectOperation, 2),
+        (CopyBehavior::GatewayError, 2),
+    ] {
+        let (graph, log) = fixture(behavior).await;
+        let storage = Storage::open_in_memory().unwrap();
+        let res = execute_copy_or_move_page(
+            &storage,
+            &graph,
+            "me|source",
+            "group:team|target",
+            false,
+            wait_secs,
+        )
+        .await;
+        assert!(
+            matches!(res, CopyOrMoveOutcome::Failed(_)),
+            "expected Failed outcome for wait={wait_secs}, got {res:?}"
+        );
+        assert!(
+            !log.lock()
+                .unwrap()
+                .requests
+                .iter()
+                .any(|(m, _)| m == "DELETE"),
+            "unverified/failed copy MUST NEVER delete source page (wait={wait_secs})"
+        );
+    }
 }

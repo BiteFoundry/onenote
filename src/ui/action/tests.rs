@@ -151,6 +151,7 @@ fn test_all_header_toolbar_and_status_buttons_register_and_dispatch_clicks() {
             target,
             col: density_rect.x,
             row: density_rect.y,
+            modifiers: KeyModifiers::NONE,
         },
         &mut app,
         &mut ui,
@@ -168,6 +169,7 @@ fn test_all_header_toolbar_and_status_buttons_register_and_dispatch_clicks() {
             target,
             col: refresh_rect.x,
             row: refresh_rect.y,
+            modifiers: KeyModifiers::NONE,
         },
         &mut app,
         &mut ui,
@@ -186,6 +188,7 @@ fn test_all_header_toolbar_and_status_buttons_register_and_dispatch_clicks() {
             target,
             col: att_rect.x,
             row: att_rect.y,
+            modifiers: KeyModifiers::NONE,
         },
         &mut app,
         &mut ui,
@@ -202,6 +205,7 @@ fn test_all_header_toolbar_and_status_buttons_register_and_dispatch_clicks() {
             target: HitTarget::Button(ButtonId::Search),
             col: search_rect.x,
             row: search_rect.y,
+            modifiers: KeyModifiers::NONE,
         },
         &mut app,
         &mut ui,
@@ -236,6 +240,7 @@ fn test_narrow_bar_buttons_register_and_switch_focus() {
                 target: hit,
                 col: rect.x,
                 row: rect.y,
+                modifiers: KeyModifiers::NONE,
             },
             &mut app,
             &mut ui,
@@ -284,6 +289,7 @@ async fn test_html_preview_pill_shortcut_native_serving_and_click_outside() {
             target: HitTarget::Button(ButtonId::HtmlPreview),
             col: html_btn.x,
             row: html_btn.y,
+            modifiers: KeyModifiers::NONE,
         },
         &mut app,
         &mut ui,
@@ -317,6 +323,7 @@ async fn test_html_preview_pill_shortcut_native_serving_and_click_outside() {
             target: hit,
             col: btn_col,
             row: btn_row,
+            modifiers: KeyModifiers::NONE,
         },
         &mut app,
         &mut ui,
@@ -369,6 +376,7 @@ async fn test_html_preview_pill_shortcut_native_serving_and_click_outside() {
             target: backdrop_hit,
             col: 0,
             row: 0,
+            modifiers: KeyModifiers::NONE,
         },
         &mut app,
         &mut ui,
@@ -591,6 +599,7 @@ async fn test_markdown_resource_preview_routing_and_raw_toggle() {
             target: HitTarget::OnenoteResource(0),
             col: 4,
             row: 4,
+            modifiers: KeyModifiers::NONE,
         },
         &mut app,
         &mut ui,
@@ -734,6 +743,7 @@ fn test_stacked_confirm_backdrop_click_does_not_quit_or_lose_form_draft() {
             target: hit,
             col: 0,
             row: 0,
+            modifiers: KeyModifiers::NONE,
         },
         &mut app,
         &mut ui,
@@ -761,6 +771,7 @@ fn test_stacked_confirm_backdrop_click_does_not_quit_or_lose_form_draft() {
             target: form_backdrop,
             col: 0,
             row: 0,
+            modifiers: KeyModifiers::NONE,
         },
         &mut app,
         &mut ui,
@@ -821,6 +832,7 @@ fn test_onenote_form_field_clicks_focus_without_submit_or_newline_and_cancel_and
             target: HitTarget::OverlayItem { index: 0 },
             col: title_rect.x,
             row: title_rect.y,
+            modifiers: KeyModifiers::NONE,
         },
         &mut app,
         &mut ui,
@@ -841,6 +853,7 @@ fn test_onenote_form_field_clicks_focus_without_submit_or_newline_and_cancel_and
             target: HitTarget::OverlayItem { index: 1 },
             col: body_rect.x,
             row: body_rect.y,
+            modifiers: KeyModifiers::NONE,
         },
         &mut app,
         &mut ui,
@@ -881,6 +894,7 @@ fn test_onenote_form_field_clicks_focus_without_submit_or_newline_and_cancel_and
             target: HitTarget::Button(ButtonId::FormCancel),
             col: cancel_rect.x,
             row: cancel_rect.y,
+            modifiers: KeyModifiers::NONE,
         },
         &mut app,
         &mut ui,
@@ -1051,8 +1065,9 @@ fn test_section_ribbon_overflow_cues_group_prefix_and_wheel_scroll() {
     let right_cue_col = (0..120u16)
         .find(|&x| ui.hitmap.hit(row, x).is_some() && row_text.chars().nth(x as usize) == Some('›'))
         .expect("right cue must be clickable");
-    let Some(HitTarget::OnenoteSectionTab(first_hidden)) = ui.hitmap.hit(row, right_cue_col) else {
-        panic!("right cue must act as the first hidden tab");
+    let Some(HitTarget::OnenoteSectionOverflow(first_hidden)) = ui.hitmap.hit(row, right_cue_col)
+    else {
+        panic!("right cue must act as the first hidden tab overflow cue");
     };
     assert!(
         !row_text.contains(&format!("Section {first_hidden:02}")),
@@ -1370,6 +1385,7 @@ fn test_pane_hover_scroll_focus_keys_html_close_pill_and_mutation_hygiene() {
             target: HitTarget::Button(ButtonId::ConfirmCancel),
             col: 1,
             row: 1,
+            modifiers: KeyModifiers::NONE,
         },
         &mut app,
         &mut ui,
@@ -1668,6 +1684,7 @@ fn test_theme_picker_mouse_hover_filter_preview_confirm_and_outside_cancel() {
             target: HitTarget::OverlayBody,
             col: filter.x + 1,
             row: filter.y,
+            modifiers: KeyModifiers::NONE,
         },
         &mut app,
         &mut ui,
@@ -1685,6 +1702,7 @@ fn test_theme_picker_mouse_hover_filter_preview_confirm_and_outside_cancel() {
             target: HitTarget::OverlayBody,
             col: target_rect.x + 2,
             row: target_rect.y,
+            modifiers: KeyModifiers::NONE,
         },
         &mut app,
         &mut ui,
@@ -1702,6 +1720,7 @@ fn test_theme_picker_mouse_hover_filter_preview_confirm_and_outside_cancel() {
             target: HitTarget::OverlayBackdrop,
             col: 0,
             row: 0,
+            modifiers: KeyModifiers::NONE,
         },
         &mut app,
         &mut ui,
@@ -1731,6 +1750,7 @@ fn test_theme_picker_mouse_hover_filter_preview_confirm_and_outside_cancel() {
             target: HitTarget::OverlayBody,
             col: row_rect.x + 2,
             row: row_rect.y,
+            modifiers: KeyModifiers::NONE,
         },
         &mut app,
         &mut ui,
@@ -1742,6 +1762,7 @@ fn test_theme_picker_mouse_hover_filter_preview_confirm_and_outside_cancel() {
             target: HitTarget::OverlayBody,
             col: row_rect.x + 2,
             row: row_rect.y,
+            modifiers: KeyModifiers::NONE,
         },
         &mut app,
         &mut ui,
@@ -1814,6 +1835,7 @@ async fn test_image_preview_toolbar_pills_mouse_controls() {
                 target: HitTarget::Button(btn),
                 col: r.x,
                 row: r.y,
+                modifiers: KeyModifiers::NONE,
             },
             app,
             ui,
@@ -1883,6 +1905,7 @@ fn test_drag_selection_highlight_extract_osc52_and_toast() {
             target: HitTarget::OnenoteBlock(0),
             col: block_rect.x + 2,
             row: block_rect.y,
+            modifiers: KeyModifiers::NONE,
         },
         &mut app,
         &mut ui,
@@ -1976,6 +1999,7 @@ fn test_click_tracker_double_click_blocks_pages_and_450ms_window() {
             target: HitTarget::OnenoteBlock(1),
             col: blk.x + 2,
             row: blk.y,
+            modifiers: KeyModifiers::NONE,
         },
         &mut app,
         &mut ui,
@@ -1988,6 +2012,7 @@ fn test_click_tracker_double_click_blocks_pages_and_450ms_window() {
             target: HitTarget::OnenoteBlock(1),
             col: blk.x + 2,
             row: blk.y,
+            modifiers: KeyModifiers::NONE,
         },
         &mut app,
         &mut ui,
@@ -2021,6 +2046,7 @@ fn test_pane_divider_drag_scrollbar_and_alt_m_mouse_capture_toggle() {
             target: HitTarget::PaneDivider(crate::ui::hitmap::DividerId::NavRail),
             col: nav_div.x + 1,
             row: nav_div.y + 2,
+            modifiers: KeyModifiers::NONE,
         },
         &mut app,
         &mut ui,
@@ -2067,6 +2093,7 @@ fn test_pane_divider_drag_scrollbar_and_alt_m_mouse_capture_toggle() {
             target: HitTarget::PaneDivider(crate::ui::hitmap::DividerId::PageList),
             col: page_div.x + 1,
             row: page_div.y + 2,
+            modifiers: KeyModifiers::NONE,
         },
         &mut app,
         &mut ui,
@@ -2111,6 +2138,7 @@ fn test_pane_divider_drag_scrollbar_and_alt_m_mouse_capture_toggle() {
             },
             col: sb_target.track.x,
             row: below_thumb,
+            modifiers: KeyModifiers::NONE,
         },
         &mut app,
         &mut ui,
@@ -2126,6 +2154,7 @@ fn test_pane_divider_drag_scrollbar_and_alt_m_mouse_capture_toggle() {
             },
             col: sb_target.track.x,
             row: sb_target.thumb_top,
+            modifiers: KeyModifiers::NONE,
         },
         &mut app,
         &mut ui,
@@ -2574,4 +2603,634 @@ fn wave_s2_color_tiers_and_ascii_icons_render_cleanly() {
             "Unicode chrome leaked in ASCII mode for {preset:?}:\n{text}"
         );
     }
+}
+
+#[test]
+fn wave_dd_page_to_section_drag_validation_move_copy_and_cancellation() {
+    use crate::ui::app::{should_delete_source_after_copy, OnenoteDragPayload};
+    use bitefoundry_tui_mouse::DropPosition;
+    use ratatui::crossterm::event::{KeyCode, KeyEvent};
+
+    let (mut app, mut ui, _nudge_rx) = make_ui_test_harness();
+    app.sections.push(OnenoteSection {
+        section_key: "me|sec2".to_string(),
+        id: "sec2".to_string(),
+        scope: OnenoteScope::Me,
+        notebook_id: Some("nb1".to_string()),
+        notebook_name: Some("Eng".to_string()),
+        parent_section_group_id: None,
+        parent_section_group_name: None,
+        display_name: "Archive".to_string(),
+        color: None,
+        is_default: false,
+        pages_url: None,
+        created_at: None,
+        last_modified_at: None,
+        web_url: None,
+    });
+    app.sections.push(OnenoteSection {
+        section_key: "site:s1|sec_site".to_string(),
+        id: "sec_site".to_string(),
+        scope: OnenoteScope::Site {
+            site_id: "s1".to_string(),
+            site_name: Some("Site".to_string()),
+        },
+        notebook_id: Some("nb1".to_string()),
+        notebook_name: Some("Eng".to_string()),
+        parent_section_group_id: None,
+        parent_section_group_name: None,
+        display_name: "SiteSec".to_string(),
+        color: None,
+        is_default: false,
+        pages_url: None,
+        created_at: None,
+        last_modified_at: None,
+        web_url: None,
+    });
+    app.notebooks[0].scope = OnenoteScope::Me;
+
+    let mut terminal = Terminal::new(TestBackend::new(120, 34)).unwrap();
+    terminal
+        .draw(|frame| {
+            ui::draw(frame, &mut app, &mut ui);
+        })
+        .unwrap();
+
+    let page0 = ui
+        .hitmap
+        .region_of(HitTarget::OnenotePageItem(0))
+        .expect("page 0 must be registered in wide mode");
+    let tab0 = ui
+        .hitmap
+        .region_of(HitTarget::OnenoteSectionTab(0))
+        .expect("section tab 0 must be registered");
+    let tab1 = ui
+        .hitmap
+        .region_of(HitTarget::OnenoteSectionTab(1))
+        .expect("section tab 1 must be registered");
+
+    // 1. Plain Down on OnenotePageItem arms item_drag (NOT drag_selection) with copy_only = false.
+    dispatch(
+        Action::MouseClick {
+            target: HitTarget::OnenotePageItem(0),
+            col: page0.x + 2,
+            row: page0.y,
+            modifiers: KeyModifiers::NONE,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_pending());
+    assert!(!ui.drag_selection.is_pending() && !ui.drag_selection.is_active());
+    assert_eq!(
+        ui.item_drag.pending_or_active_payload(),
+        Some(&OnenoteDragPayload {
+            page_key: "me|p1".to_string(),
+            page_id: "p1".to_string(),
+            title: "Page 1".to_string(),
+            source_section_key: "me|sec1".to_string(),
+            copy_only: false,
+        })
+    );
+
+    // 2. Dragging over SAME section tab produces invalid feedback ("Already in section").
+    dispatch(
+        Action::MouseDrag {
+            col: tab0.x + 2,
+            row: tab0.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_active());
+    let fb_same = ui
+        .item_drag
+        .active_feedback()
+        .expect("expected invalid feedback on same section");
+    assert!(!fb_same.valid);
+    assert_eq!(fb_same.label, "Already in section");
+
+    // 3. Dragging over DIFFERENT valid section tab produces valid Into feedback ("Archive").
+    dispatch(
+        Action::MouseDrag {
+            col: tab1.x + 2,
+            row: tab1.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    let fb_valid = ui
+        .item_drag
+        .active_feedback()
+        .expect("expected valid feedback on Archive section");
+    assert!(fb_valid.valid);
+    assert_eq!(fb_valid.label, "Archive");
+    assert!(matches!(
+        &fb_valid.position,
+        DropPosition::Into(dest) if dest.section_key == "me|sec2" && dest.section_name == "Archive"
+    ));
+
+    // Render with active drag: floating ghost renders cleanly above workspace panes.
+    terminal
+        .draw(|frame| {
+            ui::draw(frame, &mut app, &mut ui);
+        })
+        .unwrap();
+    let frame_str = buffer_text(&terminal);
+    assert!(
+        frame_str.contains("Page 1") && frame_str.contains("Archive"),
+        "expected drag ghost on screen:\n{frame_str}"
+    );
+
+    // 4. Esc cancels active drag cleanly.
+    let esc = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+        &mut ui,
+    )
+    .unwrap();
+    dispatch(esc, &mut app, &mut ui);
+    assert!(ui.item_drag.is_idle(), "Esc must cancel active item drag");
+
+    // 5. Ctrl+Down sets copy_only = true and feedback label "Copy → Archive".
+    ui.clicks.reset();
+    dispatch(
+        Action::MouseClick {
+            target: HitTarget::OnenotePageItem(0),
+            col: page0.x + 2,
+            row: page0.y,
+            modifiers: KeyModifiers::CONTROL,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert_eq!(
+        ui.item_drag
+            .pending_or_active_payload()
+            .map(|p| p.copy_only),
+        Some(true)
+    );
+    dispatch(
+        Action::MouseDrag {
+            col: tab1.x + 2,
+            row: tab1.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    let fb_copy = ui.item_drag.active_feedback().unwrap();
+    assert!(fb_copy.valid);
+    assert_eq!(fb_copy.label, "Copy → Archive");
+
+    // Right-click cancels active drag without pushing a ContextMenu.
+    dispatch(
+        Action::MouseRightClick {
+            col: tab1.x + 2,
+            row: tab1.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_idle());
+    assert!(ui.overlays.is_empty());
+
+    // 6. Opening an overlay cancels an active drag.
+    ui.clicks.reset();
+    dispatch(
+        Action::MouseClick {
+            target: HitTarget::OnenotePageItem(0),
+            col: page0.x + 2,
+            row: page0.y,
+            modifiers: KeyModifiers::NONE,
+        },
+        &mut app,
+        &mut ui,
+    );
+    dispatch(
+        Action::MouseDrag {
+            col: tab1.x + 2,
+            row: tab1.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_active());
+    dispatch(Action::OpenOverlay(OverlayKind::Help), &mut app, &mut ui);
+    assert!(ui.item_drag.is_idle(), "opening overlay must cancel drag");
+    ui.overlays.clear();
+
+    // 7. Site-scoped section rejects drop with "Site scope copy unsupported by Graph".
+    let site_nb = OnenoteNotebook {
+        notebook_key: "site:s1|nb_site".to_string(),
+        id: "nb_site".to_string(),
+        scope: OnenoteScope::Site {
+            site_id: "s1".to_string(),
+            site_name: Some("Site".to_string()),
+        },
+        display_name: "SiteNB".to_string(),
+        color: None,
+        is_default: false,
+        is_shared: true,
+        user_role: None,
+        created_at: None,
+        last_modified_at: None,
+        created_by: None,
+        web_url: None,
+    };
+    app.notebooks.push(site_nb);
+    app.sections.push(OnenoteSection {
+        section_key: "site:s1|sec_site_a".to_string(),
+        id: "sec_site_a".to_string(),
+        scope: OnenoteScope::Site {
+            site_id: "s1".to_string(),
+            site_name: Some("Site".to_string()),
+        },
+        notebook_id: Some("nb_site".to_string()),
+        notebook_name: Some("SiteNB".to_string()),
+        parent_section_group_id: None,
+        parent_section_group_name: None,
+        display_name: "SiteA".to_string(),
+        color: None,
+        is_default: true,
+        pages_url: None,
+        created_at: None,
+        last_modified_at: None,
+        web_url: None,
+    });
+    app.sections.push(OnenoteSection {
+        section_key: "site:s1|sec_site_b".to_string(),
+        id: "sec_site_b".to_string(),
+        scope: OnenoteScope::Site {
+            site_id: "s1".to_string(),
+            site_name: Some("Site".to_string()),
+        },
+        notebook_id: Some("nb_site".to_string()),
+        notebook_name: Some("SiteNB".to_string()),
+        parent_section_group_id: None,
+        parent_section_group_name: None,
+        display_name: "SiteB".to_string(),
+        color: None,
+        is_default: false,
+        pages_url: None,
+        created_at: None,
+        last_modified_at: None,
+        web_url: None,
+    });
+    app.active_notebook_key = Some("site:s1|nb_site".to_string());
+    app.active_section_key = Some("site:s1|sec_site_a".to_string());
+    app.pages = vec![OnenotePageSummary {
+        page_key: "site:s1|ps1".to_string(),
+        id: "ps1".to_string(),
+        scope: OnenoteScope::Site {
+            site_id: "s1".to_string(),
+            site_name: Some("Site".to_string()),
+        },
+        section_id: "sec_site_a".to_string(),
+        section_name: Some("SiteA".to_string()),
+        notebook_id: Some("nb_site".to_string()),
+        notebook_name: Some("SiteNB".to_string()),
+        title: "Site Page".to_string(),
+        level: 0,
+        order: 0,
+        created_at: None,
+        last_modified_at: None,
+        content_url: None,
+        web_url: None,
+        preview_text: None,
+        has_todo: false,
+    }];
+    app.active_page_key = Some("site:s1|ps1".to_string());
+    terminal
+        .draw(|frame| {
+            ui::draw(frame, &mut app, &mut ui);
+        })
+        .unwrap();
+    let sp0 = ui.hitmap.region_of(HitTarget::OnenotePageItem(0)).unwrap();
+    let stab1 = ui
+        .hitmap
+        .region_of(HitTarget::OnenoteSectionTab(1))
+        .unwrap();
+    ui.clicks.reset();
+    dispatch(
+        Action::MouseClick {
+            target: HitTarget::OnenotePageItem(0),
+            col: sp0.x + 2,
+            row: sp0.y,
+            modifiers: KeyModifiers::NONE,
+        },
+        &mut app,
+        &mut ui,
+    );
+    dispatch(
+        Action::MouseDrag {
+            col: stab1.x + 2,
+            row: stab1.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    let fb_site = ui.item_drag.active_feedback().unwrap();
+    assert!(!fb_site.valid);
+    assert_eq!(fb_site.label, "Site scope copy unsupported by Graph");
+    // Releasing on invalid Site target cancels without starting any task.
+    dispatch(
+        Action::MouseUp {
+            col: stab1.x + 2,
+            row: stab1.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_idle());
+    assert!(ui.tasks.first_running().is_none());
+
+    // 8. Pure invariant matrix for verified-copy-before-delete rule.
+    use crate::graph::copy::{CopyPageOutcome, CopyPageStatus};
+    let mk_outcome =
+        |ok: bool, status: CopyPageStatus, new_page_key: Option<&str>| CopyPageOutcome {
+            ok,
+            status,
+            source_page_id: "p1".to_string(),
+            source_page_key: "me|p1".to_string(),
+            destination_section_id: "sec2".to_string(),
+            destination_section_key: "me|sec2".to_string(),
+            operation_id: "op1".to_string(),
+            operation_url: "https://graph.microsoft.com/v1.0/me/onenote/operations/op1".to_string(),
+            new_page_id: new_page_key.map(|_| "p_new".to_string()),
+            new_page_key: new_page_key.map(str::to_string),
+            error: None,
+        };
+    let verified = mk_outcome(true, CopyPageStatus::Completed, Some("me|p_new"));
+    assert!(should_delete_source_after_copy(false, &verified));
+    assert!(!should_delete_source_after_copy(true, &verified));
+    assert!(!should_delete_source_after_copy(
+        false,
+        &mk_outcome(false, CopyPageStatus::Completed, Some("me|p_new"))
+    ));
+    assert!(!should_delete_source_after_copy(
+        false,
+        &mk_outcome(true, CopyPageStatus::Completed, None)
+    ));
+    assert!(!should_delete_source_after_copy(
+        false,
+        &mk_outcome(false, CopyPageStatus::Pending, None)
+    ));
+    assert!(!should_delete_source_after_copy(
+        false,
+        &mk_outcome(false, CopyPageStatus::Failed, None)
+    ));
+    assert!(!should_delete_source_after_copy(
+        false,
+        &mk_outcome(false, CopyPageStatus::VerificationFailed, None)
+    ));
+    assert!(!should_delete_source_after_copy(
+        false,
+        &mk_outcome(false, CopyPageStatus::StatusUnavailable, None)
+    ));
+}
+
+#[test]
+fn wave_dd_overflow_cue_and_narrow_page_step_exclusion_plus_alt_drag_and_canvas_selection() {
+    let (mut app, mut ui, _nudge_rx) = make_ui_test_harness();
+    app.sections.clear();
+    for i in 0..12 {
+        app.sections.push(OnenoteSection {
+            section_key: format!("me|sec{i}"),
+            id: format!("sec{i}"),
+            scope: OnenoteScope::Me,
+            notebook_id: Some("nb1".to_string()),
+            notebook_name: Some("Eng".to_string()),
+            parent_section_group_id: None,
+            parent_section_group_name: None,
+            display_name: format!("Section {i:02}"),
+            color: None,
+            is_default: i == 0,
+            pages_url: None,
+            created_at: None,
+            last_modified_at: None,
+            web_url: None,
+        });
+    }
+    app.active_section_key = Some("me|sec0".to_string());
+    app.pages[0].section_id = "sec0".to_string();
+    app.pages.push(OnenotePageSummary {
+        page_key: "me|p2".to_string(),
+        id: "p2".to_string(),
+        scope: OnenoteScope::Me,
+        section_id: "sec0".to_string(),
+        section_name: Some("Section 00".to_string()),
+        notebook_id: Some("nb1".to_string()),
+        notebook_name: Some("Eng".to_string()),
+        title: "Page 2".to_string(),
+        level: 0,
+        order: 1,
+        created_at: None,
+        last_modified_at: None,
+        content_url: None,
+        web_url: None,
+        preview_text: None,
+        has_todo: false,
+    });
+    let summary = app.pages[0].clone();
+    app.page_details
+        .insert(summary.page_key.clone(), make_long_page_detail(summary, 5));
+
+    // 1. Wide mode: dragging a page over ribbon overflow cue `›` MUST NOT register drop feedback.
+    let mut wide_term = Terminal::new(TestBackend::new(120, 34)).unwrap();
+    wide_term
+        .draw(|frame| {
+            ui::draw(frame, &mut app, &mut ui);
+        })
+        .unwrap();
+    let page0 = ui.hitmap.region_of(HitTarget::OnenotePageItem(0)).unwrap();
+    let overflow_rect = ui
+        .hitmap
+        .regions()
+        .find_map(|(r, t)| matches!(t, HitTarget::OnenoteSectionOverflow(_)).then_some(*r))
+        .expect("expected ribbon overflow cue OnenoteSectionOverflow");
+    dispatch(
+        Action::MouseClick {
+            target: HitTarget::OnenotePageItem(0),
+            col: page0.x + 1,
+            row: page0.y,
+            modifiers: KeyModifiers::NONE,
+        },
+        &mut app,
+        &mut ui,
+    );
+    dispatch(
+        Action::MouseDrag {
+            col: overflow_rect.x,
+            row: overflow_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_active());
+    assert!(
+        ui.item_drag.active_feedback().is_none(),
+        "ribbon overflow cue must NEVER be treated as a drop-target section"
+    );
+    dispatch(
+        Action::MouseUp {
+            col: overflow_rect.x,
+            row: overflow_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_idle());
+    assert!(ui.tasks.first_running().is_none());
+
+    // 2. Alt+Down on OnenotePageItem preserves DragSelectionState instead of starting item_drag.
+    ui.clicks.reset();
+    dispatch(
+        Action::MouseClick {
+            target: HitTarget::OnenotePageItem(0),
+            col: page0.x + 1,
+            row: page0.y,
+            modifiers: KeyModifiers::ALT,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_idle(), "Alt+Down must not start item drag");
+    assert!(
+        ui.drag_selection.is_pending(),
+        "Alt+Down must arm text drag selection"
+    );
+    dispatch(
+        Action::MouseDrag {
+            col: page0.x + 8,
+            row: page0.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.drag_selection.is_active());
+    dispatch(
+        Action::MouseUp {
+            col: page0.x + 8,
+            row: page0.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(!ui.drag_selection.is_active());
+
+    // 3. Note Canvas text selection remains completely unaffected.
+    let blk = ui.hitmap.region_of(HitTarget::OnenoteBlock(0)).unwrap();
+    ui.clicks.reset();
+    dispatch(
+        Action::MouseClick {
+            target: HitTarget::OnenoteBlock(0),
+            col: blk.x + 1,
+            row: blk.y,
+            modifiers: KeyModifiers::NONE,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_idle());
+    assert!(ui.drag_selection.is_pending());
+    dispatch(
+        Action::MouseDrag {
+            col: blk.x + 10,
+            row: blk.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.drag_selection.is_active());
+    dispatch(
+        Action::MouseUp {
+            col: blk.x + 10,
+            row: blk.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(!ui.drag_selection.is_active());
+
+    // 4. Narrow mode (< 76 cols): compact [◀ K] / [J ▶] buttons use OnenotePageStep and NEVER start drags.
+    ui.narrow_pane = crate::ui::app::NarrowPane::Canvas;
+    let mut narrow_term = Terminal::new(TestBackend::new(70, 24)).unwrap();
+    narrow_term
+        .draw(|frame| {
+            ui::draw(frame, &mut app, &mut ui);
+        })
+        .unwrap();
+    let step_hit = ui
+        .hitmap
+        .regions()
+        .find_map(|(r, t)| match *t {
+            HitTarget::OnenotePageStep(idx) => Some((*r, idx)),
+            _ => None,
+        })
+        .expect("narrow compact page bar must register OnenotePageStep");
+    assert!(
+        ui.hitmap.region_of(HitTarget::OnenotePageItem(0)).is_none(),
+        "narrow compact bar must not register draggable OnenotePageItem"
+    );
+    dispatch(
+        Action::MouseClick {
+            target: HitTarget::OnenotePageStep(step_hit.1),
+            col: step_hit.0.x,
+            row: step_hit.0.y,
+            modifiers: KeyModifiers::NONE,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(
+        ui.item_drag.is_idle(),
+        "clicking narrow [◀ K]/[J ▶] button must NEVER start page drag"
+    );
+    assert_eq!(app.active_page_key.as_deref(), Some("me|p2"));
+}
+
+#[test]
+fn wave_dd_ui_msg_moved_and_copied_update_state_and_toasts() {
+    let (mut app, mut ui, _nudge_rx) = make_ui_test_harness();
+    let tid_copy = ui.tasks.start("Copying");
+    app.handle_ui_msg(
+        &mut ui,
+        UiMsg::PageCopiedOrMoved {
+            task_id: tid_copy,
+            source_page_key: "me|p1".to_string(),
+            source_section_key: "me|sec1".to_string(),
+            dest_section_key: "me|sec2".to_string(),
+            dest_section_name: "Archive".to_string(),
+            new_page_key: "me|p1_copy".to_string(),
+            title: "Page 1".to_string(),
+            copy_only: true,
+        },
+    );
+    assert_eq!(
+        ui.toasts.current().map(|t| t.message.as_str()),
+        Some("Copied \"Page 1\" → Archive")
+    );
+    assert_eq!(app.pages.len(), 1, "copy must keep source page in list");
+
+    let tid_move = ui.tasks.start("Moving");
+    app.handle_ui_msg(
+        &mut ui,
+        UiMsg::PageCopiedOrMoved {
+            task_id: tid_move,
+            source_page_key: "me|p1".to_string(),
+            source_section_key: "me|sec1".to_string(),
+            dest_section_key: "me|sec2".to_string(),
+            dest_section_name: "Archive".to_string(),
+            new_page_key: "me|p1_moved".to_string(),
+            title: "Page 1".to_string(),
+            copy_only: false,
+        },
+    );
+    assert_eq!(
+        ui.toasts.current().map(|t| t.message.as_str()),
+        Some("Moved \"Page 1\" → Archive")
+    );
+    assert!(
+        app.pages.is_empty(),
+        "move must remove source page from active source section list"
+    );
 }

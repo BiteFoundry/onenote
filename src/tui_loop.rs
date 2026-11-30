@@ -281,6 +281,7 @@ fn handle_mouse_event(
         MouseEventKind::Drag(MouseButton::Left) | MouseEventKind::Up(MouseButton::Left) => {
             let had_active = ui.divider_drag.is_dragging()
                 || ui.scrollbar_drag.is_dragging()
+                || ui.item_drag.is_engaged()
                 || ui.drag_selection.is_pending()
                 || ui.drag_selection.is_active();
             if had_active {

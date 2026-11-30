@@ -230,6 +230,7 @@ pub fn mouse_to_action(mouse: MouseEvent, hitmap: &HitMap) -> Option<Action> {
                 target,
                 col: mouse.column,
                 row: mouse.row,
+                modifiers: mouse.modifiers,
             })
         }
         MouseEventKind::Down(MouseButton::Right) => Some(Action::MouseRightClick {

@@ -952,3 +952,42 @@ fn format_page_ansi_emits_truecolor_sgr_and_zero_esc_bytes_in_no_color() {
     assert!(no_color.contains("Wave S2 ANSI Print"), "nc:\n{no_color}");
     assert!(no_color.contains("Overview"), "nc:\n{no_color}");
 }
+
+#[test]
+fn cli_error_json_standardizes_unauthenticated_errors_to_not_authenticated() {
+    for msg in [
+        "Not logged in. Run 'onenote login' first.",
+        "No stored token found. Run 'onenote login' first.",
+        "Access token expired (exp: 2026-01-01, auth_mode=oauth) — run 'onenote login' to re-authenticate.",
+        "Token expired (exp: 2026-01-01, auth_mode=token_file) — refresh your token and retry.",
+        "Shared Microsoft 365 session expired. Run 'onenote login' first.",
+        "Cannot refresh token (no refresh_token). Run 'onenote login' again.",
+    ] {
+        let err = anyhow::anyhow!(msg);
+        let payload = cli_error_json(&err);
+        assert_eq!(payload["ok"], false);
+        assert_eq!(
+            payload["error"]["code"], "not_authenticated",
+            "expected not_authenticated for message: {msg}"
+        );
+    }
+
+    assert_eq!(
+        cli_error_json(&anyhow::anyhow!("Unknown identity: run whoami"))["error"]["code"],
+        "unknown_identity"
+    );
+    assert_eq!(
+        cli_error_json(&anyhow::anyhow!("Page not found"))["error"]["code"],
+        "not_found"
+    );
+    assert_eq!(
+        cli_error_json(&anyhow::anyhow!(
+            "Graph API error (GET /me/onenote/notebooks): 401 Unauthorized"
+        ))["error"]["code"],
+        "unauthorized"
+    );
+    assert_eq!(
+        cli_error_json(&anyhow::anyhow!("Some unexpected failure"))["error"]["code"],
+        "error"
+    );
+}

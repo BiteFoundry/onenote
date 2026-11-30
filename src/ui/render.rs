@@ -121,6 +121,29 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
         }
     }
 
+    // Active item drag-and-drop overlay: rendered above workspace panes and strictly below modals.
+    if ui.overlays.is_empty() && ui.item_drag.is_active() {
+        let accent_style = Style::default()
+            .bg(theme.accent)
+            .fg(theme.bg_canvas)
+            .add_modifier(Modifier::BOLD);
+        let ghost_style = Style::default()
+            .bg(theme.bg_elevated)
+            .fg(theme.fg_primary)
+            .add_modifier(Modifier::BOLD);
+        let invalid_style = Style::default()
+            .bg(theme.error)
+            .fg(theme.bg_canvas)
+            .add_modifier(Modifier::BOLD);
+        bitefoundry_tui_mouse::render_drag_drop_overlay(
+            frame.buffer_mut(),
+            &ui.item_drag,
+            accent_style,
+            ghost_style,
+            invalid_style,
+        );
+    }
+
     // Render overlay stack (bottom to top).
     // Register a full-screen backdrop before each overlay so only the top-most modal
     // can receive mouse clicks (preventing click-through to lower modals or main UI).

@@ -17,6 +17,9 @@ pub(super) fn try_dispatch(
 ) -> Result<bool, Action> {
     match action {
         Action::CloseOverlay => {
+            if ui.item_drag.cancel() {
+                return Ok(false);
+            }
             if ui.leader.take().is_some() {
                 return Ok(false);
             }

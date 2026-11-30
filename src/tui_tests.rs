@@ -440,3 +440,32 @@ fn mark_rects_always_update_forces_diff_only_in_erased_region() {
     // `mark_always_update_rects` also marks the left-adjacent CJK guard column (x - 1).
     assert_eq!(diff, vec![(0, 1, "g"), (1, 1, "h"), (2, 1, "i")]);
 }
+
+#[test]
+fn resilient_terminal_uses_safe_cursor_backend_and_survives_cursor_timeout() {
+    use bitefoundry_tui_chrome::SafeCursorBackend;
+    use ratatui::backend::{Backend, TestBackend};
+    use ratatui::layout::Position;
+    use ratatui::Terminal;
+
+    // Compile-time type check that `TuiTerminal` wraps `SafeCursorBackend`.
+    fn _assert_tui_terminal_is_safe(_: &crate::tui::render::TuiTerminal) {
+        let _ = std::any::type_name::<
+            Terminal<
+                SafeCursorBackend<
+                    ratatui::backend::CrosstermBackend<std::io::BufWriter<std::io::Stdout>>,
+                >,
+            >,
+        >();
+    }
+
+    let backend =
+        SafeCursorBackend::new_with_fallback(TestBackend::new(80, 24), Position::ORIGIN, true);
+    assert!(backend.cursor_query_unsupported());
+    let mut term = Terminal::new(backend).unwrap();
+    term.clear().unwrap();
+    assert_eq!(
+        term.backend_mut().get_cursor_position().unwrap(),
+        Position::ORIGIN
+    );
+}

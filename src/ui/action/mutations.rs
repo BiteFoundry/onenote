@@ -257,6 +257,14 @@ pub(super) fn try_dispatch(
             app.spawn_delete_active_page(ui);
             Ok(false)
         }
+        Action::CopyOrMovePageToSection {
+            page_key,
+            dest_section_key,
+            copy_only,
+        } => {
+            app.spawn_copy_or_move_page(page_key, dest_section_key, copy_only, ui);
+            Ok(false)
+        }
         Action::AttachFormFile(path) => {
             attach_form_file(&path, ui);
             Ok(false)

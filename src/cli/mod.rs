@@ -91,6 +91,19 @@ fn error_code(err: &anyhow::Error) -> (&'static str, Option<serde_json::Value>) 
     if message.starts_with("Unknown identity") {
         return ("unknown_identity", None);
     }
+    if lower.contains("not logged in")
+        || lower.contains("not authenticated")
+        || lower.contains("no stored token")
+        || lower.contains("token expired")
+        || lower.contains("session expired")
+        || lower.contains("cannot refresh token")
+        || lower.contains("has no refresh token")
+        || lower.contains("was rejected or expired")
+        || lower.contains("is expired or was rejected")
+        || lower.contains("run 'onenote login'")
+    {
+        return ("not_authenticated", None);
+    }
     if lower.contains("not found") {
         return ("not_found", None);
     }

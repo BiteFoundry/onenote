@@ -68,6 +68,41 @@ impl AppState {
             UiMsg::PageDeleted { task_id, page_key } => {
                 self.handle_page_deleted(ui, task_id, page_key);
             }
+            UiMsg::PageCopiedOrMoved {
+                task_id,
+                source_page_key,
+                source_section_key,
+                dest_section_key,
+                dest_section_name,
+                new_page_key,
+                title,
+                copy_only,
+            } => {
+                self.handle_page_copied_or_moved(
+                    ui,
+                    task_id,
+                    source_page_key,
+                    source_section_key,
+                    dest_section_key,
+                    dest_section_name,
+                    new_page_key,
+                    title,
+                    copy_only,
+                );
+            }
+            UiMsg::PageCopyOrMoveFailed {
+                task_id,
+                copy_only,
+                title,
+                dest_section_name,
+                error,
+            } => {
+                ui.tasks.finish(task_id);
+                let verb = if copy_only { "Copy" } else { "Move" };
+                ui.error(format!(
+                    "{verb} \"{title}\" → {dest_section_name} failed: {error}"
+                ));
+            }
             UiMsg::ResourceDownloaded {
                 task_id,
                 file_name,
@@ -257,27 +292,27 @@ impl AppState {
         ui.warn(message);
     }
 
-    fn handle_page_deleted(&mut self, ui: &mut UiState, task_id: u64, page_key: String) {
-        ui.tasks.finish(task_id);
-        let epoch = self.storage.record_page_deleted(&page_key);
-        self.locally_deleted_pages.insert(page_key.clone(), epoch);
-        self.locally_created_pages.remove(&page_key);
-        self.locally_mutated_pages.remove(&page_key);
+    fn remove_local_page_state(&mut self, ui: &mut UiState, page_key: &str) {
+        let epoch = self.storage.record_page_deleted(page_key);
+        self.locally_deleted_pages
+            .insert(page_key.to_string(), epoch);
+        self.locally_created_pages.remove(page_key);
+        self.locally_mutated_pages.remove(page_key);
         self.pages.retain(|p| p.page_key != page_key);
-        self.evict_image_cache_for_page(&page_key);
-        self.page_details.remove(&page_key);
-        self.clear_drafts_for_page(&page_key);
-        if self.previous_page_key.as_deref() == Some(page_key.as_str()) {
+        self.evict_image_cache_for_page(page_key);
+        self.page_details.remove(page_key);
+        self.clear_drafts_for_page(page_key);
+        if self.previous_page_key.as_deref() == Some(page_key) {
             self.previous_page_key = None;
         }
         if self
             .active_html_resource_req
             .as_ref()
-            .is_some_and(|(_, pk)| pk == &page_key)
+            .is_some_and(|(_, pk)| pk == page_key)
         {
             self.active_html_resource_req = None;
         }
-        if self.active_page_key.as_deref() == Some(page_key.as_str()) {
+        if self.active_page_key.as_deref() == Some(page_key) {
             self.set_active_page_key(None);
             ui.onenote_scroll = 0;
             ui.onenote_selected_block = 0;
@@ -287,9 +322,69 @@ impl AppState {
                 self.request_page_detail(pk);
             }
         }
+    }
+
+    fn handle_page_deleted(&mut self, ui: &mut UiState, task_id: u64, page_key: String) {
+        ui.tasks.finish(task_id);
+        self.remove_local_page_state(ui, &page_key);
         self.push_focus_to_sync();
         self.refresh_active_search(ui);
         ui.success("Deleted OneNote page");
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn handle_page_copied_or_moved(
+        &mut self,
+        ui: &mut UiState,
+        task_id: u64,
+        source_page_key: String,
+        source_section_key: String,
+        dest_section_key: String,
+        dest_section_name: String,
+        new_page_key: String,
+        title: String,
+        copy_only: bool,
+    ) {
+        ui.tasks.finish(task_id);
+        let created_epoch = self.storage.record_page_created(&new_page_key);
+        self.locally_created_pages.insert(
+            new_page_key.clone(),
+            (dest_section_key.clone(), created_epoch),
+        );
+        self.locally_deleted_pages.remove(&new_page_key);
+
+        if !copy_only {
+            self.remove_local_page_state(ui, &source_page_key);
+            if !source_section_key.is_empty() {
+                self.sync_ctrl
+                    .request(crate::sync::SyncCommand::RefreshSectionPages {
+                        section_key: source_section_key,
+                    });
+            }
+        }
+
+        if self.active_section_key.as_deref() == Some(dest_section_key.as_str()) {
+            self.pages = self
+                .storage
+                .list_onenote_pages(&dest_section_key)
+                .unwrap_or_default();
+        }
+        self.sync_ctrl
+            .request(crate::sync::SyncCommand::RefreshSectionPages {
+                section_key: dest_section_key,
+            });
+        self.sync_ctrl
+            .request(crate::sync::SyncCommand::HydratePage {
+                page_key: new_page_key,
+            });
+        self.push_focus_to_sync();
+        self.refresh_active_search(ui);
+
+        if copy_only {
+            ui.success(format!("Copied \"{title}\" → {dest_section_name}"));
+        } else {
+            ui.success(format!("Moved \"{title}\" → {dest_section_name}"));
+        }
     }
 
     fn handle_image_load_failed(&mut self, ui: &mut UiState, cache_key: String, error: String) {
