@@ -36,12 +36,7 @@ fn build_http_client() -> Result<reqwest::Client> {
 }
 
 fn attach_tls_hint(err: anyhow::Error) -> anyhow::Error {
-    if let Some(hint) = crate::http::tls_hint_for(&err) {
-        let msg = format!("{err}\nhint: {hint}");
-        err.context(msg)
-    } else {
-        err
-    }
+    bitefoundry_runtime::tls::annotate_tls_error(err, crate::http::EXTRA_CA_ENV)
 }
 
 /// Checks GitHub Releases (`repo` = `"BiteFoundry/onenote"`) for a newer version and optionally
@@ -52,9 +47,9 @@ pub async fn check_or_apply_update(
     force: bool,
 ) -> Result<UpdateCheckResult> {
     let cfg = updater_config();
-    let client = build_http_client()?;
-    bitefoundry_runtime::updater::check_or_apply_update_with_client(
-        &cfg, &client, repo, check_only, force,
+    let tls_cfg = crate::http::extra_ca_config();
+    bitefoundry_runtime::updater::check_or_apply_update_with_tls(
+        &cfg, &tls_cfg, repo, check_only, force,
     )
     .await
     .map_err(attach_tls_hint)

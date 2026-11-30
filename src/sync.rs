@@ -3,16 +3,13 @@
 
 use std::{
     collections::{HashMap, HashSet, VecDeque},
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        Arc,
-    },
+    sync::Arc,
     time::{Duration, Instant},
 };
 
 use anyhow::Result;
+pub(crate) use bitefoundry_runtime::sync::{ErrorBackoffState, SyncSharedState};
 use futures_util::stream::{self, StreamExt};
-use rand::Rng;
 use serde::{Deserialize, Serialize};
 use tokio::{
     sync::{mpsc, watch},
@@ -29,10 +26,9 @@ use crate::{
     storage::Storage,
 };
 
-const IDLE_THRESHOLD_SECS: u64 = 120;
-const DEEP_IDLE_THRESHOLD_SECS: u64 = 600;
+const IDLE_THRESHOLD_SECS: u64 = bitefoundry_runtime::sync::DEFAULT_IDLE_THRESHOLD_SECS;
+const DEEP_IDLE_THRESHOLD_SECS: u64 = bitefoundry_runtime::sync::DEFAULT_DEEP_IDLE_THRESHOLD_SECS;
 const AUTH_EXPIRY_PAUSE_SECS: u64 = 30;
-const MAX_ERROR_BACKOFF_MS: u64 = 300_000;
 const BOOTSTRAP_MAX_SECTIONS: usize = 64;
 const BACKGROUND_MAX_SECTIONS: usize = 6;
 const BOOTSTRAP_SECTION_CONCURRENCY: usize = 4;
@@ -72,60 +68,6 @@ fn resolve_effective_scope(
     (scope, raw_id)
 }
 
-pub(crate) struct SyncSharedState {
-    epoch: Instant,
-    last_activity_ms: AtomicU64,
-    activity_seq: AtomicU64,
-    auth_pause_until_ms: AtomicU64,
-}
-
-impl SyncSharedState {
-    pub(crate) fn new() -> Self {
-        Self::with_epoch(Instant::now())
-    }
-
-    pub(crate) fn with_epoch(epoch: Instant) -> Self {
-        Self {
-            epoch,
-            last_activity_ms: AtomicU64::new(0),
-            activity_seq: AtomicU64::new(0),
-            auth_pause_until_ms: AtomicU64::new(0),
-        }
-    }
-
-    pub(crate) fn record_activity(&self, now: Instant) {
-        let ms = now.saturating_duration_since(self.epoch).as_millis() as u64;
-        self.last_activity_ms.store(ms, Ordering::Release);
-        self.activity_seq.fetch_add(1, Ordering::AcqRel);
-    }
-
-    pub(crate) fn idle_snapshot(&self, now: Instant) -> (Duration, u64) {
-        let seq = self.activity_seq.load(Ordering::Acquire);
-        let last_ms = self.last_activity_ms.load(Ordering::Acquire);
-        let now_ms = now.saturating_duration_since(self.epoch).as_millis() as u64;
-        (Duration::from_millis(now_ms.saturating_sub(last_ms)), seq)
-    }
-
-    pub(crate) fn pause_auth(&self, now: Instant, duration: Duration) {
-        let until_ms = (now.saturating_duration_since(self.epoch) + duration).as_millis() as u64;
-        self.auth_pause_until_ms
-            .store(until_ms.max(1), Ordering::Release);
-    }
-
-    pub(crate) fn clear_auth_pause(&self) {
-        self.auth_pause_until_ms.store(0, Ordering::Release);
-    }
-
-    pub(crate) fn is_auth_paused(&self, now: Instant) -> bool {
-        let until_ms = self.auth_pause_until_ms.load(Ordering::Acquire);
-        if until_ms == 0 {
-            return false;
-        }
-        let now_ms = now.saturating_duration_since(self.epoch).as_millis() as u64;
-        now_ms < until_ms
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SyncErrorKind {
     Forbidden403,
@@ -162,70 +104,6 @@ pub(crate) fn classify_sync_error(err: &anyhow::Error) -> SyncErrorKind {
     }
 
     SyncErrorKind::Transient
-}
-
-#[derive(Debug)]
-pub(crate) struct ErrorBackoffState {
-    base_ms: u64,
-    consecutive_failures: u32,
-    next_retry_at: Option<Instant>,
-    degraded: bool,
-}
-
-impl ErrorBackoffState {
-    pub(crate) fn new(base_ms: u64) -> Self {
-        Self {
-            base_ms: base_ms.max(1),
-            consecutive_failures: 0,
-            next_retry_at: None,
-            degraded: false,
-        }
-    }
-
-    pub(crate) fn compute_backoff_ms(base_ms: u64, failures: u32, jitter_factor: f64) -> u64 {
-        let shift = failures.min(6);
-        let raw_ms = base_ms
-            .saturating_mul(1u64 << shift)
-            .min(MAX_ERROR_BACKOFF_MS);
-        let jittered = (raw_ms as f64 * jitter_factor).round() as u64;
-        jittered.clamp(1, MAX_ERROR_BACKOFF_MS)
-    }
-
-    pub(crate) fn record_transient_failure(&mut self, now: Instant) -> bool {
-        self.consecutive_failures = self.consecutive_failures.saturating_add(1);
-        let jitter = rand::thread_rng().gen_range(0.8_f64..=1.2_f64);
-        let delay_ms = Self::compute_backoff_ms(self.base_ms, self.consecutive_failures, jitter);
-        self.next_retry_at = Some(now + Duration::from_millis(delay_ms));
-        if !self.degraded {
-            self.degraded = true;
-            true
-        } else {
-            false
-        }
-    }
-
-    pub(crate) fn record_success(&mut self) -> bool {
-        self.consecutive_failures = 0;
-        self.next_retry_at = None;
-        if self.degraded {
-            self.degraded = false;
-            true
-        } else {
-            false
-        }
-    }
-
-    pub(crate) fn can_attempt(&self, now: Instant) -> bool {
-        self.next_retry_at.is_none_or(|t| now >= t)
-    }
-
-    pub(crate) fn is_degraded(&self) -> bool {
-        self.degraded
-    }
-
-    pub(crate) fn clear_degraded(&mut self) {
-        self.degraded = false;
-    }
 }
 
 /// Active focus context shared from TUI/daemon clients to prioritize sync work.
@@ -901,9 +779,9 @@ pub(crate) async fn run_scheduled_due_work_at(
     schedule: &mut SyncScheduleState,
     now: Instant,
 ) {
-    if shared.is_auth_paused(now) || !backoff.can_attempt(now) {
+    if shared.is_auth_paused(now) || backoff.is_backed_off(now) {
         let retry_at = backoff
-            .next_retry_at
+            .next_retry_at()
             .unwrap_or_else(|| now + Duration::from_secs(1))
             .max(now + Duration::from_secs(1));
         if focus.page_key.is_some() && schedule.next_page_poll_at <= now {
@@ -944,7 +822,7 @@ pub(crate) async fn run_scheduled_due_work_at(
         }
     }
 
-    if shared.is_auth_paused(now) || !backoff.can_attempt(now) {
+    if shared.is_auth_paused(now) || backoff.is_backed_off(now) {
         return;
     }
 
@@ -979,7 +857,7 @@ pub(crate) async fn run_scheduled_due_work_at(
         }
     }
 
-    if shared.is_auth_paused(now) || !backoff.can_attempt(now) {
+    if shared.is_auth_paused(now) || backoff.is_backed_off(now) {
         return;
     }
 
@@ -2106,14 +1984,14 @@ async fn handle_sync_error(
     }
     match classify_sync_error(&err) {
         SyncErrorKind::Unauthorized401 => {
-            backoff.clear_degraded();
+            let _ = backoff.record_success();
             shared.pause_auth(now, Duration::from_secs(AUTH_EXPIRY_PAUSE_SECS));
             let _ = event_tx.send(CoreEvent::SyncError(format!(
                 "Authentication required: {err}"
             )));
         }
         SyncErrorKind::Forbidden403 => {
-            backoff.clear_degraded();
+            let _ = backoff.record_success();
             let tok = graph.auth().current_tokens().await.map(|t| t.access_token);
             let msg = crate::auth::explain_graph_permission_error(&err.to_string(), tok.as_deref())
                 .unwrap_or_else(|| err.to_string());
@@ -2176,7 +2054,7 @@ mod tests {
 
         let now = Instant::now();
         let mut state = ErrorBackoffState::new(1_000);
-        assert!(state.can_attempt(now));
+        assert!(!state.is_backed_off(now));
         assert!(state.record_transient_failure(now));
         assert!(!state.record_transient_failure(now));
         assert!(state.record_success());
@@ -3768,7 +3646,7 @@ mod tests {
             "429 exhaustion must trigger ErrorBackoffState"
         );
         assert!(
-            !backoff.can_attempt(now),
+            backoff.is_backed_off(now),
             "must back off before next attempt"
         );
         assert!(

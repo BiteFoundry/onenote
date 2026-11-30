@@ -4,71 +4,45 @@ use std::ffi::OsStr;
 
 use anyhow::Result;
 
+const ONENOTE_FLAGS_WITH_VALUE: &[&str] = &["--theme"];
+
 fn needs_multi_thread_runtime<I, S>(args: I) -> bool
 where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
-    let mut iter = args.into_iter();
-    let _bin = iter.next();
-    while let Some(arg) = iter.next() {
-        let Some(s) = arg.as_ref().to_str() else {
-            return false;
-        };
-        if s == "--theme" {
-            let _ = iter.next();
-            continue;
-        }
-        if s.starts_with("--theme=") {
-            continue;
-        }
-        return match s {
-            "tui" | "serve" | "api" | "mcp" | "mcp-server" => true,
-            "daemon" => matches!(
-                iter.next().as_ref().and_then(|s| s.as_ref().to_str()),
-                Some("run")
-            ),
-            _ => false,
-        };
-    }
-    true
+    bitefoundry_runtime::cli::needs_multi_thread_runtime(
+        args,
+        ONENOTE_FLAGS_WITH_VALUE,
+        bitefoundry_runtime::cli::DEFAULT_MULTI_THREAD_CMDS,
+    )
 }
 
 fn main() -> Result<()> {
-    // Windows debug binaries default to a 1 MiB main-thread stack, which clap's
-    // unoptimized Subcommand derive builder and deep async futures can exceed.
-    let handle = std::thread::Builder::new()
-        .name("onenote-main".to_string())
-        .stack_size(8 * 1024 * 1024)
-        .spawn(run_main)?;
-    match handle.join() {
-        Ok(res) => res,
-        Err(panic_payload) => std::panic::resume_unwind(panic_payload),
-    }
-}
-
-fn run_main() -> Result<()> {
-    if let Some(res) = onenote_cli::cli::try_fast_help_or_version() {
-        return res;
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(version) = bitefoundry_runtime::cli::try_fast_help_or_version(
+        &args,
+        "onenote",
+        env!("CARGO_PKG_VERSION"),
+    ) {
+        println!("{version}");
+        return Ok(());
     }
 
-    if needs_multi_thread_runtime(std::env::args_os()) {
-        let rt = tokio::runtime::Builder::new_multi_thread()
-            .enable_all()
-            .build()?;
-        rt.block_on(async {
-            let _ = rustls::crypto::ring::default_provider().install_default();
-            tokio::task::spawn_blocking(onenote_cli::updater::cleanup_stale_old_binary);
-            onenote_cli::cli::run_from_env().await
-        })
-    } else {
+    let multi_thread = needs_multi_thread_runtime(std::env::args_os());
+    bitefoundry_runtime::cli::run_with_adaptive_runtime(multi_thread, move || async move {
+        if let Some(res) = onenote_cli::cli::try_fast_help_or_version() {
+            return res;
+        }
+
         let _ = rustls::crypto::ring::default_provider().install_default();
-        onenote_cli::updater::cleanup_stale_old_binary();
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?;
-        rt.block_on(onenote_cli::cli::run_from_env())
-    }
+        if multi_thread {
+            tokio::task::spawn_blocking(onenote_cli::updater::cleanup_stale_old_binary);
+        } else {
+            onenote_cli::updater::cleanup_stale_old_binary();
+        }
+        onenote_cli::cli::run_from_env().await
+    })
 }
 
 #[cfg(test)]

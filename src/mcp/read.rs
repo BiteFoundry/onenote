@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use crate::{cli, config::AppConfig, graph::GraphClient, storage::Storage};
 
 use super::args::{
-    parse_bounded_limit, parse_optional_string_array, project_page_fields, required_str,
+    parse_bounded_limit, parse_optional_string_array, project_page_fields, required_str, Args,
 };
 
 pub(super) async fn whoami(graph: &GraphClient) -> Result<Value> {
@@ -20,22 +20,14 @@ pub(super) async fn whoami(graph: &GraphClient) -> Result<Value> {
 pub(super) async fn list_notebooks(
     graph: &GraphClient,
     storage: &Storage,
-    args: &Value,
+    raw: &Value,
+    args: &Args<'_>,
 ) -> Result<Value> {
-    let include_teams = args
-        .get("include_teams")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let refresh = args
-        .get("refresh")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let offline = args
-        .get("offline")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let include_teams = args.optional_bool("include_teams")?.unwrap_or(false);
+    let refresh = args.optional_bool("refresh")?.unwrap_or(false);
+    let offline = args.optional_bool("offline")?.unwrap_or(false);
     let limit = parse_bounded_limit(args, 50)?;
-    let offset = cli::parse_mcp_cursor(args)?;
+    let offset = cli::parse_mcp_cursor(raw)?;
     let all_notebooks =
         cli::load_onenote_notebooks(storage, graph, include_teams, refresh, offline).await?;
     let (notebooks, has_more) = cli::page_slice(all_notebooks, offset, limit);
@@ -56,21 +48,16 @@ pub(super) async fn list_notebooks(
 pub(super) async fn list_sections(
     graph: &GraphClient,
     storage: &Storage,
-    args: &Value,
+    raw: &Value,
+    args: &Args<'_>,
 ) -> Result<Value> {
-    let notebook = args.get("notebook").and_then(Value::as_str);
-    let refresh = args
-        .get("refresh")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let offline = args
-        .get("offline")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let notebook = args.optional_str("notebook")?;
+    let refresh = args.optional_bool("refresh")?.unwrap_or(false);
+    let offline = args.optional_bool("offline")?.unwrap_or(false);
     let limit = parse_bounded_limit(args, 50)?;
-    let offset = cli::parse_mcp_cursor(args)?;
+    let offset = cli::parse_mcp_cursor(raw)?;
     let (nb, all_sections) =
-        cli::load_onenote_sections(storage, graph, notebook, refresh, offline).await?;
+        cli::load_onenote_sections(storage, graph, notebook.as_deref(), refresh, offline).await?;
     let (sections, has_more) = cli::page_slice(all_sections, offset, limit);
     let next = cli::next_cursor(offset, limit, Some(has_more));
     let mut out = json!({
@@ -90,21 +77,16 @@ pub(super) async fn list_sections(
 pub(super) async fn list_pages(
     graph: &GraphClient,
     storage: &Storage,
-    args: &Value,
+    raw: &Value,
+    args: &Args<'_>,
 ) -> Result<Value> {
     let section = required_str(args, "section")?;
     let limit = parse_bounded_limit(args, 50)?;
-    let offset = cli::parse_mcp_cursor(args)?;
-    let refresh = args
-        .get("refresh")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let offline = args
-        .get("offline")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let offset = cli::parse_mcp_cursor(raw)?;
+    let refresh = args.optional_bool("refresh")?.unwrap_or(false);
+    let offline = args.optional_bool("offline")?.unwrap_or(false);
     let (sec, pages, has_more) = cli::list_onenote_pages_with_cache(
-        storage, graph, section, limit, offset, refresh, offline, false,
+        storage, graph, &section, limit, offset, refresh, offline, false,
     )
     .await?;
     let next = cli::next_cursor(offset, limit, has_more);
@@ -125,22 +107,21 @@ pub(super) async fn list_pages(
 pub(super) async fn get_page(
     graph: &GraphClient,
     storage: &Storage,
-    args: &Value,
+    raw: &Value,
+    args: &Args<'_>,
 ) -> Result<Value> {
     let page = required_str(args, "page")?;
-    let section = args.get("section").and_then(Value::as_str);
-    let offline = args
-        .get("offline")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let fields = parse_optional_string_array(args, "fields")?;
+    let section = args.optional_str("section")?;
+    let offline = args.optional_bool("offline")?.unwrap_or(false);
+    let fields = parse_optional_string_array(raw, "fields")?;
     let resolved_page =
-        cli::resolve_page_query_in_section(storage, graph, page, section, offline).await?;
+        cli::resolve_page_query_in_section(storage, graph, &page, section.as_deref(), offline)
+            .await?;
     let detail = cli::load_onenote_page_detail(storage, graph, &resolved_page, offline).await?;
     let page_json = match fields {
         Some(ref selected) if !selected.is_empty() => project_page_fields(&detail, selected),
         _ => {
-            let compact = args.get("compact").and_then(Value::as_bool).unwrap_or(true);
+            let compact = args.optional_bool("compact")?.unwrap_or(true);
             cli::page_content_json(&detail, compact, cli::PageSurface::Mcp)
         }
     };
@@ -153,19 +134,24 @@ pub(super) async fn get_page(
 pub(super) async fn search_pages(
     graph: &GraphClient,
     storage: &Storage,
-    args: &Value,
+    raw: &Value,
+    args: &Args<'_>,
 ) -> Result<Value> {
     let query = required_str(args, "query")?;
-    let section = args.get("section").and_then(Value::as_str);
-    let refresh = args
-        .get("refresh")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let section = args.optional_str("section")?;
+    let refresh = args.optional_bool("refresh")?.unwrap_or(false);
     let limit = parse_bounded_limit(args, 30)?;
-    let offset = cli::parse_mcp_cursor(args)?;
-    let (hits, has_more) =
-        cli::search_onenote_with_offset(storage, graph, query, section, refresh, limit, offset)
-            .await?;
+    let offset = cli::parse_mcp_cursor(raw)?;
+    let (hits, has_more) = cli::search_onenote_with_offset(
+        storage,
+        graph,
+        &query,
+        section.as_deref(),
+        refresh,
+        limit,
+        offset,
+    )
+    .await?;
     let (pages, pages_with_body) = storage.count_onenote_pages()?;
     let next = cli::next_cursor(offset, limit, has_more);
     Ok(json!({
@@ -186,22 +172,16 @@ pub(super) async fn download_resource(
     config: &AppConfig,
     graph: &GraphClient,
     storage: &Storage,
-    args: &Value,
+    args: &Args<'_>,
 ) -> Result<Value> {
     let page = required_str(args, "page")?;
-    let index = args
-        .get("index")
-        .and_then(Value::as_u64)
-        .map(|v| v as usize);
-    let out_dir = args
-        .get("out_dir")
-        .and_then(Value::as_str)
-        .map(PathBuf::from);
+    let index = args.optional_usize("index")?;
+    let out_dir = args.optional_str("out_dir")?.map(PathBuf::from);
     let (_detail, _idx, downloaded) = cli::download_onenote_resource_helper(
         config,
         storage,
         graph,
-        page,
+        &page,
         index,
         out_dir.as_deref(),
     )

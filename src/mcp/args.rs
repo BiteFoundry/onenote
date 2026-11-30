@@ -1,34 +1,19 @@
-//! MCP argument validation and response projection helpers.
+//! MCP argument validation (powered by [`bitefoundry_mcp::Args`]) and response projection helpers.
 
 use anyhow::{bail, Result};
+pub(super) use bitefoundry_mcp::Args;
 use serde_json::{json, Value};
 
-pub(super) fn parse_bounded_limit(args: &Value, default: usize) -> Result<usize> {
-    match args.get("limit") {
-        None | Some(Value::Null) => Ok(default),
-        Some(v) => {
-            let Some(n) = v.as_i64() else {
-                bail!("limit must be between 1 and 1000");
-            };
-            if !(1..=1000).contains(&n) {
-                bail!("limit must be between 1 and 1000");
-            }
-            Ok(n as usize)
-        }
-    }
+pub(super) fn parse_bounded_limit(args: &Args<'_>, default: usize) -> Result<usize> {
+    args.bounded_usize("limit", default, 1, 1000)
+        .map_err(|_| anyhow::anyhow!("limit must be between 1 and 1000"))
 }
 
-pub(super) fn required_str<'a>(args: &'a Value, key: &str) -> Result<&'a str> {
-    let val = args
-        .get(key)
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| anyhow::anyhow!("Missing required string argument: `{key}`"))?;
-    Ok(val)
+pub(super) fn required_str(args: &Args<'_>, key: &str) -> Result<String> {
+    args.required_str(key).map_err(anyhow::Error::from)
 }
 
-pub(super) fn string_array(args: &Value, key: &str) -> Vec<String> {
+pub(super) fn string_array(args: &Args<'_>, key: &str) -> Vec<String> {
     args.get(key)
         .and_then(Value::as_array)
         .map(|arr| {

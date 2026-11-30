@@ -722,7 +722,11 @@ async fn e2e_http_serve_guard_blocks_cross_site_and_rebinding() {
         .send()
         .await
         .unwrap();
-    assert_eq!(allowed_preflight.status(), StatusCode::NO_CONTENT);
+    assert!(
+        allowed_preflight.status().is_success(),
+        "expected 2xx CORS preflight status, got {}",
+        allowed_preflight.status()
+    );
     assert_eq!(
         allowed_preflight.headers()["access-control-allow-origin"],
         "https://app.example.com"

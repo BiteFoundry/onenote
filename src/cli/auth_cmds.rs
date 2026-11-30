@@ -246,7 +246,7 @@ pub(super) async fn cmd_doctor(cfg: &AppConfig, online: bool, json_out: bool) ->
 
     let mut online_ok: Option<bool> = None;
     let mut online_error: Option<String> = None;
-    let mut online_hint: Option<&'static str> = None;
+    let mut online_hint: Option<String> = None;
     if online {
         match graph.list_onenote_notebooks(&OnenoteScope::Me).await {
             Ok(_) => online_ok = Some(true),
@@ -315,7 +315,7 @@ pub(super) async fn cmd_doctor(cfg: &AppConfig, online: bool, json_out: bool) ->
                     "Online probe:   FAILED ({})",
                     online_error.as_deref().unwrap_or("unknown error")
                 );
-                if let Some(hint) = online_hint {
+                if let Some(hint) = online_hint.as_deref() {
                     if !online_error.as_deref().is_some_and(|e| e.contains(hint)) {
                         eprintln!("hint: {hint}");
                     }
