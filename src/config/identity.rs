@@ -4,9 +4,10 @@ use std::{
 };
 
 use anyhow::Result;
+use bitefoundry_auth::write_atomic_0600;
 use serde::{Deserialize, Serialize};
 
-use super::paths::{data_dir, write_atomic_0600};
+use super::paths::data_dir;
 
 const MAX_IDENTITY_MAP_ENTRIES: usize = 64;
 

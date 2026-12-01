@@ -1,9 +1,10 @@
 use std::{collections::HashMap, fs, path::Path};
 
 use anyhow::Result;
+use bitefoundry_auth::write_atomic_0600;
 use serde::{Deserialize, Serialize};
 
-use super::paths::{drafts_path, write_atomic_0600};
+use super::paths::drafts_path;
 
 /// Structured draft entry for creating or editing a OneNote page or block.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
