@@ -148,6 +148,10 @@ pub enum Action {
     OnenoteOpenWeb,
     DownloadResource(usize),
     CopyActivePageMarkdown,
+    /// Copies the committed mouse drag selection (Ctrl+C / `y`).
+    CopyDragSelection,
+    /// Clears the committed mouse drag selection (Esc).
+    ClearDragSelection,
     CopyActivePageLink,
     CopyActivePageId,
 
@@ -266,6 +270,8 @@ pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
                 | Action::MouseScrollHorizontal { .. }
                 | Action::MouseZoom { .. }
                 | Action::ToggleMouseCapture
+                | Action::CopyDragSelection
+                | Action::ClearDragSelection
         )
     {
         // Special case: Ctrl+F inside OnenoteForm opens FilePicker on top of OnenoteForm!
@@ -355,8 +361,10 @@ pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
                     ed.handle_click(*col, *row);
                     let editor_area = ed.last_editor_area;
                     if editor_area.width > 0 && editor_area.height > 0 {
-                        ui.drag_selection
-                            .on_down(editor_area, ratatui::layout::Position::new(*col, *row));
+                        ui.begin_drag_selection(
+                            editor_area,
+                            ratatui::layout::Position::new(*col, *row),
+                        );
                     }
                 }
                 return false;

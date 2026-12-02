@@ -11,7 +11,7 @@ use bitefoundry_tui_mouse::{
     ClickTracker, DragDropState, DragSelectionState, HoverState, LinkHitMap, PaneDividerDrag,
     ScrollbarDrag,
 };
-use ratatui::{buffer::Buffer, layout::Rect};
+use ratatui::layout::{Position, Rect};
 use tokio::sync::mpsc;
 
 use crate::{
@@ -286,7 +286,6 @@ pub struct UiState {
     pub pane_pages_rect: Rect,
     pub pane_canvas_rect: Rect,
     pub modal_body_rect: Rect,
-    pub last_frame_buf: Option<Buffer>,
     pub pending_osc52: Option<String>,
     pub mouse_capture_sync_needed: bool,
 }
@@ -383,7 +382,6 @@ impl UiState {
             pane_pages_rect: Rect::default(),
             pane_canvas_rect: Rect::default(),
             modal_body_rect: Rect::default(),
-            last_frame_buf: None,
             pending_osc52: None,
             mouse_capture_sync_needed: false,
         }
@@ -414,6 +412,46 @@ impl UiState {
             Focus::Overlay
         } else {
             self.focus
+        }
+    }
+
+    /// Row scroll offset of a drag-selectable pane (0 for panes that do not scroll by rows).
+    pub fn scroll_offset_for_pane(&self, pane: Rect) -> usize {
+        match &self.inline_editor {
+            Some(ed) if pane == ed.last_editor_area => ed.scroll_offset,
+            None if pane == self.pane_canvas_rect => self.onenote_scroll,
+            _ => 0,
+        }
+    }
+
+    /// Row scroll offset of the pane holding the current drag selection.
+    pub fn drag_selection_scroll(&self) -> usize {
+        self.drag_selection
+            .pane()
+            .map_or(0, |pane| self.scroll_offset_for_pane(pane))
+    }
+
+    /// Starts a scroll-aware drag selection press inside `pane`.
+    pub fn begin_drag_selection(&mut self, pane: Rect, pos: Position) {
+        let scroll = self.scroll_offset_for_pane(pane);
+        self.drag_selection.on_down_at(pane, pos, scroll);
+    }
+
+    /// Scrolls the pane under an active drag selection by `delta` rows (edge auto-scroll).
+    pub fn edge_scroll_drag_selection(&mut self, delta: isize) {
+        let Some(pane) = self.drag_selection.pane() else {
+            return;
+        };
+        match self.inline_editor.as_mut() {
+            Some(ed) if pane == ed.last_editor_area => ed.handle_scroll(delta as i32),
+            None if pane == self.pane_canvas_rect => {
+                let max = self.onenote_canvas_cache.as_ref().map_or(0, |c| {
+                    c.total_lines.saturating_sub(usize::from(pane.height))
+                });
+                self.onenote_scroll = self.onenote_scroll.saturating_add_signed(delta).min(max);
+                self.onenote_follow_selection = false;
+            }
+            _ => {}
         }
     }
 

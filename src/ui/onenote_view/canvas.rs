@@ -13,16 +13,14 @@ use ratatui::{
     Frame,
 };
 use rustc_hash::{FxHashMap, FxHasher};
-use smallvec::SmallVec;
-use unicode_width::UnicodeWidthStr;
 
 use crate::{
     img_preview::RenderedTerminalImage,
     models::{OnenoteBlockKind, OnenotePageDetail},
     ui::{
         app::{AppState, UiState},
-        hitmap::{ButtonId, HitMap, HitTarget, ScrollbarId},
-        nav_pane::{ONENOTE_BRAND_BG, ONENOTE_PURPLE},
+        hitmap::{HitMap, HitTarget, ScrollbarId},
+        nav_pane::ONENOTE_BRAND_BG,
         theme::Theme,
     },
 };
@@ -550,51 +548,20 @@ pub(super) fn build_page_header_lines(
 ) -> Vec<RenderedLine> {
     let mut lines: Vec<RenderedLine> = Vec::new();
 
-    // Page Title Header with inline clickable `[H: HTML]` pill
+    // Page Title Header (the `[H: HTML]` action lives in the toolbar only)
     let page_title = if detail.summary.title.trim().is_empty() {
         "(Untitled page)"
     } else {
         detail.summary.title.trim()
     };
-    let html_pill = "[H: HTML]";
-    let html_pill_w = UnicodeWidthStr::width(html_pill);
-    let title_budget = width.saturating_sub(2 + html_pill_w + 2).max(8);
-    let shown_title = truncate_clean(page_title, title_budget);
-    let pill_col = (2 + UnicodeWidthStr::width(shown_title.as_str()) + 2) as u16;
-    let mut title_spans = vec![
-        Span::styled(
-            "# ",
-            Style::default()
-                .fg(ONENOTE_PURPLE)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            shown_title,
-            Style::default()
-                .fg(Color::White)
-                .add_modifier(Modifier::BOLD),
-        ),
-    ];
-    let mut title_hits: SmallVec<[(u16, u16, HitTarget); 2]> = SmallVec::new();
-    if (pill_col as usize) + html_pill_w <= width {
-        title_spans.push(Span::raw("  "));
-        title_spans.push(Span::styled(
-            html_pill,
-            Style::default()
-                .fg(theme.accent_soft)
-                .add_modifier(Modifier::BOLD),
-        ));
-        title_hits.push((
-            pill_col,
-            html_pill_w as u16,
-            HitTarget::Button(ButtonId::HtmlPreview),
-        ));
-    }
-    lines.push(RenderedLine::with_inline(
-        Line::from(title_spans),
-        None,
-        title_hits,
-    ));
+    let shown_title = truncate_clean(page_title, width.max(8));
+    let title_spans = vec![Span::styled(
+        shown_title,
+        Style::default()
+            .fg(Color::White)
+            .add_modifier(Modifier::BOLD),
+    )];
+    lines.push(RenderedLine::plain(Line::from(title_spans)));
 
     // Metadata line: `{notebook_name} › {section_name} · Modified {last_modified} · {blocks.len()} blocks`
     let nb = detail

@@ -157,16 +157,14 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
     }
     ui.overlays = overlays;
 
-    // Last pass: render active universal drag text selection highlight without affecting default frames.
-    if let Some((pane, anchor, cursor)) = ui.drag_selection.active_range() {
-        bitefoundry_tui_mouse::render_selection_highlight(
-            frame.buffer_mut(),
-            pane,
-            anchor,
-            cursor,
-            Style::default(),
-        );
+    // Last pass: snapshot the selected pane's rows (scroll-aware) and highlight the drag
+    // selection. An overlay opened over a main-pane selection drops it.
+    if !ui.overlays.is_empty() && ui.drag_selection.pane() != Some(ui.modal_body_rect) {
+        ui.drag_selection.clear();
     }
+    let sel_scroll = ui.drag_selection_scroll();
+    ui.drag_selection
+        .record_and_highlight(frame.buffer_mut(), sel_scroll, Style::default());
 
     ui.hitmap = hitmap;
     cursor_pos

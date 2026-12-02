@@ -5,11 +5,11 @@ expression: rendered
  Notebooks (4)            │┌ 📓  Acme Engineering › Architecture ───────────────────────────────────────────────────────┐
 ▌● Acme Engineering (4)   ││[ ▌Architecture ] [ ▌Release Ops ] [ ▌Sprint 42 ] [ ▌ADRs ] [+Section S]                   │
  ● Core Specs [Team] (1)  ││[+Pg n][Add a][Edit e][Todo x][Url u][Href h][Img v][H: HTML][Att A][Web o][Del D]         │
- ● SRE Ops [Team] (1)     ││ Pages (5) ───────────────┐ # Q4 Architecture RFC  [H: HTML]                               │
+ ● SRE Ops [Team] (1)     ││ Pages (5) ───────────────┐ Q4 Architecture RFC                                            │
  ● 1:1 & Notes            ││☐ Q4 Architecture RFC     │ Acme Engineering › Architecture · Updated 2026-11-19 16:40 · … │
                           ││  └─ ☐ Migration Cutover  │ ────────────────────────────────────────────────────────────── │
-                          ││  └─ FTS5 Benchmarks      │   ## 1. Topology Overview                                      │
-                          ││    └─ ☐ Canary Guardrails│   ───────────────────────                                      │
+                          ││  └─ FTS5 Benchmarks      │   1. Topology Overview                                         │
+                          ││    └─ ☐ Canary Guardrails│   ────────────────────                                         │
                           ││• IPC Sync Protocol       │                                                                │
                           ││                          │   ★ Target: cut p99 read latency below 15ms using local SQLite │
                       ╭ Settings · Enter Toggle/Open · Esc Close ────────────────────────────────╮                     │

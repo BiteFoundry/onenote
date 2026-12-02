@@ -7,11 +7,11 @@ expression: rendered
 │[ ▌Architecture ] [ ▌Release Ops ] [ ▌Sprint 42 ] › [+Section S]      │
 │[+Pg n][Add a][Edit e][Todo x][Url u][Href h][Img v][H: HTML][Att A]  │
 │[◀ K] 📄  1/5: Q4 Architecture RFC [J ▶]                               │
-│ # Q4 Architecture RFC  [H: HTML]                                     │
+│ Q4 Architecture RFC                                                  │
 │ Acme Engineering › Architecture · Updated 2026-11-19 16:40 · 7 bloc… │
 │ ──────────────────────────────────────────────────────────────────── │
-│   ## 1. Topology Overview                                            │
-│   ───────────────────────                                            │
+│   1. Topology Overview                                               │
+│   ────────────────────                                               │
 │                                                                      │
 │   ★ Target: cut p99 read latency below 15ms using local SQLite WAL + │
 │     RFC-412 Spec and Live Dashboard.                                 │

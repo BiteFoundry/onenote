@@ -97,7 +97,6 @@ fn render_heading_block(
         3 => Color::Rgb(86, 212, 221),
         _ => ctx.theme.fg,
     };
-    let prefix_hashes = format!("{} ", "#".repeat(level.clamp(1, 6) as usize));
     let mut base_style = Style::default()
         .fg(heading_color)
         .add_modifier(Modifier::BOLD);
@@ -113,7 +112,7 @@ fn render_heading_block(
         ctx.block_idx,
         ctx.sel_marker,
         ctx.sel_marker_style,
-        &prefix_hashes,
+        "",
         base_style,
         None,
         ctx.badge_info,
@@ -130,7 +129,7 @@ fn render_heading_block(
             .map(|s| UnicodeWidthStr::width(s.trim_end_matches('\r')))
             .max()
             .unwrap_or(0);
-        let text_w = max_seg_w + (level as usize) + 1;
+        let text_w = max_seg_w;
         let rule_char = if level == 1 { "═" } else { "─" };
         let max_rule_w = ctx.width.saturating_sub(4);
         let rule_len = text_w.min(max_rule_w).max(6.min(max_rule_w));

@@ -205,9 +205,7 @@ pub(super) fn draw_frame(
         .then_some(cursor_pos)
         .flatten()
         .map(|(cx, cy)| Position::new(cx, cy));
-    let completed = terminal.apply_buffer_with_cursor(apply_cursor)?;
-    ui.last_frame_buf = (ui.drag_selection.is_pending() || ui.drag_selection.is_active())
-        .then(|| completed.buffer.clone());
+    terminal.apply_buffer_with_cursor(apply_cursor)?;
 
     let pending_ref = &ui.pending_pixel_graphics;
     let img_cache = &app.image_cache;

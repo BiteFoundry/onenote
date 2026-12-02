@@ -1,6 +1,6 @@
 //! Mouse click, right-click context menu, drag, hover, scrollbar, divider, and scroll wheel dispatching.
 
-use bitefoundry_tui_mouse::{encode_osc52_auto, extract_selection_text};
+use bitefoundry_tui_mouse::encode_osc52_auto;
 use ratatui::{crossterm::event::KeyModifiers, layout::Position};
 
 use crate::ui::{
@@ -88,7 +88,15 @@ pub(super) fn try_dispatch(
                 handle_item_drag_move(col, row, app, ui);
                 return Ok(false);
             }
-            let _ = ui.drag_selection.on_drag(Position::new(col, row));
+            let pos = Position::new(col, row);
+            let scroll = ui.drag_selection_scroll();
+            let _ = ui.drag_selection.on_drag_at(pos, scroll);
+            let delta = ui.drag_selection.edge_scroll_delta(row);
+            if delta != 0 {
+                ui.edge_scroll_drag_selection(delta);
+                let scroll = ui.drag_selection_scroll();
+                let _ = ui.drag_selection.on_drag_at(pos, scroll);
+            }
             Ok(false)
         }
         Action::MouseUp { col, row } => {
@@ -110,18 +118,22 @@ pub(super) fn try_dispatch(
                 }
                 return Ok(false);
             }
-            if let Some((pane, anchor, cursor)) = ui.drag_selection.on_up(Position::new(col, row)) {
-                if let Some(ref buf) = ui.last_frame_buf {
-                    let text = extract_selection_text(buf, pane, anchor, cursor);
-                    if !text.is_empty() {
-                        let _ = composer::copy_to_clipboard(&text);
-                        ui.pending_osc52 = Some(encode_osc52_auto(&text));
-                        let chars = text.chars().count();
-                        ui.success(format!("Copied selection ({chars} chars)"));
-                    }
-                }
-                ui.last_frame_buf = None;
+            // Commit into a persistent `Selected` highlight; copying is explicit (Ctrl+C / y).
+            let scroll = ui.drag_selection_scroll();
+            let _ = ui.drag_selection.on_up_at(Position::new(col, row), scroll);
+            Ok(false)
+        }
+        Action::CopyDragSelection => {
+            if let Some(text) = ui.drag_selection.selected_text() {
+                let _ = composer::copy_to_clipboard(&text);
+                ui.pending_osc52 = Some(encode_osc52_auto(&text));
+                let chars = text.chars().count();
+                ui.success(format!("Copied selection ({chars} chars)"));
             }
+            Ok(false)
+        }
+        Action::ClearDragSelection => {
+            ui.drag_selection.clear();
             Ok(false)
         }
         Action::MouseMiddleClick { col, row } => {
@@ -372,8 +384,7 @@ fn handle_overlay_body_click(col: u16, row: u16, app: &mut AppState, ui: &mut Ui
             return dispatch_inner(next, app, ui);
         }
     } else if ui.modal_body_rect.width > 0 && ui.modal_body_rect.height > 0 {
-        ui.drag_selection
-            .on_down(ui.modal_body_rect, Position::new(col, row));
+        ui.begin_drag_selection(ui.modal_body_rect, Position::new(col, row));
     }
     false
 }
@@ -492,6 +503,7 @@ fn handle_mouse_click(
     if !matches!(target, HitTarget::OnenotePageItem(_)) {
         ui.item_drag.cancel();
     }
+    ui.drag_selection.clear();
 
     match target {
         HitTarget::PaneDivider(id) => {
@@ -538,16 +550,14 @@ fn handle_mouse_click(
             ui.overlays.clear();
             ui.focus = Focus::Nav;
             sync_narrow_from_focus(ui);
-            ui.drag_selection
-                .on_down(ui.pane_nav_rect, Position::new(col, row));
+            ui.begin_drag_selection(ui.pane_nav_rect, Position::new(col, row));
             false
         }
         HitTarget::PanePages => {
             ui.overlays.clear();
             ui.focus = Focus::Pages;
             sync_narrow_from_focus(ui);
-            ui.drag_selection
-                .on_down(ui.pane_pages_rect, Position::new(col, row));
+            ui.begin_drag_selection(ui.pane_pages_rect, Position::new(col, row));
             false
         }
         HitTarget::PaneCanvas => {
@@ -560,8 +570,7 @@ fn handle_mouse_click(
                     app.open_inline_editor(ui, None);
                 }
             } else {
-                ui.drag_selection
-                    .on_down(ui.pane_canvas_rect, Position::new(col, row));
+                ui.begin_drag_selection(ui.pane_canvas_rect, Position::new(col, row));
             }
             false
         }
@@ -572,8 +581,7 @@ fn handle_mouse_click(
                 ed.handle_click(col, row);
                 let editor_area = ed.last_editor_area;
                 if editor_area.width > 0 && editor_area.height > 0 {
-                    ui.drag_selection
-                        .on_down(editor_area, Position::new(col, row));
+                    ui.begin_drag_selection(editor_area, Position::new(col, row));
                 }
             }
             false
@@ -591,8 +599,7 @@ fn handle_mouse_click(
                 ui.focus = Focus::Pages;
                 sync_narrow_from_focus(ui);
             } else {
-                ui.drag_selection
-                    .on_down(ui.pane_nav_rect, Position::new(col, row));
+                ui.begin_drag_selection(ui.pane_nav_rect, Position::new(col, row));
             }
             false
         }
@@ -637,8 +644,7 @@ fn handle_mouse_click(
             if click_kind.is_double() {
                 app.open_inline_editor(ui, Some(idx));
             } else {
-                ui.drag_selection
-                    .on_down(ui.pane_canvas_rect, Position::new(col, row));
+                ui.begin_drag_selection(ui.pane_canvas_rect, Position::new(col, row));
             }
             false
         }

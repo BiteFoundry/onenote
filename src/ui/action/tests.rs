@@ -1913,63 +1913,63 @@ async fn test_image_preview_toolbar_pills_mouse_controls() {
 }
 
 #[test]
-fn test_drag_selection_highlight_extract_osc52_and_toast() {
+fn test_drag_selection_persists_until_explicit_copy_or_clear() {
+    use ratatui::crossterm::event::{KeyCode, KeyEvent};
     let (mut app, mut ui, _nudge_rx) = make_ui_test_harness();
     let summary = app.pages[0].clone();
     app.page_details
         .insert(summary.page_key.clone(), make_long_page_detail(summary, 10));
 
     let mut terminal = Terminal::new(TestBackend::new(120, 36)).unwrap();
-    terminal
-        .draw(|frame| {
-            ui::draw(frame, &mut app, &mut ui);
-        })
-        .unwrap();
+    let mut redraw = |app: &mut AppState, ui: &mut UiState| {
+        terminal
+            .draw(|frame| {
+                ui::draw(frame, app, ui);
+            })
+            .unwrap();
+        terminal.backend().buffer().clone()
+    };
+    redraw(&mut app, &mut ui);
 
     let block_rect = ui
         .hitmap
         .region_of(HitTarget::OnenoteBlock(0))
         .expect("expected OnenoteBlock(0) in hitmap");
-    ui.last_frame_buf = Some(terminal.backend().buffer().clone());
+    let select = |app: &mut AppState, ui: &mut UiState| {
+        dispatch(
+            Action::MouseClick {
+                target: HitTarget::OnenoteBlock(0),
+                col: block_rect.x + 2,
+                row: block_rect.y,
+                modifiers: KeyModifiers::NONE,
+            },
+            app,
+            ui,
+        );
+        dispatch(
+            Action::MouseDrag {
+                col: block_rect.x + 15,
+                row: block_rect.y,
+            },
+            app,
+            ui,
+        );
+    };
 
-    // Down arms pending selection without immediately opening inline editor
-    dispatch(
-        Action::MouseClick {
-            target: HitTarget::OnenoteBlock(0),
-            col: block_rect.x + 2,
-            row: block_rect.y,
-            modifiers: KeyModifiers::NONE,
-        },
-        &mut app,
-        &mut ui,
-    );
+    // Down arms a pending selection without opening the inline editor; drag activates it.
+    ui.clicks.reset();
+    select(&mut app, &mut ui);
     assert!(ui.inline_editor.is_none());
-    assert!(ui.drag_selection.is_pending());
-
-    // Drag activates selection and renders highlight on next draw
-    dispatch(
-        Action::MouseDrag {
-            col: block_rect.x + 15,
-            row: block_rect.y,
-        },
-        &mut app,
-        &mut ui,
-    );
     assert!(ui.drag_selection.is_active());
-
-    terminal
-        .draw(|frame| {
-            ui::draw(frame, &mut app, &mut ui);
-        })
-        .unwrap();
+    let buf = redraw(&mut app, &mut ui);
     assert!(
-        terminal.backend().buffer()[(block_rect.x + 5, block_rect.y)]
+        buf[(block_rect.x + 5, block_rect.y)]
             .modifier
             .contains(ratatui::style::Modifier::REVERSED),
         "active drag selection must apply REVERSED highlight"
     );
 
-    // Release extracts text, emits OSC 52, and shows toast
+    // Release commits a persistent selection: highlight stays, nothing is copied yet.
     dispatch(
         Action::MouseUp {
             col: block_rect.x + 15,
@@ -1978,10 +1978,23 @@ fn test_drag_selection_highlight_extract_osc52_and_toast() {
         &mut app,
         &mut ui,
     );
-    assert!(!ui.drag_selection.is_active());
+    assert!(ui.drag_selection.has_selection());
+    assert!(ui.pending_osc52.is_none(), "mouse-up must not auto-copy");
+    let buf = redraw(&mut app, &mut ui);
+    assert!(buf[(block_rect.x + 5, block_rect.y)]
+        .modifier
+        .contains(ratatui::style::Modifier::REVERSED));
+
+    // Ctrl+C copies (clipboard + OSC 52 + toast) and does not quit.
+    let ctrl_c = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+        &mut ui,
+    );
+    assert_eq!(ctrl_c, Some(Action::CopyDragSelection));
+    assert!(!dispatch(ctrl_c.unwrap(), &mut app, &mut ui));
     let osc = ui
         .pending_osc52
-        .as_deref()
+        .take()
         .expect("expected OSC 52 clipboard sequence");
     assert!(osc.contains("]52;c;"));
     assert!(
@@ -1990,6 +2003,151 @@ fn test_drag_selection_highlight_extract_osc52_and_toast() {
             .is_some_and(|t| t.message.starts_with("Copied selection (")),
         "expected Copied selection toast"
     );
+    assert!(ui.drag_selection.has_selection());
+    assert_eq!(
+        ui.drag_selection.selected_text().as_deref(),
+        Some("Line 01: OneNo")
+    );
+
+    // `y` copies in read mode without starting the `y` leader.
+    let y = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE),
+        &mut ui,
+    );
+    assert_eq!(y, Some(Action::CopyDragSelection));
+    dispatch(y.unwrap(), &mut app, &mut ui);
+    assert!(ui.pending_osc52.take().is_some());
+    assert!(ui.leader.is_none());
+
+    // Esc clears the selection and is consumed (no overlay/editor side effects).
+    let esc = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+        &mut ui,
+    );
+    assert_eq!(esc, Some(Action::ClearDragSelection));
+    dispatch(esc.unwrap(), &mut app, &mut ui);
+    assert!(!ui.drag_selection.has_selection());
+    let buf = redraw(&mut app, &mut ui);
+    assert!(!buf[(block_rect.x + 5, block_rect.y)]
+        .modifier
+        .contains(ratatui::style::Modifier::REVERSED));
+    // Without a selection, `y` is the normal leader again.
+    assert_eq!(
+        crate::ui::event::resolve_key_with_leader(
+            KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE),
+            &mut ui,
+        ),
+        Some(Action::BeginLeader('y'))
+    );
+
+    // A new click clears a committed selection.
+    ui.clicks.reset();
+    select(&mut app, &mut ui);
+    dispatch(
+        Action::MouseUp {
+            col: block_rect.x + 15,
+            row: block_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.drag_selection.has_selection());
+    ui.clicks.reset();
+    dispatch(
+        Action::MouseClick {
+            target: HitTarget::Button(ButtonId::OnenoteToggleHrefs),
+            col: 0,
+            row: 0,
+            modifiers: KeyModifiers::NONE,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(!ui.drag_selection.has_selection());
+}
+
+#[test]
+fn test_drag_selection_edge_scroll_copies_offscreen_rows() {
+    use ratatui::crossterm::event::{KeyCode, KeyEvent};
+    let (mut app, mut ui, _nudge_rx) = make_ui_test_harness();
+    let summary = app.pages[0].clone();
+    let title = summary.title.clone();
+    app.page_details
+        .insert(summary.page_key.clone(), make_long_page_detail(summary, 60));
+
+    let mut terminal = Terminal::new(TestBackend::new(120, 36)).unwrap();
+    let mut redraw = |app: &mut AppState, ui: &mut UiState| {
+        terminal
+            .draw(|frame| {
+                ui::draw(frame, app, ui);
+            })
+            .unwrap();
+    };
+    redraw(&mut app, &mut ui);
+    let pane = ui.pane_canvas_rect;
+    assert_eq!(ui.onenote_scroll, 0);
+
+    ui.clicks.reset();
+    dispatch(
+        Action::MouseClick {
+            target: HitTarget::PaneCanvas,
+            col: pane.x,
+            row: pane.y,
+            modifiers: KeyModifiers::NONE,
+        },
+        &mut app,
+        &mut ui,
+    );
+    dispatch(
+        Action::MouseDrag {
+            col: pane.x + 10,
+            row: pane.y + 3,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.drag_selection.is_active());
+    redraw(&mut app, &mut ui);
+
+    // Dragging past the bottom edge auto-scrolls the canvas one row per drag event.
+    for _ in 0..5 {
+        dispatch(
+            Action::MouseDrag {
+                col: pane.x + 10,
+                row: pane.bottom(),
+            },
+            &mut app,
+            &mut ui,
+        );
+        redraw(&mut app, &mut ui);
+    }
+    assert_eq!(ui.onenote_scroll, 5);
+
+    dispatch(
+        Action::MouseUp {
+            col: pane.x + 10,
+            row: pane.bottom() - 1,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.drag_selection.has_selection());
+
+    // The selection still covers the title row that scrolled offscreen.
+    let text = ui.drag_selection.selected_text().expect("selected text");
+    let rows: Vec<&str> = text.split('\n').collect();
+    assert_eq!(rows.len(), usize::from(pane.height) + 5);
+    assert!(
+        rows[0].contains(&title),
+        "offscreen title row missing: {text}"
+    );
+
+    let ctrl_c = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+        &mut ui,
+    );
+    dispatch(ctrl_c.unwrap(), &mut app, &mut ui);
+    assert!(ui.pending_osc52.is_some());
 }
 
 #[test]

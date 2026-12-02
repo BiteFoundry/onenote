@@ -218,7 +218,7 @@ fn fallback_markdown_and_outbound_underscore_callout() {
     let (lines, ranges) =
         build_page_canvas_lines(&detail, None, &HashMap::new(), &Theme::default(), 80);
     assert!(ranges.is_empty());
-    // Skip the 3 header lines (page title `# Fallback Page`, metadata, divider) to inspect body
+    // Skip the 3 header lines (page title `Fallback Page`, metadata, divider) to inspect body
     let body_text: String = lines
         .iter()
         .skip(3)
@@ -780,4 +780,67 @@ fn incremental_canvas_cache_skips_rebuilds_on_hover_scroll_search_and_reuses_unc
         1,
         "mutating 1 block must reuse the other 11 cached blocks"
     );
+}
+
+#[test]
+fn heading_blocks_render_without_raw_hash_prefixes() {
+    let blocks: Vec<OnenoteBlock> = (1..=6)
+        .map(|level| OnenoteBlock {
+            element_id: None,
+            tag: None,
+            raw_html: None,
+            kind: OnenoteBlockKind::Heading {
+                level,
+                spans: vec![RichSpan::plain(format!("Heading level {level}"))],
+            },
+        })
+        .collect();
+    let detail = OnenotePageDetail {
+        summary: sample_summary("Headings", 0, false),
+        raw_xhtml: String::new(),
+        body_markdown: String::new(),
+        body_plain: String::new(),
+        blocks,
+        resources: Vec::new(),
+        primary_div_id: None,
+        synced_at: None,
+    };
+    let (lines, ranges) =
+        build_page_canvas_lines(&detail, None, &HashMap::new(), &Theme::default(), 80);
+    let title_row: String = lines[0]
+        .line
+        .spans
+        .iter()
+        .map(|s| s.content.as_ref())
+        .collect();
+    assert_eq!(
+        title_row.trim_end(),
+        "Headings",
+        "page title must not carry a raw '#'"
+    );
+    for idx in 0..6 {
+        let &(start, end) = ranges.get(&idx).expect("heading block range");
+        let text: Vec<String> = lines[start..end]
+            .iter()
+            .map(|r| r.line.spans.iter().map(|s| s.content.as_ref()).collect())
+            .collect();
+        let joined = text.join("\n");
+        assert!(
+            joined.contains(&format!("Heading level {}", idx + 1)),
+            "missing heading text:\n{joined}"
+        );
+        for prefix in ["# ", "## ", "### ", "#### ", "##### ", "###### "] {
+            assert!(
+                !joined.contains(prefix),
+                "raw {prefix:?} prefix leaked in H{}:\n{joined}",
+                idx + 1
+            );
+        }
+        // H1/H2 keep their rule underline as the hierarchy cue.
+        match idx {
+            0 => assert!(joined.contains('═'), "H1 rule missing:\n{joined}"),
+            1 => assert!(joined.contains('─'), "H2 rule missing:\n{joined}"),
+            _ => {}
+        }
+    }
 }

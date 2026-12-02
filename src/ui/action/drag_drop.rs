@@ -45,8 +45,7 @@ pub(super) fn handle_page_item_click(
         }
     } else if modifiers.contains(KeyModifiers::ALT) {
         ui.item_drag.cancel();
-        ui.drag_selection
-            .on_down(ui.pane_pages_rect, Position::new(col, row));
+        ui.begin_drag_selection(ui.pane_pages_rect, Position::new(col, row));
     } else {
         arm_page_item_drag(
             idx,

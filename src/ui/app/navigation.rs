@@ -192,6 +192,7 @@ impl AppState {
         self.set_active_section_key(None);
         ui.onenote_scroll = 0;
         ui.onenote_selected_block = 0;
+        ui.drag_selection.clear();
         self.ensure_active_section_and_pages_cached();
         if let Some(sec_key) = self.active_section_key.clone() {
             self.request_section_pages(sec_key);
@@ -216,6 +217,7 @@ impl AppState {
         self.set_active_section_key(Some(section_key.clone()));
         ui.onenote_scroll = 0;
         ui.onenote_selected_block = 0;
+        ui.drag_selection.clear();
         self.pages = self
             .storage
             .list_onenote_pages(&section_key)
@@ -240,6 +242,7 @@ impl AppState {
         self.set_active_page(Some(page_key.clone()));
         ui.onenote_scroll = 0;
         ui.onenote_selected_block = 0;
+        ui.drag_selection.clear();
         self.request_page_detail(page_key);
         self.push_focus_to_sync();
     }
