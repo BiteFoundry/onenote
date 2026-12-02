@@ -616,6 +616,48 @@ async fn doctor_reports_cache_identity() {
 }
 
 #[tokio::test]
+async fn doctor_reports_cache_errors_without_repairing_cache() {
+    let base_url = closed_graph_url();
+    let tmp = tempfile::tempdir().unwrap();
+    let (cfg_dir, data_dir) = (tmp.path().join("cfg"), tmp.path().join("data"));
+    let cache_dir = data_dir.join("default");
+    let cache_file = cache_dir.join("cache.db");
+    let doctor = || async {
+        let output = run_onenote(&base_url, &cfg_dir, &data_dir, None, &["doctor", "--json"]).await;
+        assert!(output.status.success());
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+
+    let report = doctor().await;
+    assert_eq!(report["db_file"], json!(cache_file));
+    assert!(report["db_open_error"].is_null());
+    assert_eq!(report["cached_notebooks"], 0);
+    assert_eq!(report["cached_sections"], 0);
+    assert!(!cache_dir.exists());
+
+    std::fs::create_dir_all(&cache_dir).unwrap();
+    for corrupt in [vec![0; 4096], vec![b'x'; 4710]] {
+        std::fs::write(&cache_file, &corrupt).unwrap();
+        let report = doctor().await;
+        assert!(report["db_open_error"]
+            .as_str()
+            .is_some_and(|error| !error.is_empty()));
+        assert_eq!(std::fs::read(&cache_file).unwrap(), corrupt);
+        assert_eq!(std::fs::read_dir(&cache_dir).unwrap().count(), 1);
+    }
+
+    std::fs::remove_file(&cache_file).unwrap();
+    rusqlite::Connection::open(&cache_file)
+        .unwrap()
+        .execute_batch("PRAGMA user_version = 1")
+        .unwrap();
+    let report = doctor().await;
+    assert!(report["db_open_error"]
+        .as_str()
+        .is_some_and(|error| error.contains("no such table: onenote_notebooks")));
+}
+
+#[tokio::test]
 async fn mcp_catalogue_without_identity() {
     let closed = closed_graph_url();
     let tmp = tempfile::tempdir().unwrap();

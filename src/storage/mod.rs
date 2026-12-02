@@ -117,8 +117,8 @@ impl Storage {
                 [],
                 |row| row.get::<_, String>(0),
             )
-            .map(|s| s.to_ascii_lowercase().contains("trigram"))
-            .unwrap_or(false)
+            .optional()?
+            .is_some_and(|s| s.to_ascii_lowercase().contains("trigram"))
         };
         Ok(Self {
             pool,

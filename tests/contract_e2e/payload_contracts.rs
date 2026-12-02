@@ -471,8 +471,12 @@ async fn mcp_read_only_and_output_budget_apply_over_stdio() {
         .await;
     assert_eq!(read["result"]["isError"], false);
     let text = read["result"]["content"][0]["text"].as_str().unwrap();
-    let (kept, _) = text.split_once("\n\n... [truncated").unwrap();
-    assert_eq!(kept.chars().count(), 100);
+    let payload: Value = serde_json::from_str(text).unwrap();
+    assert_eq!(payload, read["result"]["structuredContent"]);
+    assert!(payload["truncated"]["omitted_chars"]
+        .as_u64()
+        .is_some_and(|omitted| omitted > 0));
+    assert!(text.chars().count() <= 100);
 
     proc.close().await;
     server.abort();

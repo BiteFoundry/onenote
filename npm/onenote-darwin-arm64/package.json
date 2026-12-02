@@ -1,6 +1,6 @@
 {
   "name": "@bitefoundry/onenote-darwin-arm64",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "description": "Prebuilt onenote binary for macOS arm64",
   "repository": {
     "type": "git",

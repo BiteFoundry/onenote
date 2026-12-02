@@ -225,20 +225,22 @@ pub(super) async fn cmd_doctor(cfg: &AppConfig, online: bool, json_out: bool) ->
         .as_deref()
         .is_some_and(bitefoundry_sqlite::is_network_filesystem);
     let db_network_fs_hint = db_on_network_fs.then_some("SQLite uses safe DELETE journal mode");
-    let (storage, db_open_error) = match db_file.as_deref().map(Storage::open).transpose() {
-        Ok(storage) => (storage, None),
-        Err(err) => (None, Some(format!("{err:#}"))),
+    let read_counts = || -> Result<_> {
+        match db_file.as_deref() {
+            Some(path) if path.try_exists()? => {
+                let storage = Storage::open_readonly(path)?;
+                Ok((
+                    storage.list_onenote_notebooks()?.len(),
+                    storage.list_onenote_sections(None)?.len(),
+                ))
+            }
+            _ => Ok((0, 0)),
+        }
     };
-    let nb_count = storage
-        .as_ref()
-        .and_then(|s| s.list_onenote_notebooks().ok())
-        .map(|v| v.len())
-        .unwrap_or(0);
-    let sec_count = storage
-        .as_ref()
-        .and_then(|s| s.list_onenote_sections(None).ok())
-        .map(|v| v.len())
-        .unwrap_or(0);
+    let ((nb_count, sec_count), db_open_error) = match read_counts() {
+        Ok(counts) => (counts, None),
+        Err(err) => ((0, 0), Some(format!("{err:#}"))),
+    };
     let mut diag = tok
         .as_ref()
         .map(|t| diagnose_access_token_scopes(&t.access_token))
