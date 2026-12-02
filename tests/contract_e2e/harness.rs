@@ -446,8 +446,19 @@ impl McpProc {
         data_dir: &Path,
         token: Option<&str>,
     ) -> Self {
+        Self::spawn_with_args(base_url, cfg_dir, data_dir, token, &[])
+    }
+
+    pub(crate) fn spawn_with_args(
+        base_url: &str,
+        cfg_dir: &Path,
+        data_dir: &Path,
+        token: Option<&str>,
+        args: &[&str],
+    ) -> Self {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_onenote"));
         cmd.arg("mcp")
+            .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());

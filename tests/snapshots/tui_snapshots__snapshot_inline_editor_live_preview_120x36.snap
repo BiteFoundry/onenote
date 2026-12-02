@@ -5,7 +5,7 @@ expression: rendered
  Notebooks (4)            │┌ 📓  Acme Engineering › Architecture ───────────────────────────────────────────────────────┐
 ▌● Acme Engineering (4)   ││[ ▌Architecture ] [ ▌Release Ops ] [ ▌Sprint 42 ] [ ▌ADRs ] [+Section S]                   │
  ● Core Specs [Team] (1)  ││[+Pg n][Add a][Edit e][Todo x][Url u][Href h][Img v][H: HTML][Att A][Web o][Del D]         │
- ● SRE Ops [Team] (1)     ││ Pages (5) ───────────────┐  ✎ Direct Edit  ✓ Saved · [Live]  [Ctrl+S Save]  [✓ Esc Done]  │
+ ● SRE Ops [Team] (1)     ││ Pages (5) ───────────────┐  ✎ Direct Edit  ✓ Saved · Ln 1, Col 1            [✓ Esc Done]  │
  ● 1:1 & Notes            ││☐ Q4 Architecture RFC     │ Q4 Architecture RFC                                            │
                           ││  └─ ☐ Migration Cutover  │ ## 1. Topology Overview                                        │
                           ││  └─ FTS5 Benchmarks      │                                                                │
@@ -37,4 +37,4 @@ expression: rendered
                           ││                          │                                                                │
                           ││                          │                                                                │
  [+ Notebook B]           │└───────────────────────────────────────────────────────────────────────────────────────────┘
- OneNote · Canvas · Alex Chen · Synced · FTS5 ready               [r Sync] [Cozy] [/ Search] [Ctrl+P] [Ctrl+,] [? Help]
+ OneNote · Canvas · Alex Chen · Synced · FTS5 ready                    [r Sync] [Cozy] [/ Search] [Ctrl+P] [,] [? Help]

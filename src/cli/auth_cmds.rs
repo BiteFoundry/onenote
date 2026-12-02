@@ -221,7 +221,14 @@ pub(super) async fn cmd_doctor(cfg: &AppConfig, online: bool, json_out: bool) ->
             }
             Err(_) => (None, "unresolved"),
         };
-    let storage = db_file.as_ref().and_then(|p| Storage::open(p).ok());
+    let db_on_network_fs = db_file
+        .as_deref()
+        .is_some_and(bitefoundry_sqlite::is_network_filesystem);
+    let db_network_fs_hint = db_on_network_fs.then_some("SQLite uses safe DELETE journal mode");
+    let (storage, db_open_error) = match db_file.as_deref().map(Storage::open).transpose() {
+        Ok(storage) => (storage, None),
+        Err(err) => (None, Some(format!("{err:#}"))),
+    };
     let nb_count = storage
         .as_ref()
         .and_then(|s| s.list_onenote_notebooks().ok())
@@ -266,6 +273,9 @@ pub(super) async fn cmd_doctor(cfg: &AppConfig, online: bool, json_out: bool) ->
                 "config_file": config::config_file_path(),
                 "credentials_file": config::credential_fallback_path(),
                 "db_file": db_file,
+                "db_on_network_fs": db_on_network_fs,
+                "db_network_fs_hint": db_network_fs_hint,
+                "db_open_error": db_open_error,
                 "cache_identity": cache_identity,
                 "download_dir": cfg.resolved_download_dir(),
                 "graph_base_url": cfg.graph_base_url,
@@ -288,6 +298,14 @@ pub(super) async fn cmd_doctor(cfg: &AppConfig, online: bool, json_out: bool) ->
         match db_file.as_ref() {
             Some(path) => println!("Database:       {}", path.display()),
             None => println!("Database:       (unresolved)"),
+        }
+        if let Some(hint) = db_network_fs_hint {
+            println!("Network FS:     yes ({hint})");
+        } else {
+            println!("Network FS:     no");
+        }
+        if let Some(err) = db_open_error {
+            println!("Database error: {err}");
         }
         println!("Cache identity: {cache_identity}");
         println!("Downloads:      {}", cfg.resolved_download_dir().display());

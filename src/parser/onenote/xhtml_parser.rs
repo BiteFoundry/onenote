@@ -138,14 +138,15 @@ impl OnenoteXhtmlParser {
                 self.walk_block_container(el_ref, &next_style);
                 self.flush_loose_paragraph(None, None);
             }
-            "div" => {
+            "div" | "section" | "article" | "main" | "header" | "footer" | "aside" | "nav"
+            | "figure" | "figcaption" | "details" | "summary" | "address" | "hgroup" => {
                 self.flush_loose_paragraph(None, None);
-                let div_id = non_empty_attr(el_ref, "id");
-                let div_tag = parse_data_tag(el.attr("data-tag"));
+                let container_id = non_empty_attr(el_ref, "id");
+                let container_tag = parse_data_tag(el.attr("data-tag"));
                 let start_blocks_len = self.blocks.len();
                 self.walk_block_container(el_ref, &next_style);
                 if self.blocks.len() == start_blocks_len {
-                    self.flush_loose_paragraph(div_id, div_tag);
+                    self.flush_loose_paragraph(container_id, container_tag);
                 } else {
                     self.flush_loose_paragraph(None, None);
                 }
@@ -435,11 +436,6 @@ impl OnenoteXhtmlParser {
                 "ul" | "ol" => {
                     let sub_ordered = child_el.value().name() == "ol";
                     self.walk_list(child_el, sub_ordered, list_depth, style);
-                }
-                "table" => {
-                    if let Some(tbl) = self.parse_table_block(child_el, style) {
-                        self.blocks.push(tbl);
-                    }
                 }
                 "p" | "div" => {
                     self.walk_nested_blocks_in_inline_wrapper(child_el, style, list_depth);

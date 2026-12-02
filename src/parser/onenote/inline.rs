@@ -179,13 +179,16 @@ impl OnenoteXhtmlParser {
         if skip_nested_lists && matches!(tag_name, "ul" | "ol") {
             return;
         }
-        if is_ignored_noise_tag(tag_name) || tag_name == "table" || has_display_none(el) {
+        if is_ignored_noise_tag(tag_name) || has_display_none(el) {
             return;
         }
 
         let mut next = apply_css_style(style, el.attr("style"));
 
         match tag_name {
+            "table" => {
+                media_blocks.extend(self.parse_table_block(el_ref, style));
+            }
             "br" => {
                 push_raw_span(spans, "\n", &TextStyleFlags::default());
             }

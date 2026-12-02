@@ -541,6 +541,29 @@ fn snapshot_narrow_canvas_72x24() {
 }
 
 #[test]
+fn narrow_status_and_editor_header_keep_left_text_visible() {
+    let mut fx = SnapshotFixture::new();
+    fx.ui.narrow_pane = NarrowPane::Canvas;
+    fx.ui.zoomed_pane = Some(Focus::Canvas);
+    fx.ui.hover.capture_enabled = false;
+    fx.ui.info("A long status message fits here");
+    let rendered = render_snapshot(&mut fx.app, &mut fx.ui, 60, 20);
+    assert!(rendered
+        .lines()
+        .last()
+        .unwrap()
+        .contains("A long status message fits here"));
+
+    fx.app.open_inline_editor(&mut fx.ui, None);
+    let editor = fx.ui.inline_editor.as_mut().unwrap();
+    editor.mark_syncing();
+    editor.composer.set_cursor_byte(0);
+    let rendered = render_snapshot(&mut fx.app, &mut fx.ui, 60, 20);
+    assert!(rendered.contains("Direct Edit"));
+    assert!(rendered.contains("Syncing... · Ln 1, Col 1"));
+}
+
+#[test]
 fn snapshot_canvas_inline_hrefs_120x36() {
     let mut fx = SnapshotFixture::new();
     fx.ui.show_inline_hrefs = true;

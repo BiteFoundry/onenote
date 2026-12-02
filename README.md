@@ -5,12 +5,12 @@
 **Read and edit OneNote pages, search cached notebooks, and update checklists from the terminal.**
 
 [![npm version](https://img.shields.io/npm/v/%40bitefoundry%2Fonenote?style=flat-square&color=7719AA&label=npm)](https://www.npmjs.com/package/@bitefoundry/onenote)
-[![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-2b3137?style=flat-square)](docs/NPM.md)
+[![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-2b3137?style=flat-square)](https://github.com/BiteFoundry/onenote/blob/master/docs/NPM.md)
 [![Built with Rust & Ratatui](https://img.shields.io/badge/built%20with-Rust%20%2B%20Ratatui-dea584?style=flat-square)](https://github.com/BiteFoundry/onenote/blob/master/Cargo.toml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-3fb950?style=flat-square)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-3fb950?style=flat-square)](https://github.com/BiteFoundry/onenote/blob/master/LICENSE)
 [![BiteFoundry/onenote MCP server](https://glama.ai/mcp/servers/BiteFoundry/onenote/badges/score.svg)](https://glama.ai/mcp/servers/BiteFoundry/onenote)
 
-[BiteFoundry](https://bitefoundry.dev/#app-onenote) · [Engineering Design](docs/design.md) · [Latest release notes](https://github.com/BiteFoundry/onenote/releases/latest)
+[BiteFoundry](https://bitefoundry.dev/#app-onenote) · [Engineering Design](https://github.com/BiteFoundry/onenote/blob/master/docs/design.md) · [Latest release notes](https://github.com/BiteFoundry/onenote/releases/latest)
 
 <br />
 
@@ -67,7 +67,7 @@ onenote read "Meeting notes" --json
 
 Read a page with its key and notebook scope. Local search uses the identified account’s cache. If you use an opaque access token, run `onenote whoami` once online first. For full detail, add `--full` in the CLI or pass `compact: false` to `get_page` in MCP.
 
-Build from source with `cargo build --release`. See [installation and migration](docs/NPM.md) for updating scripts, MCP configurations, and local HTTP clients.
+Build from source with `cargo build --release`. See [installation and migration](https://github.com/BiteFoundry/onenote/blob/master/docs/NPM.md) for updating scripts, MCP configurations, and local HTTP clients.
 
 ### Company-managed Microsoft Entra sign-in
 
@@ -149,7 +149,7 @@ Press `?` inside the TUI to open the live Keyboard Shortcuts overlay (generated 
 | `Ctrl+F` / `.` | Interactive File Picker (`zoxide` jump) / Context Menu (or Right-click) |
 | `z` / `Ctrl+B` | Toggle pane zoom / toggle left sidebar |
 | `Ctrl+T / T` | **Live-Preview Theme Picker** (14 built-in + custom `.toml` themes, `/` filter, `Esc` revert) |
-| `r / F5` / `Ctrl+,` / `?` / `Ctrl+Q` | Sync & refresh all / Settings / Keyboard shortcuts help / Quit OneNote |
+| `r / F5` / `, Ctrl+,` / `?` / `Ctrl+Q` | Sync & refresh all / Settings / Keyboard shortcuts help / Quit OneNote |
 
 ### Themes & Customization
 
@@ -205,9 +205,9 @@ Use `onenote read PAGE --format blocks` to find a checkbox or text block's curre
 
 `onenote notebooks` lists your personal notebooks, plus the notebooks of your joined Teams/Groups with `--include-teams`. SharePoint site notebooks are not auto-discovered; you can create one with `onenote create-notebook NAME --site SITE_ID`.
 
-`copy-page` uses Microsoft Graph to create a new page in the destination section and preserves the original page and its links. If the copy is still pending, pass its `operation_url` with `--operation` to check the same copy. [Copy a page](docs/API.md#copy-a-page)
+`copy-page` uses Microsoft Graph to create a new page in the destination section and preserves the original page and its links. If the copy is still pending, pass its `operation_url` with `--operation` to check the same copy. [Copy a page](https://github.com/BiteFoundry/onenote/blob/master/docs/API.md#copy-a-page)
 
-On Windows, `desktop-set-page-level` and `desktop-rename-section` work on existing objects in an open notebook. Use the OneNote app's **Move** command to move a page between sections. [Hierarchy operations and permissions](docs/API.md#hierarchy-operations)
+On Windows, `desktop-set-page-level` and `desktop-rename-section` work on existing objects in an open notebook. Use the OneNote app's **Move** command to move a page between sections. [Hierarchy operations and permissions](https://github.com/BiteFoundry/onenote/blob/master/docs/API.md#hierarchy-operations)
 
 ### Local HTTP API (`onenote serve`)
 
@@ -220,9 +220,9 @@ curl -H "Authorization: Bearer dev-secret" \
   "http://127.0.0.1:8793/v1/onenote/search?q=canary&limit=10"
 ```
 
-The API key is required on every route except `/health`. Without `--token` (alias of `--api-key`) or `ONENOTE_API_KEY`, a loopback server generates a random key and prints it once on stderr; pass `--allow-keyless` to run a loopback server without one. A non-loopback `--bind` always needs a key. Browser pages cannot call the API unless their exact origin is listed with `--cors-origin`, and requests whose `Host` is not a loopback name, the bind address or an `--allowed-host` are refused. [Authentication and access control](docs/API.md#authentication-and-access-control)
+The API key is required on every route except `/health`. Without `--token` (alias of `--api-key`) or `ONENOTE_API_KEY`, a loopback server generates a random key and prints it once on stderr; pass `--allow-keyless` to run a loopback server without one. A non-loopback `--bind` always needs a key. Browser pages cannot call the API unless their exact origin is listed with `--cors-origin`, and requests whose `Host` is not a loopback name, the bind address or an `--allowed-host` are refused. [Authentication and access control](https://github.com/BiteFoundry/onenote/blob/master/docs/API.md#authentication-and-access-control)
 
-Full route reference & OpenAPI 3.1 spec: [docs/API.md](docs/API.md) · [docs/openapi.yaml](docs/openapi.yaml).
+Full route reference & OpenAPI 3.1 spec: [docs/API.md](https://github.com/BiteFoundry/onenote/blob/master/docs/API.md) · [docs/openapi.yaml](https://github.com/BiteFoundry/onenote/blob/master/docs/openapi.yaml).
 
 ### Model Context Protocol (`onenote mcp`)
 
@@ -241,7 +241,13 @@ Exposes 20 Microsoft OneNote tools (18 cross-platform + 2 Windows): `whoami`, `l
 }
 ```
 
-Full tool catalog & schemas: [docs/MCP.md](docs/MCP.md).
+Full tool catalog & schemas: [docs/MCP.md](https://github.com/BiteFoundry/onenote/blob/master/docs/MCP.md).
+
+## Security & Privacy
+
+- OneNote authenticates with Microsoft Graph. Local sign-in can store tokens in the OS keyring and in `credentials.json`. The SQLite cache and `drafts.json` can contain page content and unsent edits. Run `onenote doctor` to locate the credentials and cache files.
+- Run `onenote mcp --read-only` to hide and reject tools marked as writes. Set `--max-output-chars <CHARS>` to adjust the tool output budget before truncation. The default is 32,000 characters.
+- The HTTP API binds to loopback by default and requires an API key for data routes unless you explicitly enable keyless loopback access.
 
 ---
 
@@ -255,6 +261,8 @@ Full tool catalog & schemas: [docs/MCP.md](docs/MCP.md).
 | [`@bitefoundry/sharepoint`](https://github.com/BiteFoundry/sharepoint) | `sharepoint`, `bitefoundry-onedrive` | Microsoft SharePoint sites, document libraries & OneDrive files |
 | [`@bitefoundry/atlassian`](https://github.com/BiteFoundry/atlassian) | `atlassian`, `confluence`, `conf` | Atlassian Jira issues, boards, sprints & Confluence pages |
 | [`@bitefoundry/notion`](https://github.com/BiteFoundry/notion) | `notion` | Notion pages, databases, blocks & Markdown sync |
+| [`@bitefoundry/gdocs`](https://github.com/BiteFoundry/google) | `gdocs` | Google Docs documents & editing |
+| [`@bitefoundry/linear`](https://github.com/BiteFoundry/linear) | `linear` | Linear issues, projects & teams |
 | [`@bitefoundry/obsidian`](https://github.com/BiteFoundry/obsidian) | `bitefoundry-obsidian` | Obsidian local vaults, backlinks & knowledge graph |
 
 ---

@@ -1,4 +1,4 @@
-//! Settings overlay (`Ctrl+,`).
+//! Settings overlay (`,` or `Ctrl+,`).
 //! Reads & persists `crate::config::AppConfig` (`config.toml`).
 
 use ratatui::{

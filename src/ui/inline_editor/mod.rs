@@ -179,13 +179,12 @@ impl OnenoteInlineEditor {
     }
 
     pub fn should_autosave(&self, now: Instant) -> bool {
-        self.dirty
-            && !self.saving
-            && !matches!(self.save_status, InlineSaveStatus::Conflict(_))
-            && self.dirty_since.is_some_and(|t| {
-                now.saturating_duration_since(t)
-                    >= Duration::from_millis(INLINE_AUTOSAVE_DEBOUNCE_MS)
-            })
+        self.next_autosave_deadline()
+            .is_some_and(|deadline| deadline <= now)
+    }
+
+    pub fn has_unsaved_edits(&self) -> bool {
+        self.dirty || self.saving
     }
 
     pub fn next_autosave_deadline(&self) -> Option<Instant> {

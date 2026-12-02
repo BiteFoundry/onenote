@@ -83,6 +83,7 @@ impl KeyMap {
         }
 
         match key.code {
+            KeyCode::Char(',') if key.modifiers.is_empty() => Some(KeyCommand::Settings),
             KeyCode::Char('?') => Some(KeyCommand::Help),
             KeyCode::Char('/') => Some(KeyCommand::Search),
             KeyCode::Char('r') | KeyCode::Char('R') => Some(KeyCommand::Refresh),
@@ -112,6 +113,19 @@ impl KeyMap {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plain_comma_opens_settings_only_in_browse_mode() {
+        let km = KeyMap;
+        let comma = KeyEvent::new(KeyCode::Char(','), KeyModifiers::NONE);
+        let ctrl_comma = KeyEvent::new(KeyCode::Char(','), KeyModifiers::CONTROL);
+        assert_eq!(km.resolve_global(&comma, false), Some(KeyCommand::Settings));
+        assert_eq!(km.resolve_global(&comma, true), None);
+        assert_eq!(
+            km.resolve_global(&ctrl_comma, true),
+            Some(KeyCommand::Settings)
+        );
+    }
 
     #[test]
     fn test_r_and_shift_r_trigger_refresh_only_outside_text_input() {

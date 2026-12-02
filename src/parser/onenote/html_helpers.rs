@@ -17,21 +17,24 @@ pub(super) fn normalize_xhtml_for_html5ever(raw: &str) -> Cow<'_, str> {
             i += 1;
             continue;
         }
-        if raw[i..].starts_with("<!--") {
-            if let Some(end_c) = raw[i + 4..].find("-->") {
-                i += 4 + end_c + 3;
-                continue;
+        let rest = &raw[i..];
+        let marker = if rest.starts_with("<!--") {
+            Some(("<!--", "-->"))
+        } else if rest.starts_with("<![CDATA[") {
+            Some(("<![CDATA[", "]]>"))
+        } else {
+            None
+        };
+        if let Some((opening, closing)) = marker {
+            let start = i + opening.len();
+            if let Some(end) = raw[start..].find(closing) {
+                i = start + end + closing.len();
             } else {
-                break;
+                out.push_str(&raw[last_copied..i]);
+                last_copied = start;
+                i = start;
             }
-        }
-        if raw[i..].starts_with("<![CDATA[") {
-            if let Some(end_cd) = raw[i + 9..].find("]]>") {
-                i += 9 + end_cd + 3;
-                continue;
-            } else {
-                break;
-            }
+            continue;
         }
         if i + 1 < bytes.len() && matches!(bytes[i + 1], b'/' | b'!' | b'?') {
             i += 2;

@@ -22,7 +22,7 @@ expression: rendered
          │ Preview & Yank (y)                                 Ctrl+D          Toggle Density (Cozy / Compact) │        │
          │  y m             Copy page Markdown                Ctrl+T / T      Theme: Switch Theme / Picker    │        │
          │  y y             Copy page Markdown (quick)        r / F5          Sync / Refresh All              │        │
-         │  y l             Copy web link / URL               Ctrl+,          Settings                        │        │
+         │  y l             Copy web link / URL               , Ctrl+,        Settings                        │        │
          │  y i             Copy page ID                      ?               Keyboard Shortcuts Help         │        │
          │  J               Scroll page preview down 3 lin…   Ctrl+Q          Quit OneNote                    │        │
          │  K               Scroll page preview up 3 lines                                                    │        │
@@ -37,4 +37,4 @@ expression: rendered
                           ││                          │                                                                │
                           ││                          │                                                                │
  [+ Notebook B]           │└───────────────────────────────────────────────────────────────────────────────────────────┘
- OneNote · Canvas · Alex Chen · Synced · FTS5 ready               [r Sync] [Cozy] [/ Search] [Ctrl+P] [Ctrl+,] [? Help]
+ OneNote · Canvas · Alex Chen · Synced · FTS5 ready                    [r Sync] [Cozy] [/ Search] [Ctrl+P] [,] [? Help]

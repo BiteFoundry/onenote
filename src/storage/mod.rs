@@ -13,7 +13,9 @@ use std::{
 };
 
 use anyhow::Result;
-use bitefoundry_sqlite::{ReadConnGuard, SqlitePool, SqlitePoolConfig};
+use bitefoundry_sqlite::{
+    is_corruption_error, quarantine_corrupt_db, ReadConnGuard, SqlitePool, SqlitePoolConfig,
+};
 use rusqlite::{params, OptionalExtension};
 
 use crate::models::{
@@ -61,10 +63,24 @@ pub struct Storage {
 
 impl Storage {
     pub fn open(path: &Path) -> Result<Self> {
+        match Self::open_once(path) {
+            Err(err) if path.exists() && is_corruption_error(&err) => {
+                let backup = quarantine_corrupt_db(path).map_err(|_| err)?;
+                eprintln!(
+                    "Quarantined corrupt OneNote database at {}",
+                    backup.display()
+                );
+                Self::open_once(path)
+            }
+            result => result,
+        }
+    }
+
+    fn open_once(path: &Path) -> Result<Self> {
         let pool = SqlitePool::open(path)?;
         let trigram_enabled = {
             let conn = pool.write_conn();
-            db::init_connection(&conn, false)?
+            db::init_schema(&conn, false)?
         };
         Ok(Self {
             pool,
@@ -635,6 +651,40 @@ impl Storage {
 mod tests {
     use super::*;
     use crate::models::{OnenoteBlock, OnenoteBlockKind, OnenoteScope, RichSpan};
+
+    #[test]
+    fn open_quarantines_corrupt_db_and_initializes_a_new_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("cache.db");
+        let corrupt = [0; 4096];
+        std::fs::write(&db, corrupt).unwrap();
+
+        let storage = Storage::open(&db).unwrap();
+        assert!(storage.list_onenote_notebooks().unwrap().is_empty());
+        let backups: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap())
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("cache.db.corrupt-")
+            })
+            .collect();
+        assert_eq!(backups.len(), 1);
+        assert_eq!(std::fs::read(backups[0].path()).unwrap(), corrupt);
+    }
+
+    #[test]
+    fn open_leaves_directory_in_place_on_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("cache.db");
+        std::fs::create_dir(&db).unwrap();
+
+        assert!(Storage::open(&db).is_err());
+        assert!(db.is_dir());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
 
     #[test]
     fn test_file_backed_reader_pool_concurrent_with_writer() {

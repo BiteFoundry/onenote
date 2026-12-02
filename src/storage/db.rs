@@ -40,6 +40,10 @@ pub fn init_connection(conn: &Connection, is_memory: bool) -> Result<bool> {
         apply_writer_pragmas(conn, &cfg).context("Failed to configure SQLite PRAGMAs")?;
     }
 
+    init_schema(conn, is_memory)
+}
+
+pub(super) fn init_schema(conn: &Connection, is_memory: bool) -> Result<bool> {
     let mut prev_user_version: i64 = 0;
     if !is_memory {
         prev_user_version = user_version(conn).unwrap_or(0);
@@ -222,6 +226,20 @@ pub fn shrink_connection_memory(conn: &Connection) {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn schema_initialization_preserves_rollback_journal_mode() {
+        let dir = tempdir().unwrap();
+        let conn = Connection::open(dir.path().join("cache.db")).unwrap();
+        conn.execute_batch("PRAGMA journal_mode = DELETE").unwrap();
+
+        init_schema(&conn, false).unwrap();
+        let journal: String = conn
+            .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(journal, "delete");
+        assert!(table_exists(&conn, "onenote_pages").unwrap());
+    }
 
     #[test]
     fn test_pure_onenote_schema_and_user_version_fast_path() {

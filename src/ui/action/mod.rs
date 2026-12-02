@@ -448,10 +448,17 @@ pub(super) fn dispatch_inner(action: Action, app: &mut AppState, ui: &mut UiStat
         Action::Noop => return false,
         Action::Quit => return true,
         Action::QuitConfirm => {
-            ui.overlays.push(Overlay::confirm(
-                "Quit Microsoft OneNote TUI?",
-                Some(Action::Quit),
-            ));
+            let message = if ui
+                .inline_editor
+                .as_ref()
+                .is_some_and(|ed| ed.has_unsaved_edits())
+            {
+                "Quit Microsoft OneNote TUI? Unsaved edits will be kept as a local draft."
+            } else {
+                "Quit Microsoft OneNote TUI?"
+            };
+            ui.overlays
+                .push(Overlay::confirm(message, Some(Action::Quit)));
             return false;
         }
         Action::RefreshAll => {

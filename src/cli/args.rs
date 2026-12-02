@@ -470,7 +470,14 @@ pub enum Command {
     },
     /// Start the stdio MCP (JSON-RPC 2.0) server for AI agents
     #[command(visible_alias = "mcp-server")]
-    Mcp,
+    Mcp {
+        /// Hide and reject tools that modify data.
+        #[arg(long)]
+        read_only: bool,
+        /// Character budget for tool output before truncation.
+        #[arg(long, value_name = "CHARS")]
+        max_output_chars: Option<usize>,
+    },
 }
 
 impl Command {
@@ -508,9 +515,10 @@ impl Command {
                 | DaemonCommand::Restart { json } => *json,
                 DaemonCommand::Run => false,
             },
-            Command::PreviewFile { .. } | Command::Tui | Command::Serve { .. } | Command::Mcp => {
-                false
-            }
+            Command::PreviewFile { .. }
+            | Command::Tui
+            | Command::Serve { .. }
+            | Command::Mcp { .. } => false,
         }
     }
 }

@@ -431,6 +431,54 @@ async fn write_json_is_compact_by_default_and_supports_full() {
 }
 
 #[tokio::test]
+async fn mcp_read_only_and_output_budget_apply_over_stdio() {
+    let (base_url, _mock, server) = spawn_contract_mock(2, 3).await;
+    let tmp = tempfile::tempdir().unwrap();
+    let mut proc = McpProc::spawn_with_args(
+        &base_url,
+        &tmp.path().join("cfg"),
+        &tmp.path().join("data"),
+        Some("opaque-a"),
+        &["--read-only", "--max-output-chars", "100"],
+    );
+
+    let list = proc
+        .call(json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}))
+        .await;
+    let tools = list["result"]["tools"].as_array().unwrap();
+    assert!(tools.iter().any(|tool| tool["name"] == "get_page"));
+    assert!(tools
+        .iter()
+        .all(|tool| tool["annotations"]["readOnlyHint"] == true));
+
+    let write = proc
+        .call(json!({
+            "jsonrpc":"2.0","id":2,"method":"tools/call",
+            "params":{"name":"create_page","arguments":{}}
+        }))
+        .await;
+    assert_eq!(write["result"]["isError"], true);
+    assert!(write["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("--read-only mode"));
+
+    let read = proc
+        .call(json!({
+            "jsonrpc":"2.0","id":3,"method":"tools/call",
+            "params":{"name":"get_page","arguments":{"page":"me|page-1","compact":false}}
+        }))
+        .await;
+    assert_eq!(read["result"]["isError"], false);
+    let text = read["result"]["content"][0]["text"].as_str().unwrap();
+    let (kept, _) = text.split_once("\n\n... [truncated").unwrap();
+    assert_eq!(kept.chars().count(), 100);
+
+    proc.close().await;
+    server.abort();
+}
+
+#[tokio::test]
 async fn mcp_get_page_compact_default_and_full() {
     let (base_url, _mock, server) = spawn_contract_mock(2, 3).await;
     let tmp = tempfile::tempdir().unwrap();

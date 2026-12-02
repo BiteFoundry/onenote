@@ -673,6 +673,9 @@ pub async fn dispatch_command_with_options(
             )
             .await
         }
-        Some(Command::Mcp) => crate::mcp::run(cfg.clone()).await,
+        Some(Command::Mcp {
+            read_only,
+            max_output_chars,
+        }) => crate::mcp::run_with_options(cfg.clone(), read_only, max_output_chars).await,
     }
 }

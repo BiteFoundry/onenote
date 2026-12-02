@@ -591,6 +591,26 @@ async fn doctor_reports_cache_identity() {
     let av: Value = serde_json::from_slice(&after.stdout).unwrap();
     assert_eq!(av["cache_identity"], "identity_map");
     assert!(av["db_file"].as_str().unwrap().contains("user-a"));
+    assert!(av["db_on_network_fs"].is_boolean());
+    assert!(av["db_open_error"].is_null());
+
+    let cache_file = data_dir.join("user-a").join("cache.db");
+    std::fs::remove_file(&cache_file).unwrap();
+    std::fs::create_dir(&cache_file).unwrap();
+    for args in [&["doctor", "--json"][..], &["doctor"][..]] {
+        let output = run_onenote(&base_url, &cfg_dir, &data_dir, Some("opaque-a"), args).await;
+        assert!(output.status.success());
+        if args.contains(&"--json") {
+            let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert!(report["db_open_error"]
+                .as_str()
+                .is_some_and(|error| !error.is_empty()));
+        } else {
+            let report = String::from_utf8(output.stdout).unwrap();
+            assert!(report.contains("Database error:"));
+            assert!(report.contains("Network FS:"));
+        }
+    }
 
     server.abort();
 }

@@ -12,7 +12,7 @@ mod tests;
 use anyhow::{bail, Result};
 use bitefoundry_mcp::{
     handle_json_line, run_stdio, BoxFuture, LazyMcpHandler, McpError, McpHandler, McpServerConfig,
-    McpToolDef, ToolCallOutput,
+    McpToolDef, ReadOnlyPolicy, ToolCallOutput,
 };
 use serde_json::Value;
 use tokio::sync::Mutex;
@@ -129,10 +129,24 @@ impl McpHandler for EagerRuntimeHandler {
 /// Uses [`LazyMcpHandler`] so protocol methods (`initialize`, `ping`, `tools/list`, notifications)
 /// and rejected calls never open SQLite, keyrings, or network connections.
 pub async fn run(config: AppConfig) -> Result<()> {
+    run_with_options(config, false, None).await
+}
+
+pub(crate) async fn run_with_options(
+    config: AppConfig,
+    read_only: bool,
+    max_output_chars: Option<usize>,
+) -> Result<()> {
+    let mut server = server_config()
+        .with_read_only(read_only)
+        .with_read_only_policy(ReadOnlyPolicy::HideFromListAndReject);
+    if let Some(max_output_chars) = max_output_chars {
+        server = server.with_max_output_chars(max_output_chars);
+    }
     let handler = LazyMcpHandler::new(tool_defs(), move || {
         Ok(LazyRuntimeHandler::new(config.clone()))
     });
-    run_stdio(server_config(), handler).await?;
+    run_stdio(server, handler).await?;
     Ok(())
 }
 

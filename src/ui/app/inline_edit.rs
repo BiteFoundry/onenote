@@ -298,7 +298,13 @@ impl AppState {
         };
         if !ed.dirty {
             if close_after {
-                ui.inline_editor = None;
+                if let Some(ed) = ui.inline_editor.take().filter(|ed| ed.saving) {
+                    self.save_draft(
+                        format!("inline:{}", ed.page_key),
+                        ed.page_title,
+                        ed.composer.text().to_string(),
+                    );
+                }
             }
             return;
         }
@@ -325,6 +331,7 @@ impl AppState {
         ed.mark_syncing();
         if close_after {
             ui.inline_editor = None;
+            self.save_draft(draft_key.clone(), page_title.clone(), edited_md.clone());
         }
 
         // Apply 0ms optimistic local preview immediately so exiting or saving feels instant.

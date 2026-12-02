@@ -293,34 +293,7 @@ fn next_ui_deadline_returns_none_when_idle_and_earliest_when_active() {
     ui.tasks.finish(task_id);
     assert_eq!(next_ui_deadline(&app, &ui, now), None);
 
-    let detail = crate::models::OnenotePageDetail {
-        summary: crate::models::OnenotePageSummary {
-            page_key: "me|p1".to_string(),
-            id: "p1".to_string(),
-            scope: crate::models::OnenoteScope::Me,
-            section_id: "s1".to_string(),
-            section_name: None,
-            notebook_id: None,
-            notebook_name: None,
-            title: "Draft".to_string(),
-            level: 0,
-            order: 0,
-            created_at: None,
-            last_modified_at: None,
-            content_url: None,
-            web_url: None,
-            preview_text: None,
-            has_todo: false,
-        },
-        raw_xhtml: String::new(),
-        body_markdown: "hello".to_string(),
-        body_plain: "hello".to_string(),
-        blocks: Vec::new(),
-        resources: Vec::new(),
-        primary_div_id: None,
-        synced_at: None,
-    };
-    let mut editor = crate::ui::inline_editor::OnenoteInlineEditor::open_for_page(&detail, None);
+    let mut editor = inline_editor_fixture();
     editor.dirty = true;
     editor.dirty_since = Some(now);
     let autosave_at =
@@ -365,6 +338,100 @@ fn next_ui_deadline_returns_none_when_idle_and_earliest_when_active() {
     );
     ui.leader = None;
     assert_eq!(next_ui_deadline(&app, &ui, now), None);
+}
+
+fn inline_editor_fixture() -> crate::ui::inline_editor::OnenoteInlineEditor {
+    let detail = crate::models::OnenotePageDetail {
+        summary: crate::models::OnenotePageSummary {
+            page_key: "me|p1".to_string(),
+            id: "p1".to_string(),
+            scope: crate::models::OnenoteScope::Me,
+            section_id: "s1".to_string(),
+            section_name: None,
+            notebook_id: None,
+            notebook_name: None,
+            title: "Draft".to_string(),
+            level: 0,
+            order: 0,
+            created_at: None,
+            last_modified_at: None,
+            content_url: None,
+            web_url: None,
+            preview_text: None,
+            has_todo: false,
+        },
+        raw_xhtml: String::new(),
+        body_markdown: "hello".to_string(),
+        body_plain: "hello".to_string(),
+        blocks: Vec::new(),
+        resources: Vec::new(),
+        primary_div_id: None,
+        synced_at: None,
+    };
+    crate::ui::inline_editor::OnenoteInlineEditor::open_for_page(&detail, None)
+}
+
+#[test]
+fn inline_autosave_waits_until_an_overlay_closes() {
+    let (mut app, mut ui) = make_tui_test_state();
+    let now = Instant::now();
+    let mut editor = inline_editor_fixture();
+    editor.dirty = true;
+    editor.dirty_since = Some(now - Duration::from_secs(10));
+    ui.inline_editor = Some(editor);
+    ui.overlays.push(Overlay::confirm("Keep editing?", None));
+    let mut state = EventLoopState {
+        dirty: false,
+        pending_cell_px_refresh: false,
+        last_activity_sent: None,
+    };
+    assert_eq!(next_ui_deadline(&app, &ui, now), None);
+    handle_loop_tick(&mut app, &mut ui, &mut state, &mut None);
+    assert!(!state.dirty);
+    assert!(ui.inline_editor.as_ref().unwrap().dirty);
+
+    ui.overlays.pop();
+    assert!(next_ui_deadline(&app, &ui, now).is_some_and(|deadline| deadline <= now));
+    handle_loop_tick(&mut app, &mut ui, &mut state, &mut None);
+    assert!(state.dirty);
+    assert!(!ui.inline_editor.as_ref().unwrap().dirty);
+}
+
+#[test]
+fn quitting_keeps_in_flight_inline_edits_on_disk() {
+    use crate::config::{DraftStore, EnvVarGuard, TEST_ENV_LOCK};
+
+    let _lock = TEST_ENV_LOCK.blocking_lock();
+    let dir = tempfile::tempdir().unwrap();
+    let _env = EnvVarGuard::set(&[("ONENOTE_CONFIG_DIR", dir.path().to_str())]);
+    let (mut app, mut ui) = make_tui_test_state();
+    let mut editor = inline_editor_fixture();
+    editor.composer.load_text("Edit still syncing");
+    editor.mark_syncing();
+    ui.inline_editor = Some(editor);
+
+    assert!(!action::dispatch(Action::QuitConfirm, &mut app, &mut ui));
+    let Some(Overlay::Confirm(dialog)) = ui.overlays.last() else {
+        panic!("expected quit confirmation");
+    };
+    assert!(dialog.spec.summary.contains("Unsaved edits"));
+    assert!(action::dispatch(Action::Activate, &mut app, &mut ui));
+    save_exit_drafts(&mut app, &ui);
+
+    let drafts = DraftStore::load_from(&dir.path().join("drafts.json")).unwrap();
+    assert_eq!(
+        drafts.get_note("inline:me|p1").unwrap().body,
+        "Edit still syncing"
+    );
+
+    app.clear_draft("inline:me|p1");
+    app.flush_inline_editor(&mut ui, true);
+    assert!(ui.inline_editor.is_none());
+    let drafts = DraftStore::load_from(&dir.path().join("drafts.json")).unwrap();
+    assert_eq!(
+        drafts.get_note("inline:me|p1").unwrap().body,
+        "Edit still syncing"
+    );
 }
 
 #[test]

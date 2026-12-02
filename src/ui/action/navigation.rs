@@ -96,13 +96,10 @@ fn dispatch_activate(app: &mut AppState, ui: &mut UiState) -> bool {
             if let Some(pk) = app.active_page_key.clone() {
                 app.request_page_detail(pk);
             }
-            if app.active_page_detail().is_some() {
-                app.open_inline_editor(ui, None);
-            }
             false
         }
         Focus::Canvas => {
-            // Activate on a todo block toggles it; on an image block opens image preview; otherwise edits inline
+            // Activate toggles todos and opens embedded resources.
             if let Some(detail) = app.active_page_detail() {
                 if let Some(blk) = detail.blocks.get(ui.onenote_selected_block) {
                     if blk.tag.as_ref().is_some_and(|t| t.is_todo()) {
@@ -129,7 +126,6 @@ fn dispatch_activate(app: &mut AppState, ui: &mut UiState) -> bool {
                     }
                 }
             }
-            app.open_inline_editor(ui, Some(ui.onenote_selected_block));
             false
         }
         Focus::Overlay => false,

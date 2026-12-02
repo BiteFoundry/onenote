@@ -288,21 +288,28 @@ fn draw_status_bar(
         crate::config::DensityMode::Cozy => " [Cozy]",
         crate::config::DensityMode::Compact => " [Cmpct]",
     };
+    let wide = area.width >= 90;
     let mut right_buttons: Vec<(&str, ButtonId)> = Vec::with_capacity(8);
-    if ui.zoomed_pane.is_some() {
-        right_buttons.push((" [z] Unzoom", ButtonId::ZoomToggle));
+    if wide {
+        if ui.zoomed_pane.is_some() {
+            right_buttons.push((" [z] Unzoom", ButtonId::ZoomToggle));
+        }
+        if !ui.hover.capture_enabled {
+            right_buttons.push((" [Mouse: OFF]", ButtonId::MouseCaptureToggle));
+        }
     }
-    if !ui.hover.capture_enabled {
-        right_buttons.push((" [Mouse: OFF]", ButtonId::MouseCaptureToggle));
+    if area.width >= 70 {
+        right_buttons.push((" [r Sync]", ButtonId::Refresh));
+        if wide {
+            right_buttons.push((density_label, ButtonId::DensityToggle));
+        }
+        right_buttons.push((" [/ Search]", ButtonId::Search));
     }
-    right_buttons.extend_from_slice(&[
-        (" [r Sync]", ButtonId::Refresh),
-        (density_label, ButtonId::DensityToggle),
-        (" [/ Search]", ButtonId::Search),
-        (" [Ctrl+P]", ButtonId::CommandPalette),
-        (" [Ctrl+,]", ButtonId::Settings),
-        (" [? Help] ", ButtonId::Help),
-    ]);
+    if wide {
+        right_buttons.push((" [Ctrl+P]", ButtonId::CommandPalette));
+    }
+    right_buttons
+        .extend_from_slice(&[(" [,]", ButtonId::Settings), (" [? Help] ", ButtonId::Help)]);
     let right_total: u16 = right_buttons.iter().map(|(l, _)| l.len() as u16).sum();
     let left_w = area.width.saturating_sub(right_total);
 

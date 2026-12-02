@@ -54,8 +54,18 @@ impl OnenoteInlineEditor {
             EditorMode::LivePreview => (" [Live] ", theme.accent_soft),
             EditorMode::Source => (" [Src] ", theme.warning),
         };
-        let save_btn = " [Ctrl+S Save] ";
+        let mode_pill = if area.width >= 70 { mode_pill } else { "" };
+        let save_btn = if area.width >= 90 {
+            " [Ctrl+S Save] "
+        } else {
+            ""
+        };
         let done_btn = " [✓ Esc Done] ";
+        let key_hints = if area.width >= 90 {
+            " · Ctrl+M Mode · Ctrl+E $EDITOR"
+        } else {
+            ""
+        };
         let right_w = (UnicodeWidthStr::width(mode_pill)
             + UnicodeWidthStr::width(save_btn)
             + UnicodeWidthStr::width(done_btn)) as u16;
@@ -78,7 +88,7 @@ impl OnenoteInlineEditor {
                     .add_modifier(Modifier::BOLD),
             ),
             Span::styled(
-                format!(" · Ln {ln}, Col {col} · Ctrl+M Mode · Ctrl+E $EDITOR "),
+                format!(" · Ln {ln}, Col {col}{key_hints} "),
                 Style::default().bg(bg).fg(theme.fg_muted),
             ),
         ]);

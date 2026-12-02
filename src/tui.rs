@@ -52,18 +52,21 @@ fn has_active_spinner(app: &AppState, ui: &UiState) -> bool {
     ui.poll_retrying || app.syncing || ui.tasks.first_running().is_some()
 }
 
-fn next_ui_deadline(app: &AppState, ui: &UiState, now: Instant) -> Option<Instant> {
-    let autosave = ui
-        .inline_editor
+fn inline_autosave_deadline(ui: &UiState) -> Option<Instant> {
+    ui.inline_editor
         .as_ref()
-        .and_then(|ed| ed.next_autosave_deadline());
+        .filter(|_| ui.overlays.is_empty())
+        .and_then(|ed| ed.next_autosave_deadline())
+}
+
+fn next_ui_deadline(app: &AppState, ui: &UiState, now: Instant) -> Option<Instant> {
     next_loop_deadline(
         has_active_spinner(app, ui),
         SPINNER_TICK_INTERVAL,
         ui.toasts.next_expiry(),
         ui.leader.map(|l| l.expiry(WHICH_KEY_TIMEOUT)),
         None,
-        autosave,
+        inline_autosave_deadline(ui),
         now,
     )
 }
@@ -169,9 +172,7 @@ fn compute_wake_deadline(
                 ui.toasts.next_expiry(),
                 ui.leader.map(|l| l.expiry(WHICH_KEY_TIMEOUT)),
                 None,
-                ui.inline_editor
-                    .as_ref()
-                    .and_then(|ed| ed.next_autosave_deadline()),
+                inline_autosave_deadline(ui),
                 now,
             ),
         ),
@@ -198,11 +199,7 @@ fn handle_loop_tick(
         ui.leader = None;
         loop_state.dirty = true;
     }
-    if ui
-        .inline_editor
-        .as_ref()
-        .is_some_and(|ed| ed.should_autosave(tick_now))
-    {
+    if inline_autosave_deadline(ui).is_some_and(|deadline| deadline <= tick_now) {
         app.flush_inline_editor(ui, false);
         loop_state.dirty = true;
     }
@@ -323,14 +320,17 @@ fn save_exit_drafts(app: &mut AppState, ui: &UiState) {
         if let Some((key, entry)) = form.draft_entry_snapshot() {
             app.save_draft_entry(key, entry);
         }
-    } else if let Some(ed) = ui.inline_editor.as_ref() {
-        if ed.dirty {
-            app.save_draft(
-                format!("inline:{}", ed.page_key),
-                ed.page_title.clone(),
-                ed.composer.text().to_string(),
-            );
-        }
+    }
+    if let Some(ed) = ui
+        .inline_editor
+        .as_ref()
+        .filter(|ed| ed.has_unsaved_edits())
+    {
+        app.save_draft(
+            format!("inline:{}", ed.page_key),
+            ed.page_title.clone(),
+            ed.composer.text().to_string(),
+        );
     }
 }
 

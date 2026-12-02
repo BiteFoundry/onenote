@@ -100,6 +100,39 @@ fn make_ui_test_harness() -> (AppState, UiState, mpsc::UnboundedReceiver<SyncCom
 }
 
 #[test]
+fn enter_browses_pages_and_plain_blocks_until_edit_is_explicit() {
+    use crate::ui::app::NarrowPane;
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    let (mut app, mut ui, _) = make_ui_test_harness();
+    let summary = app.pages[0].clone();
+    let detail = crate::parser::parse_onenote_page_xhtml(summary, "<p>Read this note</p>");
+    app.page_details
+        .insert(detail.summary.page_key.clone(), detail);
+    ui.focus = Focus::Pages;
+
+    let enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
+    for focus in [Focus::Pages, Focus::Canvas] {
+        let action = crate::ui::event::key_to_action(enter, focus, &ui.keymap, false).unwrap();
+        dispatch(action, &mut app, &mut ui);
+        assert_eq!(ui.focus, Focus::Canvas);
+        assert_eq!(ui.narrow_pane, NarrowPane::Canvas);
+        assert!(ui.inline_editor.is_none());
+    }
+    for key in ['e', 'i'] {
+        let action = crate::ui::event::key_to_action(
+            KeyEvent::new(KeyCode::Char(key), KeyModifiers::NONE),
+            Focus::Canvas,
+            &ui.keymap,
+            false,
+        )
+        .unwrap();
+        dispatch(action, &mut app, &mut ui);
+        assert!(ui.inline_editor.take().is_some());
+    }
+}
+
+#[test]
 fn test_all_header_toolbar_and_status_buttons_register_and_dispatch_clicks() {
     let (mut app, mut ui, mut nudge_rx) = make_ui_test_harness();
     let mut terminal = Terminal::new(TestBackend::new(120, 34)).unwrap();

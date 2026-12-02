@@ -102,7 +102,7 @@ impl ContextMenu {
                 MenuItem::new("Refresh All", Some("Ctrl+R"), Action::RefreshAll),
                 MenuItem::new(
                     "Settings",
-                    Some("Ctrl+,"),
+                    Some(","),
                     Action::OpenOverlay(OverlayKind::Settings),
                 ),
             ],

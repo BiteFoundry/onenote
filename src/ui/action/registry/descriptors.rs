@@ -514,7 +514,7 @@ pub const ONENOTE_ACTION_DESCRIPTORS: &[ActionDescriptor<OnenoteActionId, Onenot
     },
     ActionDescriptor {
         id: OnenoteActionId::OpenSettings,
-        keys: &["Ctrl+,"],
+        keys: &[",", "Ctrl+,"],
         leader: None,
         chord: None,
         label: "Settings",

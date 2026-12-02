@@ -747,6 +747,38 @@ fn regression_onenote_bug_01_widens_anchor_in_node_and_refuses_ambiguous_div_fal
 }
 
 #[test]
+fn unclosed_comment_or_cdata_does_not_swallow_following_paragraphs() {
+    for marker in ["<!--", "<![CDATA["] {
+        let xhtml = format!("<body><p>Before</p>{marker}<p>Following paragraph</p></body>");
+        let detail = parse_onenote_page_xhtml(sample_summary("Recovery"), &xhtml);
+        assert_eq!(detail.body_markdown.trim(), "Before\n\nFollowing paragraph");
+    }
+}
+
+#[test]
+fn preserves_tables_in_semantic_containers_and_quotes() {
+    let xhtml = r#"<body><section><table><tr><td>Section cell</td></tr></table>
+        <blockquote><p>Quote text</p><div><table><tr><td>Quote cell</td></tr></table></div>
+        </blockquote></section></body>"#;
+    let detail = parse_onenote_page_xhtml(sample_summary("Tables"), xhtml);
+    assert!(matches!(
+        detail.blocks[0].kind,
+        OnenoteBlockKind::Table { .. }
+    ));
+    assert!(matches!(
+        detail.blocks[1].kind,
+        OnenoteBlockKind::Quote { .. }
+    ));
+    assert!(matches!(
+        detail.blocks[2].kind,
+        OnenoteBlockKind::Table { .. }
+    ));
+    assert_eq!(detail.blocks.len(), 3);
+    assert!(detail.body_markdown.contains("| Section cell |"));
+    assert!(detail.body_markdown.contains("| Quote cell |"));
+}
+
+#[test]
 fn regression_onenote_bug_05_cell_order_nested_table_and_li_child_todos() {
     let xhtml = r#"<html><body>
         <div id="div:1">
