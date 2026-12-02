@@ -47,6 +47,14 @@ impl GraphClient {
         timeout: Duration,
         follow_redirects: bool,
     ) -> Result<(reqwest::Response, ActiveRequest<'_>)> {
+        if use_bearer && !crate::graph::media::should_send_bearer(&self.config.graph_base_url, url)
+        {
+            let parsed = url::Url::parse(url).ok();
+            let host = parsed.as_ref().map_or(url, |u| {
+                &u[url::Position::BeforeHost..url::Position::AfterPort]
+            });
+            anyhow::bail!("Refusing to send Graph credentials to an unexpected host: {host}");
+        }
         let http = if follow_redirects {
             &self.http
         } else {

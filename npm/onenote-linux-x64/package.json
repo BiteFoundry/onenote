@@ -1,6 +1,6 @@
 {
   "name": "@bitefoundry/onenote-linux-x64",
-  "version": "0.6.5",
+  "version": "0.6.6",
   "description": "Prebuilt onenote binary for Linux x64",
   "repository": {
     "type": "git",
@@ -13,6 +13,9 @@
   ],
   "cpu": [
     "x64"
+  ],
+  "libc": [
+    "glibc"
   ],
   "files": [
     "bin"

@@ -134,7 +134,7 @@ Qualitatively, `onenote` eliminates the Chromium/Electron webview and heavy desk
 - **Supply-chain & CI hardening**:
   - Release binaries are built with `cargo auditable` (Linux targets compiled against GLIBC 2.28 via `cargo-zigbuild`) and published with `SHA256SUMS.txt`, GitHub SLSA Build Provenance (`actions/attest-build-provenance`), and npm `--provenance`.
   - Dependencies are audited with `cargo deny` (`.github/workflows/audit.yml`) and pruned with `cargo machete` (`.github/workflows/ci.yml`).
-  - All GitHub Actions are pinned to 40-character commit SHAs with minimal `permissions`, enforced by `actionlint`, `pinact`, and `zizmor` (`persona: "pedantic"`) in `.github/workflows/workflow-security.yml`.
+  - All GitHub Actions are pinned to 40-character commit SHAs with minimal `permissions`, enforced by `actionlint`, `pinact`, and `zizmor` (`persona: "pedantic"`) in `.github/workflows/audit.yml`.
 
 ---
 

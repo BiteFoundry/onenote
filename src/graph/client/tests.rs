@@ -539,3 +539,74 @@ async fn gateway_errors_are_not_replayed_for_post_and_patch() {
 
     server.abort();
 }
+
+#[tokio::test]
+async fn foreign_next_link_is_refused_before_sending_credentials() {
+    use axum::{routing::get, Json, Router};
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+
+    // A host on a different port that must never see the bearer token.
+    let foreign_hits = Arc::new(AtomicUsize::new(0));
+    let foreign_counter = foreign_hits.clone();
+    let foreign = Router::new().fallback(move || {
+        let counter = foreign_counter.clone();
+        async move {
+            counter.fetch_add(1, Ordering::SeqCst);
+            Json(serde_json::json!({ "value": [] }))
+        }
+    });
+    let foreign_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let foreign_addr = foreign_listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(foreign_listener, foreign).await;
+    });
+
+    let next_link = format!("http://{foreign_addr}/v1.0/me/onenote/notebooks?page=2");
+    let graph = Router::new().route(
+        "/v1.0/me/onenote/notebooks",
+        get(move || {
+            let next_link = next_link.clone();
+            async move {
+                Json(serde_json::json!({
+                    "value": [{ "id": "nb-1", "displayName": "One" }],
+                    "@odata.nextLink": next_link,
+                }))
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, graph).await;
+    });
+
+    let cfg = AppConfig {
+        graph_base_url: format!("http://{addr}/v1.0"),
+        ..AppConfig::default()
+    };
+    let tok = crate::auth::StoredTokens {
+        access_token: "secret-token".into(),
+        refresh_token: None,
+        expires_at: chrono::Utc::now().timestamp() + 3600,
+        client_id: "cid".into(),
+        tenant_id: "tid".into(),
+        user_id: Some("u-1".into()),
+        user_display_name: None,
+        user_email: None,
+        auth_mode: "access_token".into(),
+    };
+    let client = GraphClient::new(cfg.clone(), AuthManager::from_tokens(cfg, tok)).unwrap();
+
+    let err = client
+        .list_onenote_notebooks(&crate::models::OnenoteScope::Me)
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{err:#}").contains("Refusing to send Graph credentials"),
+        "unexpected error: {err:#}"
+    );
+    assert_eq!(foreign_hits.load(Ordering::SeqCst), 0);
+}
