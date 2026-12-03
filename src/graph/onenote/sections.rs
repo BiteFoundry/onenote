@@ -43,6 +43,7 @@ impl GraphClient {
     ) -> Result<(Vec<OnenoteSection>, bool)> {
         let nb_clean = notebook_id
             .map(clean_raw_onenote_id)
+            .transpose()?
             .filter(|s| !s.is_empty());
         match nb_clean.as_deref() {
             Some(nb_id) => {
@@ -312,7 +313,7 @@ impl GraphClient {
         notebook_id: &str,
         display_name: &str,
     ) -> Result<OnenoteSection> {
-        let nb_id = clean_raw_onenote_id(notebook_id);
+        let nb_id = clean_raw_onenote_id(notebook_id)?;
         if nb_id.is_empty() {
             bail!("OneNote notebook ID is required.");
         }
@@ -322,7 +323,7 @@ impl GraphClient {
         }
         let path = format!(
             "{}/notebooks/{}/sections",
-            scope.graph_base_path(),
+            scope.graph_base_path()?,
             urlencoding::encode(&nb_id)
         );
         let raw: GraphOnenoteSection = self
@@ -348,7 +349,7 @@ impl GraphClient {
         }
         let path = format!(
             "{}/sections/{}",
-            scope.graph_base_path(),
+            scope.graph_base_path()?,
             urlencoding::encode(id)
         );
         let expand_path = format!("{path}?$expand=parentNotebook,parentSectionGroup");

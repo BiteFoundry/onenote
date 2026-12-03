@@ -10,6 +10,15 @@ use super::runtime::*;
 use super::*;
 
 #[test]
+fn create_notebook_rejects_invalid_shared_scopes_at_parse_time() {
+    for (flag, value) in [("--group", "../me/messages#"), ("--site", "a/b?foo=1")] {
+        let err =
+            Cli::try_parse_from(["onenote", "create-notebook", "Notes", flag, value]).unwrap_err();
+        assert!(err.to_string().contains("Invalid OneNote scope ID"));
+    }
+}
+
+#[test]
 fn parses_default_tui_and_core_onenote_commands() {
     let cli = Cli::try_parse_from(["onenote"]).unwrap();
     assert!(cli.command.is_none());

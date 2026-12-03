@@ -327,7 +327,7 @@ fn save_exit_drafts(app: &mut AppState, ui: &UiState) {
         .filter(|ed| ed.has_unsaved_edits())
     {
         app.save_draft(
-            format!("inline:{}", ed.page_key),
+            ed.draft_key(),
             ed.page_title.clone(),
             ed.composer.text().to_string(),
         );

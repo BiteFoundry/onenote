@@ -87,10 +87,15 @@ impl AppState {
     pub fn clear_drafts_for_page(&mut self, page_key: &str) {
         let append_key = format!("append:{page_key}");
         let edit_prefix = format!("edit:{page_key}:");
+        let legacy_inline = format!("inline:{page_key}");
+        let inline_prefix = format!("inline:{}:", urlencoding::encode(page_key));
         let before = self.drafts.notes.len();
-        self.drafts
-            .notes
-            .retain(|k, _| k != &append_key && !k.starts_with(&edit_prefix));
+        self.drafts.notes.retain(|k, _| {
+            k != &append_key
+                && !k.starts_with(&edit_prefix)
+                && k != &legacy_inline
+                && !k.starts_with(&inline_prefix)
+        });
         if self.drafts.notes.len() != before {
             let _ = self.drafts.save();
         }
@@ -103,6 +108,7 @@ impl AppState {
                 title,
                 body,
                 base_content: None,
+                ..Default::default()
             },
         );
     }

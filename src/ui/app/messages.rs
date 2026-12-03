@@ -159,6 +159,27 @@ impl AppState {
                 ui.tasks.finish(task_id);
                 ui.error(error);
             }
+            UiMsg::FormWriteFailed {
+                task_id,
+                draft_key,
+                draft,
+                error,
+                rollback_detail,
+            } => {
+                ui.tasks.finish(task_id);
+                if let Some(prev) = rollback_detail {
+                    self.page_details
+                        .insert(prev.summary.page_key.clone(), *prev);
+                    self.bump_canvas_gen();
+                }
+                self.drafts.set_note(draft_key, draft);
+                match self.drafts.save() {
+                    Ok(()) => ui.error(format!("{error}. Draft preserved.")),
+                    Err(err) => ui.error(format!(
+                        "{error}. Draft available in this session. Saving it to disk failed: {err}"
+                    )),
+                }
+            }
             UiMsg::MutationFailed {
                 task_id,
                 page_key,
@@ -170,9 +191,10 @@ impl AppState {
             UiMsg::InlineSaved {
                 task_id,
                 detail,
-                cleared_draft_key,
+                draft_key,
+                submitted,
             } => {
-                self.handle_inline_saved(ui, task_id, *detail, cleared_draft_key);
+                self.handle_inline_saved(ui, task_id, *detail, &draft_key, &submitted);
             }
             UiMsg::InlineConflict {
                 task_id,
@@ -502,7 +524,8 @@ impl AppState {
         ui: &mut UiState,
         task_id: u64,
         detail: OnenotePageDetail,
-        cleared_draft_key: Option<String>,
+        draft_key: &str,
+        submitted: &str,
     ) {
         ui.tasks.finish(task_id);
         let pk = detail.summary.page_key.clone();
@@ -510,11 +533,15 @@ impl AppState {
         let epoch = self.storage.record_page_mutated(&pk);
         self.locally_mutated_pages.insert(pk.clone(), epoch);
         self.locally_deleted_pages.remove(&pk);
-        if let Some(key) = cleared_draft_key {
-            self.clear_draft(&key);
+        if self
+            .drafts
+            .get_note(draft_key)
+            .is_some_and(|entry| entry.body == submitted)
+        {
+            self.clear_draft(draft_key);
         }
         if let Some(ref mut ed) = ui.inline_editor {
-            if ed.page_key == pk {
+            if ed.draft_key() == draft_key {
                 let new_base = match &ed.target {
                     crate::ui::inline_editor::InlineEditTarget::PageBody { .. } => Some(new_md),
                     crate::ui::inline_editor::InlineEditTarget::Block { element_id, .. } => {
@@ -522,7 +549,16 @@ impl AppState {
                             .map(parser::block_baseline_content)
                     }
                     crate::ui::inline_editor::InlineEditTarget::Append => {
-                        ed.composer.clear();
+                        if !ed.dirty {
+                            ed.composer.clear();
+                        } else if let Some(remaining) = ed
+                            .composer
+                            .text()
+                            .strip_prefix(submitted)
+                            .map(str::to_owned)
+                        {
+                            ed.composer.load_text(&remaining);
+                        }
                         None
                     }
                 };

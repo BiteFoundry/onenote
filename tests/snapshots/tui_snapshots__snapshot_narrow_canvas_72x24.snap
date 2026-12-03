@@ -6,7 +6,7 @@ expression: rendered
 ┌ 📓  Acme Engineering › Architecture ──────────────────────────────────┐
 │[ ▌Architecture ] [ ▌Release Ops ] [ ▌Sprint 42 ] › [+Section S]      │
 │[+Pg n][Add a][Edit e][Todo x][Url u][Href h][Img v][H: HTML][Att A]  │
-│[◀ K] 📄  1/5: Q4 Architecture RFC [J ▶]                               │
+│[◀] 📄  1/5: Q4 Architecture RFC [▶]                                   │
 │ Q4 Architecture RFC                                                  │
 │ Acme Engineering › Architecture · Updated 2026-11-19 16:40 · 7 bloc… │
 │ ──────────────────────────────────────────────────────────────────── │

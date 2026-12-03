@@ -78,8 +78,10 @@ pub async fn execute_copy_or_move_page(
     };
 
     // Best-effort local cache hydration for the newly created destination page.
-    if let Some(ref new_id) = outcome.new_page_id {
-        let (dest_scope, _) = split_onenote_entity_key(dest_section_key);
+    if let (Some(new_id), Ok((dest_scope, _))) = (
+        &outcome.new_page_id,
+        split_onenote_entity_key(dest_section_key),
+    ) {
         if let Ok(summary) = graph
             .get_onenote_page_summary(&dest_scope, new_id, None)
             .await
@@ -140,11 +142,15 @@ impl AppState {
     }
 
     pub fn spawn_create_section(&mut self, notebook_key: String, name: String, ui: &mut UiState) {
+        let Ok((scope, nb_id)) = split_onenote_entity_key(&notebook_key) else {
+            ui.error("Invalid OneNote scope ID");
+            return;
+        };
         let task_id = ui.tasks.start(format!("Creating section '{name}'"));
         let graph = self.graph.clone();
         let storage = self.storage.clone();
         let tx = self.ui_tx.clone();
-        let (scope, nb_id) = crate::models::split_onenote_entity_key(&notebook_key);
+
         tokio::spawn(async move {
             match graph.create_onenote_section(&scope, &nb_id, &name).await {
                 Ok(sec) => {
@@ -178,7 +184,7 @@ impl AppState {
         let graph = self.graph.clone();
         let storage = self.storage.clone();
         let tx = self.ui_tx.clone();
-        let (scope, sec_id) = crate::models::split_onenote_entity_key(&section_key);
+
         let outgoing = OutgoingOnenotePage {
             title,
             markdown_body,
@@ -186,7 +192,11 @@ impl AppState {
             level: (level > 0).then_some(level),
         };
         tokio::spawn(async move {
-            match graph.create_onenote_page(&scope, &sec_id, &outgoing).await {
+            let result = match split_onenote_entity_key(&section_key) {
+                Ok((scope, sec_id)) => graph.create_onenote_page(&scope, &sec_id, &outgoing).await,
+                Err(err) => Err(err),
+            };
+            match result {
                 Ok(page) => {
                     let _ = storage.upsert_onenote_pages(std::slice::from_ref(&page));
                     storage.record_page_created(&page.page_key);
@@ -203,9 +213,17 @@ impl AppState {
                     });
                 }
                 Err(err) => {
-                    let _ = tx.send(UiMsg::TaskFailed {
+                    let _ = tx.send(UiMsg::FormWriteFailed {
                         task_id,
+                        draft_key: format!("create:{section_key}"),
+                        draft: NoteDraftEntry {
+                            title: outgoing.title,
+                            body: outgoing.markdown_body,
+                            inline_images: outgoing.inline_images,
+                            ..Default::default()
+                        },
                         error: format!("Failed to create page: {err}"),
+                        rollback_detail: None,
                     });
                 }
             }
@@ -267,9 +285,14 @@ impl AppState {
                     });
                 }
                 Err(err) => {
-                    let _ = tx.send(UiMsg::MutationFailed {
+                    let _ = tx.send(UiMsg::FormWriteFailed {
                         task_id,
-                        page_key,
+                        draft_key: format!("append:{page_key}"),
+                        draft: NoteDraftEntry {
+                            body: markdown,
+                            inline_images,
+                            ..Default::default()
+                        },
                         error: format!("Failed to append content: {err}"),
                         rollback_detail: rollback_detail.map(Box::new),
                     });
@@ -323,15 +346,23 @@ impl AppState {
                                 title: String::new(),
                                 body: markdown,
                                 base_content: Some(base_content),
+                                ..Default::default()
                             },
                         )),
                         message: format!("{message} Local draft preserved."),
                     });
                 }
                 Err(err) => {
-                    let _ = tx.send(UiMsg::TaskFailed {
+                    let _ = tx.send(UiMsg::FormWriteFailed {
                         task_id,
+                        draft_key,
+                        draft: NoteDraftEntry {
+                            body: markdown,
+                            base_content: Some(base_content),
+                            ..Default::default()
+                        },
                         error: format!("Failed to update block: {err}"),
+                        rollback_detail: None,
                     });
                 }
             }
@@ -478,8 +509,14 @@ impl AppState {
             ui.warn("Already in section");
             return;
         }
-        let (src_scope, _) = split_onenote_entity_key(&page_key);
-        let (dest_scope, _) = split_onenote_entity_key(&dest_section_key);
+        let Ok((src_scope, _)) = split_onenote_entity_key(&page_key) else {
+            ui.error("Invalid OneNote scope ID");
+            return;
+        };
+        let Ok((dest_scope, _)) = split_onenote_entity_key(&dest_section_key) else {
+            ui.error("Invalid OneNote scope ID");
+            return;
+        };
         if matches!(src_scope, OnenoteScope::Site { .. })
             || matches!(dest_scope, OnenoteScope::Site { .. })
         {

@@ -21,9 +21,14 @@ pub(super) async fn create_notebook(
     args: &Args<'_>,
 ) -> Result<Value> {
     let nb_name = required_str(args, "name")?;
-    let group_id = args.optional_str("group_id")?;
-    let site_id = args.optional_str("site_id")?;
-    let scope = cli::build_onenote_scope_from_args(group_id.as_deref(), site_id.as_deref())?;
+    let scope_arg = |key| -> Result<Option<&str>> {
+        match args.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(id)) => Ok(Some(id.as_str())),
+            _ => bail!("'{key}' must be a string"),
+        }
+    };
+    let scope = cli::build_onenote_scope_from_args(scope_arg("group_id")?, scope_arg("site_id")?)?;
     let created = graph.create_onenote_notebook(&scope, &nb_name).await?;
     storage.upsert_onenote_notebooks(std::slice::from_ref(&created))?;
     Ok(json!({ "ok": true, "notebook": created }))

@@ -112,8 +112,9 @@ impl GraphClient {
     ) -> Result<Vec<OnenoteSectionGroup>> {
         let nb_clean = notebook_id
             .map(clean_raw_onenote_id)
+            .transpose()?
             .filter(|s| !s.is_empty());
-        let base = scope.graph_base_path();
+        let base = scope.graph_base_path()?;
         let mut next_url = Some(match nb_clean.as_deref() {
             Some(nb_id) => format!(
                 "{base}/notebooks/{}/sectionGroups?$top=100",
@@ -143,8 +144,9 @@ impl GraphClient {
     ) -> Result<Vec<OnenoteSection>> {
         let nb_clean = notebook_id
             .map(clean_raw_onenote_id)
+            .transpose()?
             .filter(|s| !s.is_empty());
-        let base = scope.graph_base_path();
+        let base = scope.graph_base_path()?;
         let mut next_url = Some(match nb_clean.as_deref() {
             Some(nb_id) => format!(
                 "{base}/notebooks/{}/sections?$top=100",
@@ -173,11 +175,11 @@ impl GraphClient {
         section_group_id: &str,
         fallback_notebook_id: Option<&str>,
     ) -> Result<Vec<OnenoteSection>> {
-        let sg_clean = clean_raw_onenote_id(section_group_id);
+        let sg_clean = clean_raw_onenote_id(section_group_id)?;
         if sg_clean.is_empty() {
             return Ok(Vec::new());
         }
-        let base = scope.graph_base_path();
+        let base = scope.graph_base_path()?;
         let mut next_url = Some(format!(
             "{base}/sectionGroups/{}/sections?$top=100",
             urlencoding::encode(&sg_clean)
@@ -207,11 +209,11 @@ impl GraphClient {
         section_group_id: &str,
         fallback_notebook_id: Option<&str>,
     ) -> Result<Vec<OnenoteSectionGroup>> {
-        let sg_clean = clean_raw_onenote_id(section_group_id);
+        let sg_clean = clean_raw_onenote_id(section_group_id)?;
         if sg_clean.is_empty() {
             return Ok(Vec::new());
         }
-        let base = scope.graph_base_path();
+        let base = scope.graph_base_path()?;
         let mut next_url = Some(format!(
             "{base}/sectionGroups/{}/sectionGroups?$top=100",
             urlencoding::encode(&sg_clean)

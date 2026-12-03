@@ -406,6 +406,7 @@ fn quitting_keeps_in_flight_inline_edits_on_disk() {
     let _env = EnvVarGuard::set(&[("ONENOTE_CONFIG_DIR", dir.path().to_str())]);
     let (mut app, mut ui) = make_tui_test_state();
     let mut editor = inline_editor_fixture();
+    let draft_key = editor.draft_key();
     editor.composer.load_text("Edit still syncing");
     editor.mark_syncing();
     ui.inline_editor = Some(editor);
@@ -420,16 +421,16 @@ fn quitting_keeps_in_flight_inline_edits_on_disk() {
 
     let drafts = DraftStore::load_from(&dir.path().join("drafts.json")).unwrap();
     assert_eq!(
-        drafts.get_note("inline:me|p1").unwrap().body,
+        drafts.get_note(&draft_key).unwrap().body,
         "Edit still syncing"
     );
 
-    app.clear_draft("inline:me|p1");
+    app.clear_draft(&draft_key);
     app.flush_inline_editor(&mut ui, true);
     assert!(ui.inline_editor.is_none());
     let drafts = DraftStore::load_from(&dir.path().join("drafts.json")).unwrap();
     assert_eq!(
-        drafts.get_note("inline:me|p1").unwrap().body,
+        drafts.get_note(&draft_key).unwrap().body,
         "Edit still syncing"
     );
 }

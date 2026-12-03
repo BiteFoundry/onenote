@@ -112,6 +112,9 @@ impl AttachmentsState {
                             row.resource_index,
                         ))
                     }
+                    Some(row) if row.is_image => OverlayOutcome::CloseAndDispatch(
+                        Action::OpenImagePreviewAt(row.resource_index),
+                    ),
                     Some(row) => OverlayOutcome::CloseAndDispatch(Action::DownloadResource(
                         row.resource_index,
                     )),

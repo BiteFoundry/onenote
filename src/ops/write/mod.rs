@@ -85,7 +85,7 @@ pub async fn rename_onenote_section_helper(
     name: &str,
 ) -> Result<OnenoteSection> {
     let trimmed = section_key.trim();
-    let (scope, id) = split_onenote_entity_key(trimmed);
+    let (scope, id) = split_onenote_entity_key(trimmed)?;
     let section = match graph.rename_onenote_section(&scope, &id, name).await {
         Ok(section) => section,
         Err(err) if crate::graph::onenote::is_not_found_error(&err) => {
@@ -182,7 +182,7 @@ pub async fn delete_onenote_page_helper(
     let (scope, raw_id, page_key) = match cached {
         Some(s) => (s.scope, s.id, s.page_key),
         None => {
-            let (s, id) = split_onenote_entity_key(q);
+            let (s, id) = split_onenote_entity_key(q)?;
             let key = s.make_entity_key(&id);
             (s, id, key)
         }

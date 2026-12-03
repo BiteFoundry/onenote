@@ -478,8 +478,8 @@ pub(super) fn draw_compact_page_bar(
     let prev_idx = (idx + total - 1) % total;
     let next_idx = (idx + 1) % total;
 
-    let prev_btn = if ascii { "[< K]" } else { "[◀ K]" };
-    let next_btn = if ascii { "[J >]" } else { "[J ▶]" };
+    let prev_btn = if ascii { "[<]" } else { "[◀]" };
+    let next_btn = if ascii { "[>]" } else { "[▶]" };
     let prev_w = UnicodeWidthStr::width(prev_btn) as u16;
     let next_w = UnicodeWidthStr::width(next_btn) as u16;
     let mid_budget = area.width.saturating_sub(prev_w + next_w + 2).max(6) as usize;

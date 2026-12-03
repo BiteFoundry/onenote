@@ -183,6 +183,7 @@ pub(super) fn try_dispatch(
                 if let Some(draft) = draft {
                     form.title = draft.title.clone();
                     form.body = draft.body.clone();
+                    form.pending_images = draft.inline_images.clone();
                 }
                 ui.overlays.push(Overlay::onenote_form(form));
             } else {
@@ -198,6 +199,7 @@ pub(super) fn try_dispatch(
                 );
                 if let Some(draft) = app.drafts.get_note(&format!("append:{}", summary.page_key)) {
                     form.body = draft.body.clone();
+                    form.pending_images = draft.inline_images.clone();
                 }
                 ui.overlays.push(Overlay::onenote_form(form));
             } else {

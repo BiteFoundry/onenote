@@ -133,13 +133,21 @@ impl GraphClient {
             };
             let status = resp.status();
 
-            if retry && status == StatusCode::UNAUTHORIZED && use_bearer && !unauthorized_retried {
+            if status == StatusCode::UNAUTHORIZED && use_bearer && !unauthorized_retried {
                 unauthorized_retried = true;
                 if let Some(failed_tok) = token_used.as_deref() {
                     if self.auth.is_refreshable().await {
                         drop(resp);
                         drop(request);
-                        self.auth.refresh_for_failed_token(failed_tok).await?;
+                        self.auth
+                            .refresh_for_failed_token(failed_tok)
+                            .await
+                            .map_err(|err| GraphApiError {
+                                status,
+                                method: method.to_string(),
+                                url: url.to_string(),
+                                detail: format!("401 Unauthorized. Token refresh failed: {err:#}"),
+                            })?;
                         continue;
                     } else if self.auth.refresh_for_failed_token(failed_tok).await.is_ok() {
                         continue;

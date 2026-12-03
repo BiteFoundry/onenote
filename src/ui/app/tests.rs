@@ -423,6 +423,7 @@ fn test_draft_reopen_canonical_keys_conflict_preservation_and_inactive_section_e
                     title: String::new(),
                     body: "Local unsent edit".to_string(),
                     base_content: Some("Alpha paragraph".to_string()),
+                    ..Default::default()
                 },
             )),
             message: "Conflict: block changed remotely.".to_string(),
@@ -672,6 +673,37 @@ async fn test_tui_spawn_edit_block_and_toggle_todo_preflight_conflict_and_succes
         .unwrap()
         .contains("Merged edit on top of Alice"));
     assert!(app.drafts.get_note("edit:me|page-1:p:{b1}").is_none());
+
+    // The mock has no create-page route. Recover the submitted form on Graph failure.
+    let image = crate::models::InlineImageUpload {
+        temp_id: "1".into(),
+        mime_type: "image/png".into(),
+        bytes: vec![1, 2, 3],
+        file_name: Some("draft.png".into()),
+    };
+    app.spawn_create_page(
+        "me|sec-1".into(),
+        "Recover me".into(),
+        "My content".into(),
+        vec![image.clone()],
+        0,
+        &mut ui,
+    );
+    let msg = ui_rx.recv().await.unwrap();
+    assert!(matches!(msg, UiMsg::FormWriteFailed { .. }));
+    app.handle_ui_msg(&mut ui, msg);
+    let draft = app.drafts.get_note("create:me|sec-1").unwrap();
+    assert_eq!(
+        (draft.title.as_str(), draft.body.as_str()),
+        ("Recover me", "My content")
+    );
+    assert_eq!(draft.inline_images, [image]);
+    assert!(ui
+        .toasts
+        .current()
+        .unwrap()
+        .message
+        .contains("Draft preserved"));
 
     srv.abort();
 }

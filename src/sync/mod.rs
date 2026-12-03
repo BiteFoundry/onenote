@@ -57,13 +57,13 @@ pub(super) fn section_pages_cursor_key(section_key: &str) -> String {
 pub(super) fn resolve_effective_scope(
     entity_key: &str,
     summary_hint: Option<&OnenotePageSummary>,
-) -> (OnenoteScope, String) {
-    let (parsed_scope, raw_id) = split_onenote_entity_key(entity_key);
+) -> anyhow::Result<(OnenoteScope, String)> {
+    let (parsed_scope, raw_id) = split_onenote_entity_key(entity_key)?;
     let scope = summary_hint
         .filter(|h| h.scope.scope_key() == parsed_scope.scope_key())
         .map(|h| h.scope.clone())
         .unwrap_or(parsed_scope);
-    (scope, raw_id)
+    Ok((scope, raw_id))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

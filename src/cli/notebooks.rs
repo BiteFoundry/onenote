@@ -106,8 +106,8 @@ pub(super) async fn cmd_create_notebook(
     site: Option<&str>,
     json_out: bool,
 ) -> Result<()> {
-    let (_auth, graph, storage) = open_runtime(cfg, true).await?;
     let scope = build_onenote_scope_from_args(group, site)?;
+    let (_auth, graph, storage) = open_runtime(cfg, true).await?;
     let created = graph.create_onenote_notebook(&scope, name.trim()).await?;
     storage.upsert_onenote_notebooks(std::slice::from_ref(&created))?;
     nudge_live_daemon(cfg, &graph, sync::SyncCommand::RefreshHierarchy).await;

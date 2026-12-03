@@ -91,7 +91,7 @@ pub enum HitTarget {
     OnenoteSectionOverflow(usize),
     /// A page row in the OneNote wide page list (draggable to section tabs).
     OnenotePageItem(usize),
-    /// A narrow-mode compact page bar step button (`[◀ K]` / `[J ▶]`, never draggable).
+    /// A narrow-mode compact page bar step button (`[◀]` / `[▶]`, never draggable).
     OnenotePageStep(usize),
     /// A content block in the OneNote page reader canvas.
     OnenoteBlock(usize),

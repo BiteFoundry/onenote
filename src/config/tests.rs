@@ -198,6 +198,7 @@ fn test_write_atomic_and_draft_store_roundtrip() {
             title: "Sprint Notes".to_string(),
             body: "# Agenda\n- [ ] Ship v0.1.0".to_string(),
             base_content: None,
+            ..Default::default()
         },
     );
     store.set_text("quick", "Note");

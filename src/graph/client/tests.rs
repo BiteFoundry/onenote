@@ -68,6 +68,8 @@ async fn test_graph_resilience_401_429_and_batch_chunking() {
     };
     use tempfile::tempdir;
 
+    let copy_calls = Arc::new(AtomicUsize::new(0));
+    let copy_hits = copy_calls.clone();
     let throttle_calls = Arc::new(AtomicUsize::new(0));
     let throttle_clone = throttle_calls.clone();
     let batch_calls = Arc::new(AtomicUsize::new(0));
@@ -109,6 +111,21 @@ async fn test_graph_resilience_401_429_and_batch_chunking() {
                             "error": { "code": "InvalidAuthenticationToken", "message": "expired" }
                         })),
                     )
+                }
+            }),
+        )
+        .route(
+            "/v1.0/me/onenote/pages/p/copyToSection",
+            post(move |headers: HeaderMap| {
+                let call = copy_hits.fetch_add(1, Ordering::SeqCst);
+                async move {
+                    if call == 0 {
+                        assert_eq!(headers["authorization"], "Bearer stale-token");
+                        StatusCode::UNAUTHORIZED
+                    } else {
+                        assert_eq!(headers["authorization"], "Bearer fresh-token");
+                        StatusCode::ACCEPTED
+                    }
                 }
             }),
         )
@@ -182,6 +199,17 @@ async fn test_graph_resilience_401_429_and_batch_chunking() {
         user_email: None,
         auth_mode: "pkce".into(),
     };
+    let copy_auth = AuthManager::from_tokens(cfg.clone(), tok.clone())
+        .with_token_path(dir.path().join("copy-creds.json"));
+    let copy_client = GraphClient::new(cfg.clone(), copy_auth).unwrap();
+    copy_client
+        .start_operation(
+            "/me/onenote/pages/p/copyToSection",
+            serde_json::json!({"id":"target"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(copy_calls.load(Ordering::SeqCst), 2);
     let auth =
         AuthManager::from_tokens(cfg.clone(), tok).with_token_path(dir.path().join("creds.json"));
     let client = GraphClient::new(cfg, auth).unwrap();

@@ -220,7 +220,7 @@ fn push_link(
     raw_url: &str,
 ) {
     let url = clean_url(raw_url);
-    if !is_openable_url(&url) {
+    if !bitefoundry_runtime::is_openable_url(&url) {
         return;
     }
     let clean_label = raw_label.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -247,19 +247,13 @@ fn clean_url(raw: &str) -> String {
         .to_string()
 }
 
-fn is_openable_url(url: &str) -> bool {
-    let lower = url.to_ascii_lowercase();
-    (lower.starts_with("https://") || lower.starts_with("http://") || lower.starts_with("mailto:"))
-        && url.len() > 8
-}
-
 fn find_bare_urls(text: &str) -> Vec<String> {
     let mut urls = Vec::new();
     for token in text.split_whitespace() {
         let trimmed = token.trim_matches(|c| matches!(c, '(' | '<' | '[' | '"' | '\''));
         if trimmed.starts_with("https://") || trimmed.starts_with("http://") {
             let cleaned = clean_url(trimmed);
-            if is_openable_url(&cleaned) {
+            if bitefoundry_runtime::is_openable_url(&cleaned) {
                 urls.push(cleaned);
             }
         }

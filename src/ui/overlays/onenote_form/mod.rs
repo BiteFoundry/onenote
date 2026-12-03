@@ -255,7 +255,10 @@ impl OnenoteFormOverlay {
         let key = self.canonical_draft_key()?;
         match &self.mode {
             OnenoteFormMode::CreatePage { .. } => {
-                if self.title.trim().is_empty() && self.body.trim().is_empty() {
+                if self.title.trim().is_empty()
+                    && self.body.trim().is_empty()
+                    && self.pending_images.is_empty()
+                {
                     None
                 } else {
                     Some((
@@ -264,12 +267,13 @@ impl OnenoteFormOverlay {
                             title: self.title.clone(),
                             body: self.body.clone(),
                             base_content: None,
+                            inline_images: self.pending_images.clone(),
                         },
                     ))
                 }
             }
             OnenoteFormMode::AppendMarkdown { .. } => {
-                if self.body.trim().is_empty() {
+                if self.body.trim().is_empty() && self.pending_images.is_empty() {
                     None
                 } else {
                     Some((
@@ -278,6 +282,7 @@ impl OnenoteFormOverlay {
                             title: String::new(),
                             body: self.body.clone(),
                             base_content: None,
+                            inline_images: self.pending_images.clone(),
                         },
                     ))
                 }
@@ -292,6 +297,7 @@ impl OnenoteFormOverlay {
                             title: String::new(),
                             body: self.body.clone(),
                             base_content: Some(base_content.clone()),
+                            ..Default::default()
                         },
                     ))
                 }

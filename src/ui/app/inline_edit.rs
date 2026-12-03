@@ -121,7 +121,8 @@ fn handle_guarded_inline_result(
             let _ = tx.send(UiMsg::InlineSaved {
                 task_id: ctx.task_id,
                 detail: Box::new(detail),
-                cleared_draft_key: Some(ctx.draft_key),
+                draft_key: ctx.draft_key,
+                submitted: ctx.edited_md,
             });
         }
         Ok(crate::ops::GuardedUpdateResult::Conflict { latest, message }) => {
@@ -134,6 +135,7 @@ fn handle_guarded_inline_result(
                         title: ctx.page_title,
                         body: ctx.edited_md,
                         base_content: Some(base_content),
+                        ..Default::default()
                     },
                 )),
                 message: format!("{message} Local draft preserved."),
@@ -163,7 +165,8 @@ fn handle_append_inline_result(
             let _ = tx.send(UiMsg::InlineSaved {
                 task_id: ctx.task_id,
                 detail: Box::new(detail),
-                cleared_draft_key: Some(ctx.draft_key),
+                draft_key: ctx.draft_key,
+                submitted: ctx.edited_md,
             });
         }
         Err(err) => {
@@ -194,7 +197,7 @@ impl AppState {
             return;
         }
         let mut editor = OnenoteInlineEditor::open_for_page(&detail, preferred_block);
-        let draft_key = format!("inline:{}", detail.summary.page_key);
+        let draft_key = editor.draft_key();
         if let Some(draft) = self.drafts.get_note(&draft_key) {
             if !draft.body.is_empty() && draft.body != editor.composer.text() {
                 editor.composer.load_text(&draft.body);
@@ -300,7 +303,7 @@ impl AppState {
             if close_after {
                 if let Some(ed) = ui.inline_editor.take().filter(|ed| ed.saving) {
                     self.save_draft(
-                        format!("inline:{}", ed.page_key),
+                        ed.draft_key(),
                         ed.page_title,
                         ed.composer.text().to_string(),
                     );
@@ -313,7 +316,7 @@ impl AppState {
         let page_title = ed.page_title.clone();
         let edited_md = ed.composer.text().to_string();
         let target = ed.target.clone();
-        let draft_key = format!("inline:{page_key}");
+        let draft_key = ed.draft_key();
 
         if is_inline_edit_unchanged(&target, &edited_md) {
             ed.dirty = false;
@@ -331,6 +334,8 @@ impl AppState {
         ed.mark_syncing();
         if close_after {
             ui.inline_editor = None;
+        }
+        if close_after || self.drafts.get_note(&draft_key).is_some() {
             self.save_draft(draft_key.clone(), page_title.clone(), edited_md.clone());
         }
 

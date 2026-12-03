@@ -208,6 +208,13 @@ pub enum UiMsg {
         task_id: u64,
         error: String,
     },
+    FormWriteFailed {
+        task_id: u64,
+        draft_key: String,
+        draft: NoteDraftEntry,
+        error: String,
+        rollback_detail: Option<Box<OnenotePageDetail>>,
+    },
     MutationFailed {
         task_id: u64,
         page_key: String,
@@ -217,7 +224,8 @@ pub enum UiMsg {
     InlineSaved {
         task_id: u64,
         detail: Box<OnenotePageDetail>,
-        cleared_draft_key: Option<String>,
+        draft_key: String,
+        submitted: String,
     },
     InlineConflict {
         task_id: u64,

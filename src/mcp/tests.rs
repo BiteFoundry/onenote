@@ -84,6 +84,25 @@ async fn protocol_methods_need_no_runtime_and_never_initialize_lazy_handler() {
 }
 
 #[tokio::test]
+async fn read_only_get_page_rejects_invalid_scopes_before_runtime_opens() {
+    let handler = LazyRuntimeHandler::new(AppConfig::default());
+    let cfg = server_config()
+        .with_read_only(true)
+        .with_read_only_policy(bitefoundry_mcp::ReadOnlyPolicy::HideFromListAndReject);
+    for key in ["group:../me/messages#|x", "site:a/b?foo=1|p1"] {
+        let req = json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+            "params":{"name":"get_page","arguments":{"page":key}}});
+        let raw = handle_json_line(&req.to_string(), &cfg, &handler)
+            .await
+            .unwrap();
+        let reply: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(reply["result"]["isError"], true);
+        assert!(raw.contains("Invalid OneNote scope ID"));
+        assert!(handler.runtime.lock().await.is_none());
+    }
+}
+
+#[tokio::test]
 async fn oversized_stdio_frame_is_rejected_with_bounded_limit() {
     // Direct bounded reader check against an oversized line.
     let mut oversized = vec![b'a'; 128];

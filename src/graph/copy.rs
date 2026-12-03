@@ -97,23 +97,21 @@ impl GraphClient {
         } else {
             let path = format!(
                 "{}/pages/{}/copyToSection",
-                source_scope.graph_base_path(),
+                source_scope.graph_base_path()?,
                 urlencoding::encode(&source_id)
             );
             let mut body = serde_json::json!({ "id": section_id });
             if let OnenoteScope::Group { group_id, .. } = &destination_scope {
                 body["groupId"] = serde_json::json!(group_id);
             }
-            let headers = self.start_operation(&path, body).await.map_err(|err| {
-                if super::client::graph_http_status(&err) == Some(404) {
-                    err.context(format!(
-                        "Copy was not submitted: Graph found no page '{source_id}' or no section '{section_id}' (404 not found). copy-page takes IDs or scoped keys from 'onenote pages'/'onenote sections --json', not names."
-                    ))
-                } else {
-                    anyhow::anyhow!(
-                        "Copy submission returned no usable operation handle ({err:#}). Check the destination before submitting another copy."
-                    )
-                }
+            let headers = self.start_operation(&path, body).await.map_err(|err| match super::client::graph_http_status(&err) {
+                Some(401) => err,
+                Some(404) => err.context(format!(
+                    "Copy was not submitted: Graph found no page '{source_id}' or no section '{section_id}' (404 not found). copy-page takes IDs or scoped keys from 'onenote pages'/'onenote sections --json', not names."
+                )),
+                _ => anyhow::anyhow!(
+                    "Copy submission returned no usable operation handle ({err:#}). Check the destination before submitting another copy."
+                ),
             })?;
             let location = headers
                 .get("Operation-Location")
@@ -241,7 +239,7 @@ impl GraphClient {
         );
         let path = format!(
             "{}/pages/{}",
-            scope.graph_base_path(),
+            scope.graph_base_path()?,
             urlencoding::encode(id)
         );
         let (page, _) = self.get_operation_json::<PageIdentity>(&path).await?;
@@ -264,18 +262,9 @@ fn valid_id(id: &str) -> bool {
 }
 
 fn copy_entity(value: &str, kind: &str) -> Result<(OnenoteScope, String)> {
-    let (scope, id) = split_onenote_entity_key(value.trim());
-    match &scope {
-        OnenoteScope::Me => {}
-        OnenoteScope::Group { group_id, .. } => {
-            ensure!(
-                valid_id(group_id) && !group_id.contains(['%', '?', '#']),
-                "Invalid Microsoft 365 group ID"
-            );
-        }
-        OnenoteScope::Site { .. } => bail!(
-            "Graph copyToSection supports me and Microsoft 365 group {kind} keys in this client"
-        ),
+    let (scope, id) = split_onenote_entity_key(value.trim())?;
+    if matches!(scope, OnenoteScope::Site { .. }) {
+        bail!("Graph copyToSection supports me and Microsoft 365 group {kind} keys in this client");
     }
     ensure!(valid_id(&id), "Enter a {kind} ID or a scoped {kind} key");
     Ok((scope, id))

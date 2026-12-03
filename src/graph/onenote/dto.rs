@@ -356,13 +356,8 @@ impl GraphOnenotePage {
     }
 }
 
-pub(super) fn clean_raw_onenote_id(id_or_composite: &str) -> String {
-    let trimmed = id_or_composite.trim();
-    if trimmed.contains('|') {
-        split_onenote_entity_key(trimmed).1
-    } else {
-        trimmed.to_string()
-    }
+pub(super) fn clean_raw_onenote_id(id_or_composite: &str) -> anyhow::Result<String> {
+    Ok(split_onenote_entity_key(id_or_composite.trim())?.1)
 }
 
 pub(super) fn merge_fetched_page_summary(

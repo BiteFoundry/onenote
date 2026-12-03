@@ -328,7 +328,7 @@ async fn rehydrate_invalidated_pages(
                 .await
                 .ok()
                 .flatten();
-            let (scope, raw_id) = resolve_effective_scope(&pk, hint.as_ref());
+            let (scope, raw_id) = resolve_effective_scope(&pk, hint.as_ref()).ok()?;
             graph
                 .get_onenote_page_detail(&scope, &raw_id, hint)
                 .await

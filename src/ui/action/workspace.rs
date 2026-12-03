@@ -91,7 +91,12 @@ pub(super) fn try_dispatch(
             Ok(false)
         }
         Action::OpenUrl(url) => {
-            match open::that(&url) {
+            if !bitefoundry_runtime::is_openable_url(&url) {
+                ui.error("Cannot open URL. Use an HTTP, HTTPS, or mailto link.");
+                return Ok(false);
+            }
+            let url = url.trim();
+            match open::that(url) {
                 Ok(()) => ui.info(format!("Opened {url}")),
                 Err(err) => ui.error(format!("Failed to open URL: {err}")),
             }

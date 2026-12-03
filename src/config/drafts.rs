@@ -12,13 +12,15 @@ use super::paths::drafts_path;
 pub struct NoteDraftEntry {
     pub title: String,
     pub body: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inline_images: Vec<crate::models::InlineImageUpload>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_content: Option<String>,
 }
 
 impl NoteDraftEntry {
     pub fn is_empty(&self) -> bool {
-        self.title.trim().is_empty() && self.body.trim().is_empty()
+        self.title.trim().is_empty() && self.body.trim().is_empty() && self.inline_images.is_empty()
     }
 }
 

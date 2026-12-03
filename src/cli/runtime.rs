@@ -91,16 +91,14 @@ pub fn build_onenote_scope_from_args(
     group_id: Option<&str>,
     site_id: Option<&str>,
 ) -> Result<OnenoteScope> {
-    let g = group_id.map(str::trim).filter(|s| !s.is_empty());
-    let s = site_id.map(str::trim).filter(|s| !s.is_empty());
-    match (g, s) {
+    match (group_id, site_id) {
         (Some(_), Some(_)) => bail!("Cannot specify both --group and --site at the same time."),
         (Some(gid), None) => Ok(OnenoteScope::Group {
-            group_id: gid.to_string(),
+            group_id: crate::models::validate_scope_id(gid)?.to_string(),
             group_name: None,
         }),
         (None, Some(sid)) => Ok(OnenoteScope::Site {
-            site_id: sid.to_string(),
+            site_id: crate::models::validate_scope_id(sid)?.to_string(),
             site_name: None,
         }),
         (None, None) => Ok(OnenoteScope::Me),

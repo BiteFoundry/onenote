@@ -100,6 +100,68 @@ fn make_ui_test_harness() -> (AppState, UiState, mpsc::UnboundedReceiver<SyncCom
 }
 
 #[test]
+fn open_url_rejects_local_files_and_network_shares() {
+    for url in ["file:///etc/passwd", r"\\evil\share"] {
+        let (mut app, mut ui, _) = make_ui_test_harness();
+        dispatch(Action::OpenUrl(url.into()), &mut app, &mut ui);
+        assert!(ui
+            .toasts
+            .current()
+            .unwrap()
+            .message
+            .contains("Cannot open URL"));
+    }
+}
+
+#[test]
+fn inline_block_drafts_and_append_acknowledgements_stay_with_their_target() {
+    let (mut app, mut ui, _) = make_ui_test_harness();
+    let detail = crate::parser::parse_onenote_page_xhtml(
+        app.pages[0].clone(),
+        r#"<html><body><p id="p:1">First</p><p id="p:2">Second</p><img src="https://example.com/image.png" /></body></html>"#,
+    );
+    let page = detail.summary.page_key.clone();
+    app.page_details.insert(page.clone(), detail.clone());
+    app.open_inline_editor(&mut ui, Some(0));
+    let ed = ui.inline_editor.take().unwrap();
+    let first_key = ed.draft_key();
+    app.save_draft(first_key.clone(), ed.page_title, "My first edit".into());
+    app.open_inline_editor(&mut ui, Some(1));
+    assert_eq!(ui.inline_editor.take().unwrap().composer.text(), "Second");
+    app.open_inline_editor(&mut ui, Some(0));
+    assert_eq!(
+        ui.inline_editor.take().unwrap().composer.text(),
+        "My first edit"
+    );
+
+    app.open_inline_editor(&mut ui, None);
+    let ed = ui.inline_editor.as_mut().unwrap();
+    assert!(matches!(
+        ed.target,
+        crate::ui::inline_editor::InlineEditTarget::Append
+    ));
+    ed.composer.load_text("Submitted");
+    ed.mark_syncing();
+    ed.composer.load_text("New edit while saving");
+    ed.mark_dirty();
+    let append_key = ed.draft_key();
+    app.handle_ui_msg(
+        &mut ui,
+        UiMsg::InlineSaved {
+            task_id: 1,
+            detail: Box::new(detail),
+            draft_key: append_key,
+            submitted: "Submitted".into(),
+        },
+    );
+    let ed = ui.inline_editor.unwrap();
+    assert!(ed.dirty);
+    assert_eq!(ed.composer.text(), "New edit while saving");
+    app.clear_drafts_for_page(&page);
+    assert!(app.drafts.get_note(&first_key).is_none());
+}
+
+#[test]
 fn enter_browses_pages_and_plain_blocks_until_edit_is_explicit() {
     use crate::ui::app::NarrowPane;
     use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -492,9 +554,15 @@ fn test_html_resource_routing_in_attachments_and_image_preview_sniff() {
         OverlayOutcome::CloseAndDispatch(Action::OpenHtmlResource(1))
     );
     tray.select(2);
+    for action in [Action::Activate, Action::Input('v')] {
+        assert_eq!(
+            tray.handle(&action, active_detail),
+            OverlayOutcome::CloseAndDispatch(Action::OpenImagePreviewAt(2))
+        );
+    }
     assert_eq!(
-        tray.handle(&Action::Input('v'), active_detail),
-        OverlayOutcome::CloseAndDispatch(Action::OpenImagePreviewAt(2))
+        tray.handle(&Action::Input('d'), active_detail),
+        OverlayOutcome::CloseAndDispatch(Action::DownloadResource(2))
     );
 
     // 2. LoadPreviewImage byte sniffer detects HTML masquerading as image/png and routes to Overlay::HtmlPreview
@@ -1435,6 +1503,7 @@ fn test_pane_hover_scroll_focus_keys_html_close_pill_and_mutation_hygiene() {
             title: String::new(),
             body: "Keep my append draft".to_string(),
             base_content: None,
+            ..Default::default()
         },
     );
     let detail_p2 = crate::parser::parse_onenote_page_xhtml(
@@ -3342,7 +3411,7 @@ fn wave_dd_overflow_cue_and_narrow_page_step_exclusion_plus_alt_drag_and_canvas_
     );
     assert!(!ui.drag_selection.is_active());
 
-    // 4. Narrow mode (< 76 cols): compact [◀ K] / [J ▶] buttons use OnenotePageStep and NEVER start drags.
+    // 4. Narrow mode (< 76 cols): compact [◀] / [▶] buttons use OnenotePageStep and NEVER start drags.
     ui.narrow_pane = crate::ui::app::NarrowPane::Canvas;
     let mut narrow_term = Terminal::new(TestBackend::new(70, 24)).unwrap();
     narrow_term
@@ -3350,6 +3419,19 @@ fn wave_dd_overflow_cue_and_narrow_page_step_exclusion_plus_alt_drag_and_canvas_
             ui::draw(frame, &mut app, &mut ui);
         })
         .unwrap();
+    let rendered: String = narrow_term
+        .backend()
+        .buffer()
+        .content()
+        .iter()
+        .map(|cell| cell.symbol())
+        .collect();
+    let (prev, next) = if ui.icons.is_ascii() {
+        ("[<]", "[>]")
+    } else {
+        ("[◀]", "[▶]")
+    };
+    assert!(rendered.contains(prev) && rendered.contains(next));
     let step_hit = ui
         .hitmap
         .regions()
@@ -3374,7 +3456,7 @@ fn wave_dd_overflow_cue_and_narrow_page_step_exclusion_plus_alt_drag_and_canvas_
     );
     assert!(
         ui.item_drag.is_idle(),
-        "clicking narrow [◀ K]/[J ▶] button must NEVER start page drag"
+        "clicking narrow [◀]/[▶] button must NEVER start page drag"
     );
     assert_eq!(app.active_page_key.as_deref(), Some("me|p2"));
 }

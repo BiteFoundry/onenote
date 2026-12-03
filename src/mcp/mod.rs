@@ -77,6 +77,13 @@ impl McpHandler for LazyRuntimeHandler {
         args: Value,
     ) -> BoxFuture<'a, Result<ToolCallOutput, McpError>> {
         Box::pin(async move {
+            for key in ["page", "section", "notebook"] {
+                if let Some(value) = args[key].as_str().filter(|s| s.contains('|')) {
+                    if let Err(err) = crate::models::split_onenote_entity_key(value) {
+                        return Ok(ToolCallOutput::error(err.to_string()));
+                    }
+                }
+            }
             let mode = identity_mode_for_call(name, &args);
             let (graph, storage) = match self.ensure_runtime(mode).await {
                 Ok(rt) => rt,

@@ -126,7 +126,7 @@ pub(super) fn resolve_page_drop_feedback(
         ));
     }
 
-    let (src_scope, _) = split_onenote_entity_key(&payload.page_key);
+    let (src_scope, _) = split_onenote_entity_key(&payload.page_key).ok()?;
     if matches!(sec.scope, OnenoteScope::Site { .. })
         || matches!(src_scope, OnenoteScope::Site { .. })
     {

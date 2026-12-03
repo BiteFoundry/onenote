@@ -480,7 +480,7 @@ pub(super) async fn fetch_onenote_page_detail_remote(
     let was_cached = cached_summary.is_some();
     let (scope, raw_id) = match cached_summary.as_ref() {
         Some(s) => (s.scope.clone(), s.id.clone()),
-        None => split_onenote_entity_key(q),
+        None => split_onenote_entity_key(q)?,
     };
     let resolved_page_key = cached_summary
         .as_ref()

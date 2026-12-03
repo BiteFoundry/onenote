@@ -297,7 +297,9 @@ pub(super) async fn run_open_page_content_poll(
         .as_ref()
         .filter(|s| !s.section_id.trim().is_empty())
         .map(|s| s.scope.make_entity_key(&s.section_id));
-    let (scope, raw_id) = resolve_effective_scope(page_key, cached_summary.as_ref());
+    let Ok((scope, raw_id)) = resolve_effective_scope(page_key, cached_summary.as_ref()) else {
+        return false;
+    };
 
     match graph.get_onenote_page_content_xhtml(&scope, &raw_id).await {
         Ok(raw_xhtml) => {

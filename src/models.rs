@@ -70,6 +70,18 @@ pub enum OnenoteScope {
     },
 }
 
+pub(crate) fn validate_scope_id(id: &str) -> anyhow::Result<&str> {
+    anyhow::ensure!(
+        !id.is_empty()
+            && id != "."
+            && !id.contains("..")
+            && !id.contains(['/', '\\', '|', '%', '?', '#'])
+            && !id.chars().any(|c| c.is_whitespace() || c.is_control()),
+        "Invalid OneNote scope ID"
+    );
+    Ok(id)
+}
+
 impl OnenoteScope {
     /// Canonical stable key prefix (`"me"`, `"group:{id}"`, `"site:{id}"`).
     pub fn scope_key(&self) -> String {
@@ -85,32 +97,34 @@ impl OnenoteScope {
         if trimmed.eq_ignore_ascii_case("me") || trimmed.is_empty() {
             return Some(Self::Me);
         }
-        if let Some(gid) = trimmed.strip_prefix("group:") {
-            if !gid.is_empty() {
-                return Some(Self::Group {
-                    group_id: gid.to_string(),
-                    group_name: name_hint,
-                });
-            }
+        if let Some(gid) = key.strip_prefix("group:") {
+            return Some(Self::Group {
+                group_id: validate_scope_id(gid).ok()?.to_string(),
+                group_name: name_hint,
+            });
         }
-        if let Some(sid) = trimmed.strip_prefix("site:") {
-            if !sid.is_empty() {
-                return Some(Self::Site {
-                    site_id: sid.to_string(),
-                    site_name: name_hint,
-                });
-            }
+        if let Some(sid) = key.strip_prefix("site:") {
+            return Some(Self::Site {
+                site_id: validate_scope_id(sid).ok()?.to_string(),
+                site_name: name_hint,
+            });
         }
         None
     }
 
     /// Microsoft Graph v1.0 relative base path (`"/me/onenote"`, `"/groups/{id}/onenote"`, `"/sites/{id}/onenote"`).
-    pub fn graph_base_path(&self) -> String {
-        match self {
+    pub fn graph_base_path(&self) -> anyhow::Result<String> {
+        Ok(match self {
             Self::Me => "/me/onenote".to_string(),
-            Self::Group { group_id, .. } => format!("/groups/{group_id}/onenote"),
-            Self::Site { site_id, .. } => format!("/sites/{site_id}/onenote"),
-        }
+            Self::Group { group_id, .. } => format!(
+                "/groups/{}/onenote",
+                urlencoding::encode(validate_scope_id(group_id)?)
+            ),
+            Self::Site { site_id, .. } => format!(
+                "/sites/{}/onenote",
+                urlencoding::encode(validate_scope_id(site_id)?)
+            ),
+        })
     }
 
     pub fn owner_label(&self) -> String {
@@ -141,15 +155,18 @@ impl OnenoteScope {
     }
 }
 
-pub fn split_onenote_entity_key(composite_or_raw: &str) -> (OnenoteScope, String) {
-    if let Some((scope_part, raw_id)) = composite_or_raw.split_once('|') {
-        if let Some(scope) = OnenoteScope::from_scope_key(scope_part, None) {
-            if !raw_id.is_empty() {
-                return (scope, raw_id.to_string());
-            }
+pub fn split_onenote_entity_key(composite_or_raw: &str) -> anyhow::Result<(OnenoteScope, String)> {
+    if let Some((prefix, id)) = composite_or_raw.split_once('|') {
+        if let Some(scope) = OnenoteScope::from_scope_key(prefix, None) {
+            anyhow::ensure!(!id.is_empty(), "Missing OneNote entity ID");
+            return Ok((scope, id.to_string()));
         }
+        anyhow::ensure!(
+            !prefix.trim_start().starts_with("group:") && !prefix.trim_start().starts_with("site:"),
+            "Invalid OneNote scope ID"
+        );
     }
-    (OnenoteScope::Me, composite_or_raw.to_string())
+    Ok((OnenoteScope::Me, composite_or_raw.to_string()))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -503,7 +520,7 @@ mod tests {
     fn test_onenote_scope_keys_and_paths() {
         let me = OnenoteScope::Me;
         assert_eq!(me.scope_key(), "me");
-        assert_eq!(me.graph_base_path(), "/me/onenote");
+        assert_eq!(me.graph_base_path().unwrap(), "/me/onenote");
         assert_eq!(me.owner_label(), "My Notebooks");
         assert!(me.is_personal());
         assert_eq!(me.make_entity_key("nb-1"), "me|nb-1");
@@ -513,17 +530,47 @@ mod tests {
             group_name: Some("Engineering".to_string()),
         };
         assert_eq!(grp.scope_key(), "group:g-42");
-        assert_eq!(grp.graph_base_path(), "/groups/g-42/onenote");
+        assert_eq!(grp.graph_base_path().unwrap(), "/groups/g-42/onenote");
         assert_eq!(grp.owner_label(), "Engineering");
         assert!(!grp.is_personal());
 
-        let (parsed_scope, raw_id) = split_onenote_entity_key("group:g-42|sec-9");
+        let (parsed_scope, raw_id) = split_onenote_entity_key("group:g-42|sec-9").unwrap();
         assert_eq!(parsed_scope.scope_key(), "group:g-42");
         assert_eq!(raw_id, "sec-9");
 
-        let (fallback_scope, raw_only) = split_onenote_entity_key("raw-page-id");
+        let (fallback_scope, raw_only) = split_onenote_entity_key("raw-page-id").unwrap();
         assert_eq!(fallback_scope, OnenoteScope::Me);
         assert_eq!(raw_only, "raw-page-id");
+    }
+
+    #[test]
+    fn shared_scopes_require_one_path_segment() {
+        for id in [
+            "", ".", "a/b", r"a\b", "a..b", "a%20b", "a?b", "a#b", "a b", "id ", "\0id",
+        ] {
+            for (kind, group, site) in [("group", Some(id), None), ("site", None, Some(id))] {
+                assert!(crate::cli::build_onenote_scope_from_args(group, site).is_err());
+                assert!(split_onenote_entity_key(&format!("{kind}:{id}|page")).is_err());
+            }
+        }
+        for (scope, path) in [
+            ("site:host,abc,def", "/sites/host%2Cabc%2Cdef/onenote"),
+            ("group:a+b", "/groups/a%2Bb/onenote"),
+        ] {
+            assert_eq!(
+                OnenoteScope::from_scope_key(scope, None)
+                    .unwrap()
+                    .graph_base_path()
+                    .unwrap(),
+                path
+            );
+        }
+        assert!(OnenoteScope::Site {
+            site_id: "..".into(),
+            site_name: None
+        }
+        .graph_base_path()
+        .is_err());
     }
 
     #[test]

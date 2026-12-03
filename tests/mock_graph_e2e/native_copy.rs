@@ -37,6 +37,7 @@ enum CopyBehavior {
     Complete,
     Fail,
     GatewayError,
+    Unauthorized,
     RedirectSubmission,
     ForeignOperation,
     RedirectOperation,
@@ -74,6 +75,7 @@ async fn fixture(behavior: CopyBehavior) -> (GraphClient, Arc<Mutex<CopyLog>>) {
                             json!({"id":"target", "groupId":"team"})
                         );
                         match behavior {
+                            CopyBehavior::Unauthorized => StatusCode::UNAUTHORIZED.into_response(),
                             CopyBehavior::GatewayError => StatusCode::BAD_GATEWAY.into_response(),
                             CopyBehavior::RedirectSubmission => (
                                 StatusCode::TEMPORARY_REDIRECT,
@@ -259,6 +261,21 @@ async fn copy_reports_terminal_failure_and_verification_failure_with_handles() {
             .iter()
             .any(|(_, path)| path.ends_with("/unexpected")));
     }
+}
+
+#[tokio::test]
+async fn rejected_copy_returns_auth_error() {
+    let (graph, log) = fixture(CopyBehavior::Unauthorized).await;
+    let error = graph
+        .copy_onenote_page("source", "group:team|target", None, 0)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        onenote_cli::graph::client::graph_http_status(&error),
+        Some(401)
+    );
+    assert!(!error.to_string().contains("Check the destination"));
+    assert_eq!(log.lock().unwrap().requests.len(), 1);
 }
 
 #[tokio::test]

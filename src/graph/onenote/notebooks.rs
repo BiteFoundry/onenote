@@ -177,7 +177,7 @@ impl GraphClient {
         &self,
         scope: &OnenoteScope,
     ) -> Result<Vec<OnenoteNotebook>> {
-        let mut next_url = Some(format!("{}/notebooks?$top=100", scope.graph_base_path()));
+        let mut next_url = Some(format!("{}/notebooks?$top=100", scope.graph_base_path()?));
         let mut notebooks = Vec::new();
 
         while let Some(url) = next_url {
@@ -353,7 +353,7 @@ impl GraphClient {
         if name.is_empty() {
             bail!("OneNote notebook name is required.");
         }
-        let path = format!("{}/notebooks", scope.graph_base_path());
+        let path = format!("{}/notebooks", scope.graph_base_path()?);
         let raw: GraphOnenoteNotebook = self
             .post_json(&path, &serde_json::json!({ "displayName": name }))
             .await?;

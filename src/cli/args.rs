@@ -9,6 +9,10 @@ use crate::{
     graph::copy::{DEFAULT_COPY_WAIT_SECONDS, MAX_COPY_WAIT_SECONDS},
 };
 
+fn parse_scope_id(id: &str) -> anyhow::Result<String> {
+    crate::models::validate_scope_id(id).map(str::to_owned)
+}
+
 #[derive(Debug, Parser)]
 #[command(
     name = "onenote",
@@ -120,9 +124,9 @@ pub enum Command {
     #[command(name = "create-notebook")]
     CreateNotebook {
         name: String,
-        #[arg(long)]
+        #[arg(long, value_parser = parse_scope_id)]
         group: Option<String>,
-        #[arg(long)]
+        #[arg(long, value_parser = parse_scope_id)]
         site: Option<String>,
         #[arg(long)]
         json: bool,

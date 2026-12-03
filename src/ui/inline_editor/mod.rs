@@ -89,6 +89,17 @@ pub struct OnenoteInlineEditor {
 }
 
 impl OnenoteInlineEditor {
+    pub fn draft_key(&self) -> String {
+        let page = urlencoding::encode(&self.page_key);
+        match &self.target {
+            InlineEditTarget::PageBody { .. } => format!("inline:{page}:body"),
+            InlineEditTarget::Block { element_id, .. } => {
+                format!("inline:{page}:block:{element_id}")
+            }
+            InlineEditTarget::Append => format!("inline:{page}:append"),
+        }
+    }
+
     /// Opens an in-place editor for `detail`.
     /// Prefers full-page Markdown editing when the page has no embedded media and supports
     /// safe body replacement; falls back to surgical block edit (or inline append) otherwise.

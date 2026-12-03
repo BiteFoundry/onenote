@@ -41,7 +41,9 @@ pub(super) async fn run_section_pages_refresh(
     now: Instant,
 ) -> bool {
     let start_epoch = storage.current_mutation_epoch();
-    let (scope, section_id) = split_onenote_entity_key(section_key);
+    let Ok((scope, section_id)) = split_onenote_entity_key(section_key) else {
+        return false;
+    };
     let sk_for_keys = section_key.to_string();
     let prev_ids: HashSet<String> = storage
         .blocking(move |s| s.list_onenote_page_keys(&sk_for_keys))
@@ -87,8 +89,11 @@ pub(super) async fn run_section_pages_refresh(
                             .await
                             .ok()
                             .flatten();
-                        let (page_scope, raw_page_id) =
-                            resolve_effective_scope(open_pk, cached_summary.as_ref());
+                        let Ok((page_scope, raw_page_id)) =
+                            resolve_effective_scope(open_pk, cached_summary.as_ref())
+                        else {
+                            return false;
+                        };
                         match graph
                             .get_onenote_page_summary(&page_scope, &raw_page_id, cached_summary)
                             .await
@@ -250,7 +255,9 @@ pub(super) async fn run_hydrate_page(
         .as_ref()
         .filter(|s| !s.section_id.trim().is_empty())
         .map(|s| s.scope.make_entity_key(&s.section_id));
-    let (scope, raw_id) = resolve_effective_scope(page_key, summary_hint.as_ref());
+    let Ok((scope, raw_id)) = resolve_effective_scope(page_key, summary_hint.as_ref()) else {
+        return false;
+    };
     match graph
         .get_onenote_page_detail(&scope, &raw_id, summary_hint)
         .await
@@ -348,7 +355,9 @@ pub(super) fn spawn_prefetch_section_pages(
                 async move {
                     let pk = summary.page_key.clone();
                     let start_epoch = storage.current_mutation_epoch();
-                    let (scope, raw_id) = resolve_effective_scope(&pk, Some(&summary));
+                    let Ok((scope, raw_id)) = resolve_effective_scope(&pk, Some(&summary)) else {
+                        return;
+                    };
                     if let Ok(detail) = graph
                         .get_onenote_page_detail_content_only(&scope, &raw_id, summary)
                         .await

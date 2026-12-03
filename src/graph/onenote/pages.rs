@@ -76,12 +76,12 @@ impl GraphClient {
                 levels_known: true,
             });
         }
-        let sec_id = clean_raw_onenote_id(section_id);
+        let sec_id = clean_raw_onenote_id(section_id)?;
         if sec_id.is_empty() {
             bail!("OneNote section ID is required.");
         }
         let top = limit.clamp(1, 100);
-        let base = scope.graph_base_path();
+        let base = scope.graph_base_path()?;
         let sec_enc = urlencoding::encode(&sec_id);
         let section_key = scope.make_entity_key(&sec_id);
 
@@ -142,11 +142,11 @@ impl GraphClient {
         scope: &OnenoteScope,
         page_id: &str,
     ) -> Result<String> {
-        let pid = clean_raw_onenote_id(page_id);
+        let pid = clean_raw_onenote_id(page_id)?;
         if pid.is_empty() {
             bail!("OneNote page ID is required.");
         }
-        let base = scope.graph_base_path();
+        let base = scope.graph_base_path()?;
         let pid_enc = urlencoding::encode(&pid);
         let content_path = format!("{base}/pages/{pid_enc}/content?includeIDs=true");
         self.get_text(&content_path).await
@@ -158,7 +158,7 @@ impl GraphClient {
         page_id: &str,
         cached_summary: Option<OnenotePageSummary>,
     ) -> Result<OnenotePageSummary> {
-        let pid = clean_raw_onenote_id(page_id);
+        let pid = clean_raw_onenote_id(page_id)?;
         if pid.is_empty() {
             bail!("OneNote page ID is required.");
         }
@@ -177,10 +177,11 @@ impl GraphClient {
         pid: &str,
         cached_summary: Option<&OnenotePageSummary>,
     ) -> Result<GraphOnenotePage> {
-        let base = scope.graph_base_path();
+        let base = scope.graph_base_path()?;
         let fallback_meta = format!("{base}/pages/{}", urlencoding::encode(pid));
         let section_key = cached_summary
             .map(|s| clean_raw_onenote_id(&s.section_id))
+            .transpose()?
             .filter(|id| !id.is_empty())
             .map(|id| scope.make_entity_key(&id));
         if section_key
@@ -233,11 +234,11 @@ impl GraphClient {
         page_id: &str,
         cached_summary: Option<OnenotePageSummary>,
     ) -> Result<OnenotePageDetail> {
-        let pid = clean_raw_onenote_id(page_id);
+        let pid = clean_raw_onenote_id(page_id)?;
         if pid.is_empty() {
             bail!("OneNote page ID is required.");
         }
-        let base = scope.graph_base_path();
+        let base = scope.graph_base_path()?;
         let pid_enc = urlencoding::encode(&pid);
 
         let meta_fut = self.get_page_meta(scope, &pid, cached_summary.as_ref());
@@ -279,14 +280,14 @@ impl GraphClient {
         outgoing: &OutgoingOnenotePage,
     ) -> Result<OnenotePageSummary> {
         validate_page_creation_level(outgoing.level)?;
-        let sec_id = clean_raw_onenote_id(section_id);
+        let sec_id = clean_raw_onenote_id(section_id)?;
         if sec_id.is_empty() {
             bail!("OneNote section ID is required.");
         }
         let (bytes, content_type) = crate::parser::onenote::compile_new_page_payload(outgoing);
         let path = format!(
             "{}/sections/{}/pages",
-            scope.graph_base_path(),
+            scope.graph_base_path()?,
             urlencoding::encode(&sec_id)
         );
         let raw: GraphOnenotePage = self.post_bytes_json(&path, bytes, &content_type).await?;
@@ -314,7 +315,7 @@ impl GraphClient {
         if commands.is_empty() {
             return Ok(());
         }
-        let pid = clean_raw_onenote_id(page_id);
+        let pid = clean_raw_onenote_id(page_id)?;
         if pid.is_empty() {
             bail!("OneNote page ID is required.");
         }
@@ -322,7 +323,7 @@ impl GraphClient {
         self.patch_bytes_empty(
             &format!(
                 "{}/pages/{}/content",
-                scope.graph_base_path(),
+                scope.graph_base_path()?,
                 urlencoding::encode(&pid)
             ),
             bytes,
@@ -339,7 +340,7 @@ impl GraphClient {
         markdown: &str,
         inline_images: &[InlineImageUpload],
     ) -> Result<()> {
-        let pid = clean_raw_onenote_id(page_id);
+        let pid = clean_raw_onenote_id(page_id)?;
         if pid.is_empty() {
             bail!("OneNote page ID is required.");
         }
@@ -351,7 +352,7 @@ impl GraphClient {
         self.patch_bytes_empty(
             &format!(
                 "{}/pages/{}/content",
-                scope.graph_base_path(),
+                scope.graph_base_path()?,
                 urlencoding::encode(&pid)
             ),
             bytes,
@@ -361,13 +362,13 @@ impl GraphClient {
     }
 
     pub async fn delete_onenote_page(&self, scope: &OnenoteScope, page_id: &str) -> Result<()> {
-        let pid = clean_raw_onenote_id(page_id);
+        let pid = clean_raw_onenote_id(page_id)?;
         if pid.is_empty() {
             bail!("OneNote page ID is required.");
         }
         self.delete_req(&format!(
             "{}/pages/{}",
-            scope.graph_base_path(),
+            scope.graph_base_path()?,
             urlencoding::encode(&pid)
         ))
         .await
