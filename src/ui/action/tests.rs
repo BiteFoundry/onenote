@@ -2505,7 +2505,12 @@ fn wave_s2_pane_zoom_korean_ime_esc_unzoom_and_text_input_guard() {
     assert!(ui.pane_canvas_rect.width > baseline_canvas_w);
     let zoomed_text = buffer_text(&terminal);
     assert!(zoomed_text.contains("ZOOM"), "text:\n{zoomed_text}");
-    assert!(zoomed_text.contains("[z] Unzoom"), "text:\n{zoomed_text}");
+    let unzoom_hint = if ui.theme.supports_tonal_surfaces() {
+        "z Unzoom"
+    } else {
+        "[z] Unzoom"
+    };
+    assert!(zoomed_text.contains(unzoom_hint), "text:\n{zoomed_text}");
     assert!(ui
         .hitmap
         .region_of(HitTarget::Button(ButtonId::ZoomToggle))
@@ -2672,7 +2677,12 @@ fn wave_s2_which_key_leaders_g_and_y_with_korean_ime_and_popup_render() {
         popup_text.contains("Go to Notebooks sidebar"),
         "text:\n{popup_text}"
     );
-    assert!(popup_text.contains("[Esc] Cancel"), "text:\n{popup_text}");
+    let esc_hint = if ui.theme.supports_tonal_surfaces() {
+        "Esc Cancel"
+    } else {
+        "[Esc] Cancel"
+    };
+    assert!(popup_text.contains(esc_hint), "text:\n{popup_text}");
 
     // `gn` focuses Notebooks sidebar and clears leader
     let n_chord = crate::ui::event::resolve_key_with_leader(
