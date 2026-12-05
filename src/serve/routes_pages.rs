@@ -112,6 +112,15 @@ pub(super) async fn patch_page(
     AxumPath(page_key): AxumPath<String>,
     Json(body): Json<PatchPageBody>,
 ) -> Result<Json<Value>, RouteError> {
+    let text_edit = match (body.replace_text.as_deref(), body.with_text.as_deref()) {
+        (None, None) => None,
+        (Some(from), Some(to)) => Some((from, to)),
+        _ => {
+            return Err(RouteError::bad_request(
+                "Provide both replace_text and with_text.",
+            ))
+        }
+    };
     let target_page = cli::resolve_page_query_in_section(
         &state.storage,
         &state.graph,
@@ -121,13 +130,14 @@ pub(super) async fn patch_page(
     )
     .await
     .map_err(onenote_api_error)?;
-    let updated = cli::update_onenote_page_helper_with_guard(
+    let updated = cli::update_onenote_content_helper_with_guard(
         &state.storage,
         &state.graph,
         &target_page,
         body.title.as_deref(),
         body.markdown.as_deref(),
         body.block_id.as_deref(),
+        text_edit,
         body.expected_content.as_deref(),
         body.force,
     )

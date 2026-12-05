@@ -41,6 +41,8 @@ pub(crate) struct MockGraphState {
     /// `POST …/sections/{id}/pages` requests before the mock creates a page.
     pub(crate) page_post_failures: Arc<Mutex<std::collections::VecDeque<u16>>>,
     pub(crate) page_post_hits: Arc<Mutex<usize>>,
+    /// `notebooks/{id}` and `sections/{id}` single-entity GETs, in order.
+    pub(crate) single_get_hits: Arc<Mutex<Vec<String>>>,
 }
 
 impl MockGraphState {
@@ -102,7 +104,18 @@ impl MockGraphState {
             notebook_list_hits: Arc::new(Mutex::new(0)),
             page_post_failures: Arc::new(Mutex::new(std::collections::VecDeque::new())),
             page_post_hits: Arc::new(Mutex::new(0)),
+            single_get_hits: Arc::new(Mutex::new(Vec::new())),
         }
+    }
+}
+
+fn find_by_id(items: &Mutex<Vec<Value>>, id: &str) -> (StatusCode, Json<Value>) {
+    match items.lock().unwrap().iter().find(|item| item["id"] == id) {
+        Some(found) => (StatusCode::OK, Json(found.clone())),
+        None => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": { "code": "ResourceNotFound", "message": "not found" } })),
+        ),
     }
 }
 
@@ -180,6 +193,24 @@ pub(crate) async fn spawn_mock_graph() -> (String, MockGraphState, tokio::task::
         .route(
             "/v1.0/me/onenote/notebooks/{nb_id}/sectionGroups",
             get(|| async { Json(json!({ "value": [] })) }),
+        )
+        .route(
+            "/v1.0/me/onenote/notebooks/{nb_id}",
+            get(
+                |State(st): State<MockGraphState>, AxumPath(id): AxumPath<String>| async move {
+                    st.single_get_hits.lock().unwrap().push(format!("notebooks/{id}"));
+                    find_by_id(&st.notebooks, &id)
+                },
+            ),
+        )
+        .route(
+            "/v1.0/me/onenote/sections/{sec_id}",
+            get(
+                |State(st): State<MockGraphState>, AxumPath(id): AxumPath<String>| async move {
+                    st.single_get_hits.lock().unwrap().push(format!("sections/{id}"));
+                    find_by_id(&st.sections, &id)
+                },
+            ),
         )
         .route(
             "/v1.0/me/onenote/sections",
@@ -359,6 +390,8 @@ pub(crate) fn make_test_runtime(
     let cfg = AppConfig {
         graph_base_url: base_url,
         download_dir: dl_dir.to_string_lossy().into_owned(),
+        // Mock scenarios change Graph between calls and expect every call to see it.
+        cli_cache_ttl_secs: 0,
         ..AppConfig::default()
     };
     let tokens = StoredTokens {

@@ -612,6 +612,100 @@ fn changed_body_without_generated_ids_rejects_replacement() {
 }
 
 #[test]
+fn single_outline_structural_edits_use_legal_child_actions() {
+    // Shape of `GET .../content?includeIDs=true`: one absolutely positioned outline.
+    let page = |children: &str| {
+        let xhtml = r#"<html lang="en-US"><head><title>Weekly sync</title><meta name="created" content="2026-12-01T09:00:00.0000000" /></head>
+<body data-absolute-enabled="true" style="font-family:Calibri;font-size:11pt">
+<div id="div:{0f6e}{37}" data-id="_default" style="position:absolute;left:48px;top:120px;width:624px">
+CHILDREN
+</div>
+</body></html>"#;
+        parse_onenote_page_xhtml(
+            sample_summary("Weekly sync"),
+            &xhtml.replace("CHILDREN", children),
+        )
+    };
+    let detail = page(
+        r#"<p id="p:{0f6e}{38}" style="margin-top:0pt;margin-bottom:0pt">Agenda</p>
+<p id="p:{0f6e}{40}" style="margin-top:0pt;margin-bottom:0pt"><span style="color:#008800">Decisions</span> stay</p>
+<table id="table:{0f6e}{41}" style="border:1px solid;border-collapse:collapse"><tr id="tr:{0f6e}{42}"><td id="td:{0f6e}{43}">Owner</td></tr></table>
+<p id="p:{0f6e}{44}" style="margin-top:0pt;margin-bottom:0pt">Follow-up</p>"#,
+    );
+    let md = detail.body_markdown.clone();
+    let plan = |markdown: &str| {
+        build_replace_page_body_commands(&detail, None, markdown)
+            .unwrap()
+            .into_iter()
+            .map(|cmd| {
+                let content = Html::parse_fragment(&cmd.content)
+                    .root_element()
+                    .inner_html();
+                (cmd.target, cmd.action, cmd.position, content)
+            })
+            .collect::<Vec<_>>()
+    };
+    let cmd = |target: &str, action: &str, position: Option<&str>, content: &str| {
+        (
+            target.to_owned(),
+            action.to_owned(),
+            position.map(str::to_owned),
+            content.to_owned(),
+        )
+    };
+
+    // A new paragraph lands next to its neighbour; every sibling stays untouched.
+    assert_eq!(
+        plan(&md.replacen("Agenda", "Agenda\n\nNew topic", 1)),
+        [cmd("p:{0f6e}{38}", "insert", None, "<p>New topic</p>")]
+    );
+    assert_eq!(
+        plan(&format!("{md}\n\nWrap-up")),
+        [cmd("div:{0f6e}{37}", "append", None, "<p>Wrap-up</p>")]
+    );
+    assert_eq!(
+        plan(&format!("Intro\n\n{md}")),
+        [cmd(
+            "div:{0f6e}{37}",
+            "append",
+            Some("before"),
+            "<p>Intro</p>"
+        )]
+    );
+    // Removed paragraphs are blanked; a rewritten run replaces its first child only.
+    assert_eq!(
+        plan(&md.replacen("Agenda", "", 1)),
+        [cmd("p:{0f6e}{38}", "replace", None, "<p></p>")]
+    );
+    assert_eq!(
+        plan("Agenda\n\nRewritten\n\nFollow-up"),
+        [
+            cmd("p:{0f6e}{40}", "replace", None, "<p>Rewritten</p>"),
+            cmd("table:{0f6e}{41}", "replace", None, "<p></p>"),
+        ]
+    );
+
+    // An empty outline only accepts append.
+    let empty = page("");
+    let cmds = build_replace_page_body_commands(&empty, None, "First note").unwrap();
+    assert_eq!(
+        (cmds.len(), cmds[0].target.as_str(), cmds[0].action.as_str()),
+        (1, "div:{0f6e}{37}", "append")
+    );
+
+    // Unidentifiable children and multi-outline flattening keep the refusal.
+    let anonymous = page("<p>Anonymous</p>");
+    let error = build_replace_page_body_commands(&anonymous, None, "Other").unwrap_err();
+    assert!(error.to_string().contains("no generated ID"), "{error}");
+    let two_regions = page(
+        r#"<p id="p:{0f6e}{38}">Left</p></div><div id="div:{0f6e}{50}" style="position:absolute;left:400px"><p id="p:{0f6e}{51}">Right</p>"#,
+    );
+    let error =
+        build_replace_page_body_commands(&two_regions, None, "Flatten the page").unwrap_err();
+    assert!(error.to_string().contains("regions"), "{error}");
+}
+
+#[test]
 fn test_multipart_new_page_and_append_payloads_and_page_replace() {
     // 1. Single-part new page (no images)
     let simple_page = OutgoingOnenotePage {

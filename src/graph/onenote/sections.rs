@@ -32,6 +32,21 @@ impl GraphClient {
             .0)
     }
 
+    /// One section by ID (`GET {scope}/sections/{id}`), with its parent notebook and section group.
+    pub async fn get_onenote_section(
+        &self,
+        scope: &OnenoteScope,
+        id: &str,
+    ) -> Result<OnenoteSection> {
+        let path = format!(
+            "{}/sections/{}?$expand=parentNotebook,parentSectionGroup",
+            scope.graph_base_path()?,
+            urlencoding::encode(id)
+        );
+        let raw: GraphOnenoteSection = self.get_json(&path).await?;
+        Ok(raw.into_section(scope, None))
+    }
+
     /// Like [`Self::list_onenote_sections`], plus whether the list is complete.
     /// `false` means some section or section-group request failed (or the
     /// traversal cap was reached): the sections returned are valid, but

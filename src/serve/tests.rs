@@ -211,6 +211,8 @@ async fn spawn_test_server(
         graph,
         storage,
         api_key: api_key.map(str::to_string),
+        mcp_allow_write: false,
+        mcp_max_output_chars: None,
     });
     let app = build_router_with_guard(state, guard);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

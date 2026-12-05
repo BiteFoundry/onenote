@@ -33,7 +33,9 @@ impl AuthManager {
         }
     }
 
-    pub(super) async fn resolve_current_tokens_raw(&self) -> Option<StoredTokens> {
+    /// The signed-in tokens as already held in memory, the environment, a token file or the
+    /// credential store, without refreshing, upgrading or writing anything.
+    pub(crate) async fn resolve_current_tokens_raw(&self) -> Option<StoredTokens> {
         let mem_tok = self.tokens.read().await.clone();
         let env_tok = self.cached_env_access_token();
         let file_tok = self

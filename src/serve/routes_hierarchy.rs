@@ -53,11 +53,15 @@ pub(super) async fn create_notebook(
         .await
         .map_err(onenote_api_error)?;
     let created_for_db = created.clone();
-    let _ = state
+    let cached = state
         .storage
         .blocking(move |s| s.upsert_onenote_notebooks(std::slice::from_ref(&created_for_db)))
         .await;
-    Ok(Json(json!({ "ok": true, "notebook": created })))
+    let mut out = json!({ "ok": true, "notebook": created });
+    if let Err(err) = cached {
+        out["warnings"] = json!([cli::created_but_not_cached(&err)]);
+    }
+    Ok(Json(out))
 }
 
 pub(super) async fn list_sections(
@@ -97,15 +101,15 @@ pub(super) async fn create_section(
         .await
         .map_err(onenote_api_error)?;
     let created_for_db = created.clone();
-    let _ = state
+    let cached = state
         .storage
         .blocking(move |s| s.upsert_onenote_sections(std::slice::from_ref(&created_for_db)))
         .await;
-    Ok(Json(json!({
-        "ok": true,
-        "notebook": nb,
-        "section": created,
-    })))
+    let mut out = json!({ "ok": true, "notebook": nb, "section": created });
+    if let Err(err) = cached {
+        out["warnings"] = json!([cli::created_but_not_cached(&err)]);
+    }
+    Ok(Json(out))
 }
 
 pub(super) async fn search_pages(

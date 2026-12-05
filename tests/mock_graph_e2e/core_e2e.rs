@@ -150,6 +150,8 @@ async fn e2e_http_serve_and_mcp_tools() {
         graph: graph.clone(),
         storage: storage.clone(),
         api_key: Some("secret-key".to_string()),
+        mcp_allow_write: false,
+        mcp_max_output_chars: None,
     });
     let app = serve::build_router(state);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -406,13 +408,13 @@ async fn e2e_http_serve_and_mcp_tools() {
 }
 
 #[tokio::test]
-async fn e2e_cli_default_zero_ttl_fetches_fresh_and_cached_flag_uses_cache() {
+async fn e2e_cli_zero_ttl_fetches_fresh_and_cached_flag_uses_cache() {
     let (base_url, mock_state, server) = spawn_mock_graph().await;
     let dir = tempfile::tempdir().unwrap();
     let (cfg, graph, storage) = make_test_runtime(base_url.clone(), dir.path());
     assert_eq!(cfg.cli_cache_ttl_secs, 0);
 
-    // 1. Default invocation (cli_cache_ttl_secs = 0, refresh = false, cached = false) fetches 1 notebook
+    // 1. A `0` TTL override (refresh = false, cached = false) fetches 1 notebook
     let first =
         cli::load_onenote_notebooks_with_cache(&storage, &graph, false, false, false, false)
             .await
@@ -548,6 +550,8 @@ async fn e2e_http_serve_guard_blocks_cross_site_and_rebinding() {
             graph: graph.clone(),
             storage: storage.clone(),
             api_key: api_key.map(str::to_string),
+            mcp_allow_write: false,
+            mcp_max_output_chars: None,
         })
     };
     async fn spawn_api(app: Router) -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
@@ -758,6 +762,444 @@ async fn e2e_http_serve_guard_blocks_cross_site_and_rebinding() {
         .unwrap();
     assert_eq!(extra_host.status(), StatusCode::OK);
     cors_server.abort();
+
+    graph_server.abort();
+}
+
+async fn spawn_serve(state: ServeState) -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
+    let app = serve::build_router(Arc::new(state));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    (addr, handle)
+}
+
+/// `POST /mcp` with the headers a Streamable HTTP client sends.
+async fn post_mcp(
+    addr: std::net::SocketAddr,
+    api_key: Option<&str>,
+    message: Value,
+) -> (StatusCode, Value) {
+    let mut request = reqwest::Client::new()
+        .post(format!("http://{addr}/mcp"))
+        .header("Accept", "application/json, text/event-stream")
+        .json(&message);
+    if let Some(key) = api_key {
+        request = request.bearer_auth(key);
+    }
+    let response = request.send().await.unwrap();
+    let status = response.status();
+    (status, response.json().await.unwrap_or(Value::Null))
+}
+
+fn tool_call(id: u64, name: &str, arguments: Value) -> Value {
+    json!({
+        "jsonrpc": "2.0", "id": id, "method": "tools/call",
+        "params": { "name": name, "arguments": arguments }
+    })
+}
+
+fn listed_tools(reply: &Value) -> Vec<String> {
+    reply["result"]["tools"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reply}"))
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn e2e_http_mcp_is_read_only_by_default_without_desktop_tools_or_host_paths() {
+    let (base_url, mock, graph_server) = spawn_mock_graph().await;
+    let dir = tempfile::tempdir().unwrap();
+    let (cfg, graph, storage) = make_test_runtime(base_url, dir.path());
+    let state = |api_key: Option<&str>, mcp_allow_write: bool| ServeState {
+        config: cfg.clone(),
+        graph: graph.clone(),
+        storage: storage.clone(),
+        api_key: api_key.map(str::to_string),
+        mcp_allow_write,
+        mcp_max_output_chars: None,
+    };
+    let (read_addr, read_server) = spawn_serve(state(Some("secret-key"), false)).await;
+    let (write_addr, write_server) = spawn_serve(state(None, true)).await;
+    let key = Some("secret-key");
+
+    // `/mcp` sits behind the same API key as the REST routes.
+    let initialize = json!({
+        "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": { "name": "e2e", "version": "1" }
+        }
+    });
+    let (status, _) = post_mcp(read_addr, None, initialize.clone()).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, init) = post_mcp(read_addr, key, initialize).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        init["result"]["serverInfo"]["name"], "onenote-cli",
+        "{init}"
+    );
+
+    // Read-only by default; the desktop COM tools are never offered or callable.
+    let list = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" });
+    let read_tools = listed_tools(&post_mcp(read_addr, key, list.clone()).await.1);
+    assert!(read_tools.iter().any(|t| t == "get_page"), "{read_tools:?}");
+    for hidden in [
+        "create_notebook",
+        "create_page",
+        "desktop_set_page_level",
+        "desktop_rename_section",
+    ] {
+        assert!(
+            !read_tools.iter().any(|t| t == hidden),
+            "{hidden} is listed"
+        );
+    }
+    let (_, blocked) = post_mcp(
+        read_addr,
+        key,
+        tool_call(3, "create_notebook", json!({ "name": "Nope" })),
+    )
+    .await;
+    assert_eq!(blocked["result"]["isError"], true, "{blocked}");
+    assert_eq!(mock.notebooks.lock().unwrap().len(), 1);
+
+    // The eager handler checks explicit keys before it reaches Graph.
+    let (_, bad_key) = post_mcp(
+        read_addr,
+        key,
+        tool_call(4, "get_page", json!({ "page": "group:|page-1" })),
+    )
+    .await;
+    assert_eq!(bad_key["result"]["isError"], true, "{bad_key}");
+    assert!(bad_key["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("Invalid OneNote scope ID"));
+    let (_, page) = post_mcp(
+        read_addr,
+        key,
+        tool_call(5, "get_page", json!({ "page": "me|page-1" })),
+    )
+    .await;
+    assert_eq!(page["result"]["isError"], false, "{page}");
+
+    // `--mcp-allow-write` adds write tools, but never desktop tools or server paths.
+    let write_tools = listed_tools(&post_mcp(write_addr, None, list).await.1);
+    assert!(write_tools.iter().any(|t| t == "create_page"));
+    assert!(
+        !write_tools.iter().any(|t| t.starts_with("desktop_")),
+        "{write_tools:?}"
+    );
+    let (_, desktop) = post_mcp(
+        write_addr,
+        None,
+        tool_call(
+            6,
+            "desktop_rename_section",
+            json!({ "section": "me|sec-1", "name": "Renamed" }),
+        ),
+    )
+    .await;
+    assert!(desktop["error"]["message"].is_string(), "{desktop}");
+    let (_, images) = post_mcp(
+        write_addr,
+        None,
+        tool_call(
+            7,
+            "create_page",
+            json!({
+                "section": "me|sec-1", "title": "With image", "markdown": "x",
+                "image_paths": ["C:/secret.png"]
+            }),
+        ),
+    )
+    .await;
+    assert_eq!(images["result"]["isError"], true, "{images}");
+    assert_eq!(*mock.page_post_hits.lock().unwrap(), 0);
+    let (_, out_dir) = post_mcp(
+        write_addr,
+        None,
+        tool_call(
+            8,
+            "download_resource",
+            json!({ "page": "me|page-1", "index": 0, "out_dir": "C:/Windows/Temp" }),
+        ),
+    )
+    .await;
+    assert_eq!(out_dir["result"]["isError"], true, "{out_dir}");
+    let (_, download) = post_mcp(
+        write_addr,
+        None,
+        tool_call(
+            9,
+            "download_resource",
+            json!({ "page": "me|page-1", "index": 0 }),
+        ),
+    )
+    .await;
+    let saved = &download["result"]["structuredContent"];
+    let file_name = saved["file_name"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{download}"));
+    assert_eq!(saved["path"], file_name);
+    assert!(dir.path().join(file_name).is_file());
+
+    read_server.abort();
+    write_server.abort();
+    graph_server.abort();
+}
+
+#[tokio::test]
+async fn e2e_create_returns_the_remote_object_when_the_cache_write_fails() {
+    let (base_url, _mock, graph_server) = spawn_mock_graph().await;
+    let dir = tempfile::tempdir().unwrap();
+    let (cfg, graph, storage) = make_test_runtime(base_url, dir.path());
+    let (addr, server) = spawn_serve(ServeState {
+        config: cfg,
+        graph,
+        storage: storage.clone(),
+        api_key: None,
+        mcp_allow_write: true,
+        mcp_max_output_chars: None,
+    })
+    .await;
+    let http = reqwest::Client::new();
+    let create = |path: &str, body: Value| {
+        let request = http
+            .post(format!("http://{addr}/v1/onenote/{path}"))
+            .json(&body);
+        async move {
+            let response = request.send().await.unwrap();
+            (response.status(), response.json::<Value>().await.unwrap())
+        }
+    };
+
+    // Track 0: a clean create carries no `warnings` field.
+    let (status, notebook) = create("notebooks", json!({ "name": "Clean" })).await;
+    assert_eq!(status, StatusCode::OK, "{notebook}");
+    assert_eq!(notebook["notebook"]["id"], "nb-new");
+    assert!(notebook.get("warnings").is_none(), "{notebook}");
+    let (status, section) = create(
+        "sections",
+        json!({ "notebook": "me|nb-1", "name": "Clean" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{section}");
+    assert!(section.get("warnings").is_none(), "{section}");
+
+    // Graph created the object, so a failed cache write is a warning: an error would
+    // invite a retry that creates a duplicate.
+    storage
+        .conn()
+        .lock()
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER no_nb_insert BEFORE INSERT ON onenote_notebooks
+                 BEGIN SELECT RAISE(ABORT, 'cache write blocked'); END;
+             CREATE TRIGGER no_nb_update BEFORE UPDATE ON onenote_notebooks
+                 BEGIN SELECT RAISE(ABORT, 'cache write blocked'); END;
+             CREATE TRIGGER no_sec_insert BEFORE INSERT ON onenote_sections
+                 BEGIN SELECT RAISE(ABORT, 'cache write blocked'); END;
+             CREATE TRIGGER no_sec_update BEFORE UPDATE ON onenote_sections
+                 BEGIN SELECT RAISE(ABORT, 'cache write blocked'); END;",
+        )
+        .unwrap();
+    for (path, body, field) in [
+        ("notebooks", json!({ "name": "Second" }), "notebook"),
+        (
+            "sections",
+            json!({ "notebook": "me|nb-1", "name": "Second" }),
+            "section",
+        ),
+    ] {
+        let (status, created) = create(path, body).await;
+        assert_eq!(status, StatusCode::OK, "{created}");
+        assert!(created[field]["id"].is_string(), "{created}");
+        let warnings = created["warnings"].as_array().unwrap();
+        assert_eq!(warnings.len(), 1, "{created}");
+        assert!(warnings[0]
+            .as_str()
+            .unwrap()
+            .contains("local cache was not updated"));
+    }
+    let (_, over_mcp) = post_mcp(
+        addr,
+        None,
+        tool_call(1, "create_notebook", json!({ "name": "Third" })),
+    )
+    .await;
+    let result = &over_mcp["result"]["structuredContent"];
+    assert_eq!(result["notebook"]["id"], "nb-new", "{over_mcp}");
+    assert_eq!(
+        result["warnings"].as_array().unwrap().len(),
+        1,
+        "{over_mcp}"
+    );
+
+    server.abort();
+    graph_server.abort();
+}
+
+#[tokio::test]
+async fn e2e_http_patch_replaces_text_inside_one_block() {
+    let (base_url, mock, graph_server) = spawn_mock_graph().await;
+    let dir = tempfile::tempdir().unwrap();
+    let (cfg, graph, storage) = make_test_runtime(base_url, dir.path());
+    let (addr, server) = spawn_serve(ServeState {
+        config: cfg,
+        graph,
+        storage,
+        api_key: None,
+        mcp_allow_write: false,
+        mcp_max_output_chars: None,
+    })
+    .await;
+    let http = reqwest::Client::new();
+    let url = format!("http://{addr}/v1/onenote/pages/me%7Cpage-1");
+
+    let response = http
+        .patch(&url)
+        .json(&json!({
+            "block_id": "p:{body-1}",
+            "replace_text": "for details",
+            "with_text": "for every detail"
+        }))
+        .send()
+        .await
+        .unwrap();
+    let status = response.status();
+    let body: Value = response.json().await.unwrap();
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let sent = mock
+        .patches_received
+        .lock()
+        .unwrap()
+        .last()
+        .cloned()
+        .unwrap();
+    assert!(sent.contains(r#""target":"p:{body-1}""#), "{sent}");
+    assert!(sent.contains("for every detail"), "{sent}");
+    assert!(sent.contains("https://docs.example.com/onenote"), "{sent}");
+
+    let half = http
+        .patch(&url)
+        .json(&json!({ "block_id": "p:{body-1}", "replace_text": "for details" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(half.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(mock.patches_received.lock().unwrap().len(), 1);
+
+    server.abort();
+    graph_server.abort();
+}
+
+#[tokio::test]
+async fn e2e_explicit_keys_fetch_one_entity_without_pruning_siblings() {
+    use onenote_cli::{models::OnenoteNotebook, resolver};
+
+    let (base_url, mock, graph_server) = spawn_mock_graph().await;
+    let dir = tempfile::tempdir().unwrap();
+    let (_cfg, graph, storage) = make_test_runtime(base_url, dir.path());
+    let sibling = OnenoteNotebook {
+        notebook_key: "me|nb-old".into(),
+        id: "nb-old".into(),
+        scope: OnenoteScope::Me,
+        display_name: "Archive".into(),
+        color: None,
+        is_default: false,
+        is_shared: false,
+        user_role: None,
+        created_at: None,
+        last_modified_at: None,
+        created_by: None,
+        web_url: None,
+    };
+    storage
+        .upsert_onenote_notebooks(std::slice::from_ref(&sibling))
+        .unwrap();
+    let cached_keys = || {
+        let mut keys: Vec<String> = storage
+            .list_onenote_notebooks()
+            .unwrap()
+            .into_iter()
+            .map(|nb| nb.notebook_key)
+            .collect();
+        keys.sort();
+        keys
+    };
+    let single_gets = || mock.single_get_hits.lock().unwrap().clone();
+
+    // Cold miss, cache hit, forced refresh: one GET each time Graph is needed.
+    for (force_refresh, gets) in [(false, 1), (false, 1), (true, 2)] {
+        let nb = resolver::resolve_notebook_with_refresh(
+            &graph,
+            &storage,
+            "me|nb-1",
+            false,
+            force_refresh,
+        )
+        .await
+        .unwrap();
+        assert_eq!(nb.notebook_key, "me|nb-1");
+        assert_eq!(single_gets().len(), gets);
+    }
+    assert_eq!(cached_keys(), ["me|nb-1", "me|nb-old"]);
+    assert_eq!(*mock.notebook_list_hits.lock().unwrap(), 0);
+
+    // A section comes from one GET and must belong to the requested notebook.
+    let section = resolver::resolve_section_with_refresh(
+        &graph,
+        &storage,
+        "me|sec-1",
+        Some("me|nb-1"),
+        false,
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(section.section_key, "me|sec-1");
+    assert_eq!(single_gets().last().unwrap(), "sections/sec-1");
+    let err = resolver::resolve_section_with_refresh(
+        &graph,
+        &storage,
+        "me|sec-1",
+        Some("me|nb-old"),
+        false,
+        false,
+    )
+    .await
+    .unwrap_err();
+    assert!(err.to_string().contains("is not in notebook"), "{err}");
+    assert_eq!(*mock.notebook_list_hits.lock().unwrap(), 0);
+
+    // Offline misses stay local; a title containing `|` still uses name matching.
+    let gets_before = single_gets().len();
+    let empty = Storage::open_in_memory().unwrap();
+    let err = resolver::resolve_notebook_with_refresh(&graph, &empty, "me|nb-1", true, false)
+        .await
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("No cached OneNote notebooks"),
+        "{err}"
+    );
+    mock.notebooks
+        .lock()
+        .unwrap()
+        .push(json!({ "id": "nb-pipe", "displayName": "Q1 | Plans" }));
+    let piped =
+        resolver::resolve_notebook_with_refresh(&graph, &storage, "Q1 | Plans", false, false)
+            .await
+            .unwrap();
+    assert_eq!(piped.id, "nb-pipe");
+    assert_eq!(*mock.notebook_list_hits.lock().unwrap(), 1);
+    assert_eq!(single_gets().len(), gets_before);
 
     graph_server.abort();
 }

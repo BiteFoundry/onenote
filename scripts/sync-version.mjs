@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Sync the version from Cargo.toml to the root and platform package.json files.
+// Sync the version from Cargo.toml to the root and platform package.json files and to
+// server.json (MCP registry `version` and the `packages[0].identifier` OCI image tag).
 //
 // Usage:
 //   node scripts/sync-version.mjs           # update files in place
@@ -45,7 +46,7 @@ function main() {
     throw new Error(`Cargo.toml version "${version}" is not a valid semver version`);
   }
 
-  const files = [path.join(ROOT, 'package.json')];
+  const files = [path.join(ROOT, 'package.json'), path.join(ROOT, 'server.json')];
 
   const npmDir = path.join(ROOT, 'npm');
   if (fs.existsSync(npmDir)) {
@@ -71,6 +72,10 @@ function main() {
         data.optionalDependencies[name] = version;
       }
     }
+
+    // server.json publishes the OCI image of the same release.
+    const image = data.packages?.[0];
+    if (image?.identifier) image.identifier = image.identifier.replace(/(:[^:/]*)?$/, `:${version}`);
 
     if (previous !== version) stale += 1;
 

@@ -43,7 +43,7 @@ fn read_tools() -> Vec<McpToolDef> {
         read_tool(
             "list_notebooks",
             "List Notebooks",
-            "List OneNote notebooks (personal + optional Teams/Group). Call first for notebook IDs for list_sections/create_section. Queries Graph unless offline:true (cached only when ONENOTE_CLI_CACHE_SECS is set); include_teams adds one Graph request per joined Team (up to ONENOTE_MAX_TEAMS, default 100). Returns { ok, notebooks, returned, has_more, next_cursor }.",
+            "List OneNote notebooks (personal + optional Teams/Group). Call first for notebook IDs for list_sections/create_section. Reuses a listing cached within ONENOTE_CLI_CACHE_SECS (default 60) unless refresh:true; offline:true reads only the cache; include_teams adds one Graph request per joined Team (up to ONENOTE_MAX_TEAMS, default 100). Returns { ok, notebooks, returned, has_more, next_cursor }.",
             json!({
                 "type": "object",
                 "properties": {
@@ -244,7 +244,7 @@ fn page_write_tools() -> Vec<McpToolDef> {
                     "section": { "type": "string", "description": "Target Notebook/Section path, section name, ID, or key from list_sections" },
                     "title": { "type": "string", "description": "Display title for the new page" },
                     "markdown": { "type": "string", "description": "Optional Markdown body content for the new page" },
-                    "image_paths": { "type": "array", "items": { "type": "string" }, "description": "Optional local file paths of images to embed inline" },
+                    "image_paths": { "type": "array", "items": { "type": "string" }, "description": "Optional local file paths of images to embed inline (not accepted over HTTP MCP)" },
                     "level": { "type": "integer", "minimum": 0, "maximum": 0, "description": "Top-level page (0 or omitted)" }
                 },
                 "additionalProperties": false
@@ -279,7 +279,7 @@ fn page_write_tools() -> Vec<McpToolDef> {
                     "page": { "type": "string", "description": "Page ID, page_key, or exact title from list_pages" },
                     "section": { "type": "string", "description": "Optional section name, Notebook/Section path, ID, or scoped key to narrow title lookup" },
                     "markdown": { "type": "string", "description": "Markdown content appended to the bottom of the page" },
-                    "image_paths": { "type": "array", "items": { "type": "string" }, "description": "Optional local file paths of images to append inline" },
+                    "image_paths": { "type": "array", "items": { "type": "string" }, "description": "Optional local file paths of images to append inline (not accepted over HTTP MCP)" },
                     "compact": { "type": "boolean", "default": true, "description": "Default true. Set false to include the full page object in the response." }
                 },
                 "additionalProperties": false
@@ -373,7 +373,7 @@ fn search_and_resource_tools() -> Vec<McpToolDef> {
                 "properties": {
                     "page": { "type": "string", "description": "Page ID, page_key, or exact title from list_pages" },
                     "index": { "type": "integer", "minimum": 0, "description": "Zero-based resource index from get_page(fields: [\"resources\"]) (default 0)" },
-                    "out_dir": { "type": "string", "description": "Optional destination directory" }
+                    "out_dir": { "type": "string", "description": "Optional destination directory. Not accepted over HTTP MCP, where path is the file name inside the server's download folder" }
                 },
                 "additionalProperties": false
             }),

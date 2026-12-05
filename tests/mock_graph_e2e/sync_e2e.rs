@@ -755,6 +755,8 @@ async fn e2e_bidirectional_sync_fixes_s1_s3_s4_s6_and_section4() {
         graph: graph.clone(),
         storage: storage.clone(),
         api_key: Some("k".to_string()),
+        mcp_allow_write: false,
+        mcp_max_output_chars: None,
     }));
     let serve_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let serve_addr = serve_listener.local_addr().unwrap();

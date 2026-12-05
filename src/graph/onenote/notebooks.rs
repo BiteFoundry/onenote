@@ -193,6 +193,21 @@ impl GraphClient {
         Ok(notebooks)
     }
 
+    /// One notebook by ID (`GET {scope}/notebooks/{id}`).
+    pub async fn get_onenote_notebook(
+        &self,
+        scope: &OnenoteScope,
+        id: &str,
+    ) -> Result<OnenoteNotebook> {
+        let path = format!(
+            "{}/notebooks/{}",
+            scope.graph_base_path()?,
+            urlencoding::encode(id)
+        );
+        let raw: GraphOnenoteNotebook = self.get_json(&path).await?;
+        Ok(raw.into_notebook(scope))
+    }
+
     /// Teams cap for this client: explicit calls use the configurable cap,
     /// budgeted background sync keeps the small one.
     pub(super) fn max_joined_teams(&self) -> usize {

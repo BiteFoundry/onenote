@@ -89,6 +89,11 @@ pub struct PatchPageBody {
     pub markdown: Option<String>,
     #[serde(default)]
     pub block_id: Option<String>,
+    /// With `with_text` and `block_id`: replace this text inside the block, keeping its formatting.
+    #[serde(default)]
+    pub replace_text: Option<String>,
+    #[serde(default)]
+    pub with_text: Option<String>,
     #[serde(default, alias = "base_content")]
     pub expected_content: Option<String>,
     #[serde(default)]

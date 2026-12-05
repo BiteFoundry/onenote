@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use bitefoundry_theme::TerminalColorTier;
 use bitefoundry_tui_chrome::{lines_to_ansi_string, print_lines_with_pager};
 use serde_json::json;
@@ -199,12 +199,9 @@ pub(super) fn delete_prompt_text(
     }
 }
 
+/// Inline text or a file (`-` reads stdin); both together are an error.
 pub(super) fn resolve_markdown_input(inline: Option<&str>, file: Option<&Path>) -> Result<String> {
-    if let Some(path) = file {
-        return std::fs::read_to_string(path)
-            .with_context(|| format!("Failed to read markdown file: {}", path.display()));
-    }
-    Ok(inline.unwrap_or_default().to_string())
+    Ok(bitefoundry_runtime::cli::read_text_input(inline, file)?.unwrap_or_default())
 }
 
 pub(super) fn default_preview_dimensions(cols: Option<u16>, rows: Option<u16>) -> (u16, u16) {

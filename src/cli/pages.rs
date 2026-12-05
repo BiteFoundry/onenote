@@ -6,6 +6,7 @@ use std::{
 };
 
 use anyhow::{bail, Context, Result};
+use bitefoundry_runtime::cli::read_text_input;
 use futures_util::{stream, StreamExt};
 use serde_json::json;
 
@@ -247,18 +248,18 @@ pub(super) async fn cmd_update_page(
     block_id: Option<&str>,
     replace_text: Option<(&str, &str)>,
     expected_content: Option<&str>,
+    expected_content_file: Option<&Path>,
     force: bool,
     json_out: bool,
     full: bool,
 ) -> Result<()> {
-    let loaded_body = match (body, file) {
-        (_, Some(path)) => Some(
-            std::fs::read_to_string(path)
-                .with_context(|| format!("Failed to read markdown file: {}", path.display()))?,
-        ),
-        (Some(b), None) => Some(b.to_string()),
-        (None, None) => None,
-    };
+    let reads_stdin = |path: Option<&Path>| path.is_some_and(|p| p.as_os_str() == "-");
+    if reads_stdin(file) && reads_stdin(expected_content_file) {
+        bail!("--file and --expected-content-file cannot both read stdin ('-').");
+    }
+    // `None` leaves the body alone (title-only update); `Some("")` is an explicit empty body.
+    let loaded_body = read_text_input(body, file)?;
+    let expected_content = read_text_input(expected_content, expected_content_file)?;
     let (_auth, graph, storage) = open_runtime(cfg, true).await?;
     let resolved_page =
         resolve_page_query_in_section(&storage, &graph, page, section, false).await?;
@@ -270,7 +271,7 @@ pub(super) async fn cmd_update_page(
         loaded_body.as_deref(),
         block_id,
         replace_text,
-        expected_content,
+        expected_content.as_deref(),
         force,
     )
     .await?;
@@ -319,10 +320,12 @@ pub(super) async fn cmd_check(
     index: Option<usize>,
     completed: Option<bool>,
     expected_content: Option<&str>,
+    expected_content_file: Option<&Path>,
     force: bool,
     json_out: bool,
     full: bool,
 ) -> Result<()> {
+    let expected_content = read_text_input(expected_content, expected_content_file)?;
     let (_auth, graph, storage) = open_runtime(cfg, true).await?;
     let resolved_page =
         resolve_page_query_in_section(&storage, &graph, page, section, false).await?;
@@ -333,7 +336,7 @@ pub(super) async fn cmd_check(
         block_id,
         index,
         completed,
-        expected_content,
+        expected_content.as_deref(),
         force,
     )
     .await?;

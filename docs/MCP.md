@@ -64,7 +64,7 @@ The server resolves the signed-in account and local cache on the first `tools/ca
 Each tool description in `tools/list` states what a call costs, so agents can avoid expensive patterns:
 
 - `search_pages` is local (no network). `refresh: true` first runs a full account sync, which issues many Graph requests on large accounts; do not use it in loops.
-- `list_notebooks`, `list_sections`, `list_pages` and `get_page` call Microsoft Graph unless `offline: true`. A recent cached list is reused only when `ONENOTE_CLI_CACHE_SECS` is set; `refresh: true` always refetches.
+- `list_notebooks`, `list_sections`, `list_pages` and `get_page` call Microsoft Graph unless `offline: true`. A list cached within `ONENOTE_CLI_CACHE_SECS` (default 60 seconds; `0` turns reuse off) is reused; `refresh: true` always refetches.
 - `include_teams` adds one Graph request per joined Team (up to `ONENOTE_MAX_TEAMS`, default 100). `list_sections` without `notebook` lists every notebook, including Teams notebooks, and then each notebook's sections.
 - `copy_page` blocks for up to `wait_seconds` while it polls the server-side copy. `download_resource` downloads the full file to disk.
 

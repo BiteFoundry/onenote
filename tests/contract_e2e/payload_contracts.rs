@@ -576,3 +576,95 @@ async fn mcp_write_tool_is_compact_by_default_and_supports_full() {
 // ===========================================================================
 // Lists (U3), whoami (U4), HTTP (U5)
 // ===========================================================================
+
+#[tokio::test]
+async fn cli_baseline_files_failed_logins_and_broken_config_keep_settings() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (cfg_dir, data_dir) = (tmp.path().join("cfg"), tmp.path().join("data"));
+    std::fs::create_dir_all(&cfg_dir).unwrap();
+    let graph = closed_graph_url();
+    let run = |args: Vec<String>| {
+        let (graph, cfg_dir, data_dir) = (graph.clone(), cfg_dir.clone(), data_dir.clone());
+        async move {
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            run_onenote(&graph, &cfg_dir, &data_dir, None, &args).await
+        }
+    };
+    let argv = |args: &[&str]| args.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+    let stderr = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).into_owned();
+
+    // One stdin cannot feed both the new body and the baseline.
+    let out = run(argv(&[
+        "update",
+        "Page",
+        "--file",
+        "-",
+        "--expected-content-file",
+        "-",
+    ]))
+    .await;
+    assert!(!out.status.success());
+    assert!(
+        stderr(&out).contains("cannot both read stdin"),
+        "{}",
+        stderr(&out)
+    );
+    for command in ["update", "check"] {
+        let out = run(argv(&[
+            command,
+            "Page",
+            "--expected-content",
+            "a",
+            "--expected-content-file",
+            "b.txt",
+        ]))
+        .await;
+        assert!(!out.status.success());
+        assert!(
+            stderr(&out).contains("cannot be used with"),
+            "{}",
+            stderr(&out)
+        );
+    }
+
+    // A token file that yields no token is not remembered; one that does is.
+    let config = cfg_dir.join("config.toml");
+    let missing = tmp.path().join("missing-token.txt");
+    let token = tmp.path().join("token.txt");
+    std::fs::write(&token, "opaque-token").unwrap();
+    let login = |path: &Path| argv(&["login", "--token-file", path.to_str().unwrap()]);
+    let out = run(login(&missing)).await;
+    assert!(!out.status.success());
+    assert!(!std::fs::read_to_string(&config)
+        .unwrap_or_default()
+        .contains("missing-token"));
+    run(login(&token)).await;
+    assert!(std::fs::read_to_string(&config)
+        .unwrap()
+        .contains("token.txt"));
+
+    // A config.toml that does not parse is reported and never overwritten.
+    std::fs::write(&config, "density = [broken").unwrap();
+    let out = run(argv(&["doctor", "--json"])).await;
+    let report: Value =
+        serde_json::from_slice(&out.stdout).unwrap_or_else(|_| panic!("{}", stderr(&out)));
+    assert!(
+        report["config_error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("is not valid"),
+        "{report}"
+    );
+    assert!(
+        stderr(&out).contains("Using default settings"),
+        "{}",
+        stderr(&out)
+    );
+    let out = run(login(&token)).await;
+    assert!(!out.status.success());
+    assert!(stderr(&out).contains("left unchanged"), "{}", stderr(&out));
+    assert_eq!(
+        std::fs::read_to_string(&config).unwrap(),
+        "density = [broken"
+    );
+}

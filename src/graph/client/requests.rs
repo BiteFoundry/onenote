@@ -290,10 +290,12 @@ impl GraphClient {
         Ok(out)
     }
 
-    /// Streams a Graph or external asset download directly to `dest_path` using a 64 KiB `BufWriter`.
+    /// Streams a Graph or external asset download into `file`, already created at `dest_path`,
+    /// using a 64 KiB `BufWriter`.
     pub async fn get_to_file(
         &self,
         url_or_path: &str,
+        file: std::fs::File,
         dest_path: &Path,
         use_bearer: bool,
     ) -> Result<u64> {
@@ -309,9 +311,7 @@ impl GraphClient {
             )
             .await?;
 
-        let file = tokio::fs::File::create(dest_path).await.with_context(|| {
-            format!("Failed to create destination file: {}", dest_path.display())
-        })?;
+        let file = tokio::fs::File::from_std(file);
         let mut writer = tokio::io::BufWriter::with_capacity(64 * 1024, file);
         let mut stream = resp.bytes_stream();
         let mut total_written: u64 = 0;

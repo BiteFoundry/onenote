@@ -12,7 +12,7 @@ use super::html_helpers::{
     collapse_html_whitespace, is_html5_void_tag, non_empty_attr, normalize_xhtml_for_html5ever,
 };
 use super::patch::{
-    block_baseline_content, build_replace_title_patch, find_replace_element,
+    block_baseline_content, build_replace_title_patch, can_replace_element, find_replace_element,
     normalize_compare_text, page_body, replace_element,
 };
 use super::render::tag_inline_prefix_md;
@@ -519,11 +519,11 @@ pub fn build_replace_page_body_commands(
     }
     let body = page_body(&doc).context("Page XHTML has no body.")?;
     let elements: Vec<_> = body.child_elements().collect();
-    if body.children().any(|node| {
-        node.value()
-            .as_text()
-            .is_some_and(|text| !text.trim().is_empty())
-    }) {
+    let outline = match elements[..] {
+        [only] if only.value().name() == "div" && !can_replace_element(only) => Some(only),
+        _ => None,
+    };
+    if has_loose_text(body) || outline.is_some_and(has_loose_text) {
         bail!("The page contains text outside identified elements. {guidance}");
     }
     if elements.len() != 1 && elements.iter().any(|el| el.value().name() == "div") {
@@ -531,6 +531,12 @@ pub fn build_replace_page_body_commands(
     }
     if elements.is_empty() {
         bail!("No replaceable body elements were returned by Graph. {guidance}");
+    }
+    if let Some(outline) = outline {
+        let edits = outline_child_commands(detail, &doc, outline, &normalized)
+            .map_err(|err| anyhow::anyhow!("{err} {guidance}"))?;
+        cmds.extend(edits);
+        return Ok(cmds);
     }
     let fragment = markdown_to_onenote_html_fragment(new_markdown, &[]);
     for (index, el) in elements.into_iter().enumerate() {
@@ -550,4 +556,95 @@ pub fn build_replace_page_body_commands(
         cmds.push(replace_element(&id, content));
     }
     Ok(cmds)
+}
+
+fn has_loose_text(el: ElementRef<'_>) -> bool {
+    el.children().any(|node| {
+        node.value()
+            .as_text()
+            .is_some_and(|text| !text.trim().is_empty())
+    })
+}
+
+/// `text` without a leading `block` that ends at a line boundary.
+fn strip_leading_block<'a>(text: &'a str, block: &str) -> Option<&'a str> {
+    let after = text.trim_start_matches('\n').strip_prefix(block)?;
+    (block.is_empty() || after.is_empty() || after.starts_with('\n')).then_some(after)
+}
+
+fn strip_trailing_block<'a>(text: &'a str, block: &str) -> Option<&'a str> {
+    let before = text.trim_end_matches('\n').strip_suffix(block)?;
+    (block.is_empty() || before.is_empty() || before.ends_with('\n')).then_some(before)
+}
+
+/// Graph only appends to an absolutely positioned outline, so keep its unchanged
+/// leading and trailing children and act on the children between them.
+fn outline_child_commands(
+    detail: &OnenotePageDetail,
+    doc: &Html,
+    outline: ElementRef<'_>,
+    markdown: &str,
+) -> Result<Vec<OnenotePatchCommand>> {
+    let children: Vec<_> = outline.child_elements().collect();
+    let rendered: Vec<String> = children
+        .iter()
+        .map(|child| {
+            let page = format!("<html><body>{}</body></html>", child.html());
+            normalize_compare_text(
+                &parse_onenote_page_xhtml(detail.summary.clone(), &page).body_markdown,
+            )
+        })
+        .collect();
+    let (mut front, mut back, mut rest) = (0, children.len(), markdown);
+    while let Some(after) = rendered
+        .get(front)
+        .and_then(|old| strip_leading_block(rest, old))
+    {
+        rest = after;
+        front += 1;
+    }
+    while back > front {
+        let Some(before) = strip_trailing_block(rest, &rendered[back - 1]) else {
+            break;
+        };
+        rest = before;
+        back -= 1;
+    }
+    let target = |el: ElementRef<'_>| {
+        non_empty_attr(el, "id")
+            .or_else(|| non_empty_attr(el, "data-id").map(|id| format!("#{id}")))
+            .context("Graph returned no generated ID for a body element.")
+    };
+    let fragment = markdown_to_onenote_html_fragment(rest.trim_matches('\n'), &[]);
+    let changed = &children[front..back];
+    if changed.is_empty() {
+        if fragment.is_empty() {
+            return Ok(Vec::new());
+        }
+        let (target, action, position) = match (front, back == children.len()) {
+            (_, true) => (target(outline)?, "append", None),
+            (0, false) => (target(outline)?, "append", Some("before")),
+            _ => (target(children[front - 1])?, "insert", None),
+        };
+        return Ok(vec![OnenotePatchCommand {
+            target,
+            action: action.to_owned(),
+            position: position.map(str::to_owned),
+            content: fragment,
+        }]);
+    }
+    // Graph has no delete action: removed children become empty paragraphs.
+    changed
+        .iter()
+        .enumerate()
+        .map(|(index, &child)| {
+            let (_, id) = find_replace_element(doc, &target(child)?)?;
+            let content = if index == 0 && !fragment.is_empty() {
+                fragment.clone()
+            } else {
+                "<p></p>".to_owned()
+            };
+            Ok(replace_element(&id, content))
+        })
+        .collect()
 }

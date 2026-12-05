@@ -54,9 +54,10 @@ pub(super) async fn cmd_login(
 ) -> Result<()> {
     if let Some(ref tf) = token_file {
         cfg.token_file = tf.to_string_lossy().into_owned();
-        cfg.save()?;
         let auth = AuthManager::new(cfg.clone())?;
         let tok = auth.valid_access_token().await?;
+        // Saved only once the file yields a token, so a failed login keeps the previous setting.
+        cfg.save()?;
         let diag = diagnose_access_token_scopes(&tok);
         if json_out {
             println!(
@@ -81,9 +82,7 @@ pub(super) async fn cmd_login(
     if let Some(ref tid) = tenant_id {
         cfg.tenant_id = tid.clone();
     }
-    if client_id.is_some() || tenant_id.is_some() {
-        let _ = cfg.save();
-    }
+    let save_app_ids = client_id.is_some() || tenant_id.is_some();
 
     let auth = AuthManager::new(cfg.clone())?;
     let tokens = auth
@@ -96,6 +95,12 @@ pub(super) async fn cmd_login(
             port,
         })
         .await?;
+    // Saved only after sign-in succeeds, so a failed login keeps the previous client and tenant.
+    if save_app_ids {
+        cfg.save().context(
+            "Signed in, but the client and tenant IDs could not be saved to config.toml",
+        )?;
+    }
 
     let graph = GraphClient::new(cfg.clone(), auth.clone())?;
     let profile = graph.get_me().await.ok();
@@ -206,7 +211,8 @@ pub(super) async fn cmd_whoami(cfg: &AppConfig, json_out: bool) -> Result<()> {
 
 pub(super) async fn cmd_doctor(cfg: &AppConfig, online: bool, json_out: bool) -> Result<()> {
     let auth = AuthManager::new(cfg.clone())?;
-    let tok = auth.current_tokens().await;
+    let tok = auth.resolve_current_tokens_raw().await;
+    let config_error = config::config_file_error(&config::config_file_path());
     let graph = GraphClient::new(cfg.clone(), auth.clone())?;
     let (db_file, cache_identity) =
         match resolve_cache_user_id(&auth, &graph, IdentityMode::LocalOnly).await {
@@ -273,6 +279,7 @@ pub(super) async fn cmd_doctor(cfg: &AppConfig, online: bool, json_out: bool) ->
             serde_json::to_string_pretty(&json!({
                 "version": env!("CARGO_PKG_VERSION"),
                 "config_file": config::config_file_path(),
+                "config_error": config_error,
                 "credentials_file": config::credential_fallback_path(),
                 "db_file": db_file,
                 "db_on_network_fs": db_on_network_fs,
@@ -297,6 +304,9 @@ pub(super) async fn cmd_doctor(cfg: &AppConfig, online: bool, json_out: bool) ->
     } else {
         println!("onenote-cli v{}", env!("CARGO_PKG_VERSION"));
         println!("Config:         {}", config::config_file_path().display());
+        if let Some(err) = config_error.as_deref() {
+            println!("Config error:   {err} (defaults in use; the file is left unchanged)");
+        }
         match db_file.as_ref() {
             Some(path) => println!("Database:       {}", path.display()),
             None => println!("Database:       (unresolved)"),

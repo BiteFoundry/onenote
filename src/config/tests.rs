@@ -149,7 +149,7 @@ fn test_app_config_env_overrides_and_fallbacks() {
         ]);
         assert_eq!(data_dir(), PathBuf::from(&dir_str));
         let def = AppConfig::default();
-        assert_eq!(def.cli_cache_ttl_secs, 0);
+        assert_eq!(def.cli_cache_ttl_secs, 60);
         assert_eq!(def.client_id, "azure-cid");
         assert!(def.share_m365_auth);
         let scopes = def.effective_scopes();

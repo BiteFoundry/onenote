@@ -35,6 +35,12 @@ pub use crate::ops::{
     GuardedUpdateResult,
 };
 pub use args::{Cli, Command, DaemonCommand};
+
+/// Warning for a notebook or section that OneNote created but the local cache did not store. The
+/// call still reports the created object, so a retry does not create a duplicate.
+pub(crate) fn created_but_not_cached(err: &anyhow::Error) -> String {
+    format!("Created in OneNote, but the local cache was not updated: {err:#}")
+}
 pub(crate) use format::{page_content_json, write_result_json, PageSurface};
 pub use parse::try_fast_help_or_version;
 pub use runtime::{build_onenote_scope_from_args, open_runtime};
@@ -387,6 +393,7 @@ async fn dispatch_page_command(
             replace_text,
             with_text,
             expected_content,
+            expected_content_file,
             check,
             force,
             repo,
@@ -404,6 +411,7 @@ async fn dispatch_page_command(
                     block_id.as_deref(),
                     replace_text.as_deref().zip(with_text.as_deref()),
                     expected_content.as_deref(),
+                    expected_content_file.as_deref(),
                     force,
                     json,
                     full,
@@ -421,6 +429,7 @@ async fn dispatch_page_command(
             done,
             undone,
             expected_content,
+            expected_content_file,
             force,
             json,
             full,
@@ -433,6 +442,7 @@ async fn dispatch_page_command(
                 index,
                 (done || undone).then_some(done),
                 expected_content.as_deref(),
+                expected_content_file.as_deref(),
                 force,
                 json,
                 full,
@@ -656,6 +666,8 @@ pub async fn dispatch_command_with_options(
             allow_keyless,
             allowed_hosts,
             cors_origins,
+            mcp_allow_write,
+            mcp_max_output_chars,
         }) => {
             let (_auth, graph, storage) = open_runtime(cfg, false).await?;
             serve::run(
@@ -669,6 +681,8 @@ pub async fn dispatch_command_with_options(
                     allow_keyless,
                     allowed_hosts,
                     cors_origins,
+                    mcp_allow_write,
+                    mcp_max_output_chars,
                 },
             )
             .await

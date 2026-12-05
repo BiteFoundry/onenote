@@ -36,7 +36,13 @@ pub(crate) async fn resolve_cache_user_id(
     graph: &GraphClient,
     mode: IdentityMode,
 ) -> Result<(Option<String>, IdentitySource)> {
-    let Some(tok) = auth.current_tokens().await else {
+    // Choosing a cache for a local-only call must not refresh, upgrade or save any token.
+    let tok = if mode == IdentityMode::LocalOnly {
+        auth.resolve_current_tokens_raw().await
+    } else {
+        auth.current_tokens().await
+    };
+    let Some(tok) = tok else {
         return Ok((None, IdentitySource::NoToken));
     };
     if let Some(id) = tok

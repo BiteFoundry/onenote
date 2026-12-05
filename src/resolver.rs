@@ -8,9 +8,20 @@ use anyhow::{bail, Result};
 
 use crate::{
     graph::GraphClient,
-    models::{OnenoteNotebook, OnenotePageSummary, OnenoteSection},
+    models::{OnenoteNotebook, OnenotePageSummary, OnenoteScope, OnenoteSection},
     storage::Storage,
 };
+
+/// The scope and ID of an explicit `me|…`, `group:…|…` or `site:…|…` key. A title that merely
+/// contains `|` gives `None` and stays with name matching.
+fn explicit_entity_key(query: &str) -> Option<(OnenoteScope, String)> {
+    let (prefix, id) = query.trim().split_once('|')?;
+    let id = id.trim();
+    if prefix.trim().is_empty() || id.is_empty() {
+        return None;
+    }
+    Some((OnenoteScope::from_scope_key(prefix, None)?, id.to_string()))
+}
 
 /// Resolves a OneNote notebook query against an in-memory slice of `OnenoteNotebook`s.
 ///
@@ -117,6 +128,14 @@ pub async fn resolve_notebook_with_refresh(
                 "No cached OneNote notebooks found. Run without --offline or run `onenote sync`."
             );
         }
+    }
+
+    // An explicit key needs one notebook. Only that row is stored: reconciling a scope from a
+    // single answer would drop its siblings from the cache.
+    if let Some((scope, id)) = explicit_entity_key(query) {
+        let notebook = graph.get_onenote_notebook(&scope, &id).await?;
+        storage.upsert_onenote_notebooks(std::slice::from_ref(&notebook))?;
+        return Ok(notebook);
     }
 
     let fetched = graph.list_all_accessible_notebooks_scoped(true).await?;
@@ -227,6 +246,24 @@ pub async fn resolve_section_with_refresh(
         } else if prefer_cache {
             bail!("No cached OneNote sections found. Run without --offline or run `onenote sync`.");
         }
+    }
+
+    if let Some((scope, id)) = explicit_entity_key(section_query) {
+        let section = graph.get_onenote_section(&scope, &id).await?;
+        if let Some(nb_key) = nb_key_filter.as_deref() {
+            let parent = section
+                .notebook_id
+                .as_deref()
+                .map(|nb| section.scope.make_entity_key(nb));
+            if parent.as_deref() != Some(nb_key) {
+                bail!(
+                    "OneNote section '{}' is not in notebook '{nb_key}'.",
+                    section.section_key
+                );
+            }
+        }
+        storage.upsert_onenote_sections(std::slice::from_ref(&section))?;
+        return Ok(section);
     }
 
     let nb_res = graph.list_all_accessible_notebooks_scoped(true).await?;

@@ -324,6 +324,9 @@ pub enum Command {
         /// Expected baseline content of the target block/page from your prior read; aborts with conflict if remote changed
         #[arg(long = "expected-content", visible_alias = "base-content")]
         expected_content: Option<String>,
+        /// Read --expected-content from a file (`-` reads stdin)
+        #[arg(long, value_name = "PATH", conflicts_with = "expected_content")]
+        expected_content_file: Option<PathBuf>,
         /// Check for a newer `onenote` release on GitHub without installing (self-update mode)
         #[arg(long)]
         check: bool,
@@ -370,6 +373,9 @@ pub enum Command {
         /// Expected baseline content of the target to-do block from your prior read; aborts with conflict if remote changed
         #[arg(long = "expected-content", visible_alias = "base-content")]
         expected_content: Option<String>,
+        /// Read --expected-content from a file (`-` reads stdin)
+        #[arg(long, value_name = "PATH", conflicts_with = "expected_content")]
+        expected_content_file: Option<PathBuf>,
         /// Override conflict check if the target to-do block changed remotely
         #[arg(long)]
         force: bool,
@@ -471,6 +477,12 @@ pub enum Command {
         /// (repeatable). Without it every cross-origin browser request is refused
         #[arg(long = "cors-origin", value_name = "ORIGIN")]
         cors_origins: Vec<String>,
+        /// List and run tools that modify data on `POST /mcp` (read-only by default)
+        #[arg(long)]
+        mcp_allow_write: bool,
+        /// Character budget for `POST /mcp` tool output (default 32000)
+        #[arg(long, value_name = "CHARS")]
+        mcp_max_output_chars: Option<usize>,
     },
     /// Start the stdio MCP (JSON-RPC 2.0) server for AI agents
     #[command(visible_alias = "mcp-server")]

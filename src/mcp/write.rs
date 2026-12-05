@@ -30,8 +30,11 @@ pub(super) async fn create_notebook(
     };
     let scope = cli::build_onenote_scope_from_args(scope_arg("group_id")?, scope_arg("site_id")?)?;
     let created = graph.create_onenote_notebook(&scope, &nb_name).await?;
-    storage.upsert_onenote_notebooks(std::slice::from_ref(&created))?;
-    Ok(json!({ "ok": true, "notebook": created }))
+    let mut out = json!({ "ok": true, "notebook": created });
+    if let Err(err) = storage.upsert_onenote_notebooks(std::slice::from_ref(&created)) {
+        out["warnings"] = json!([cli::created_but_not_cached(&err)]);
+    }
+    Ok(out)
 }
 
 pub(super) async fn rename_notebook(graph: &GraphClient, args: &Args<'_>) -> Result<Value> {
@@ -53,8 +56,11 @@ pub(super) async fn create_section(
     let created = graph
         .create_onenote_section(&nb.scope, &nb.id, &sec_name)
         .await?;
-    storage.upsert_onenote_sections(std::slice::from_ref(&created))?;
-    Ok(json!({ "ok": true, "notebook": nb, "section": created }))
+    let mut out = json!({ "ok": true, "notebook": nb, "section": created });
+    if let Err(err) = storage.upsert_onenote_sections(std::slice::from_ref(&created)) {
+        out["warnings"] = json!([cli::created_but_not_cached(&err)]);
+    }
+    Ok(out)
 }
 
 pub(super) async fn rename_section(

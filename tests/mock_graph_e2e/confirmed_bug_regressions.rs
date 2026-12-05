@@ -208,6 +208,8 @@ async fn regression_onenote_bug_08_ambiguous_page_cli_and_http() {
         graph: graph.clone(),
         storage: storage.clone(),
         api_key: None,
+        mcp_allow_write: false,
+        mcp_max_output_chars: None,
     });
     let api_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let api_addr = api_listener.local_addr().unwrap();
@@ -1185,6 +1187,8 @@ async fn regression_onenote_bug_03_http_api_contract_and_compat() {
         graph: graph.clone(),
         storage: storage.clone(),
         api_key: None,
+        mcp_allow_write: false,
+        mcp_max_output_chars: None,
     });
     let api_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let api_addr = api_listener.local_addr().unwrap();

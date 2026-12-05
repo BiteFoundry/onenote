@@ -163,8 +163,8 @@ pub struct AppConfig {
     pub token_refresh_mins: u64,
     /// Allow falling back to `TEAMS_TOKEN_FILE` or `teams-cli` stored M365 tokens when no `onenote-cli` token is configured (`ONENOTE_SHARE_M365_AUTH`, default `true`).
     pub share_m365_auth: bool,
-    /// CLI local cache TTL in seconds (`ONENOTE_CLI_CACHE_SECS`, default `0`).
-    /// Defaults to `0` so CLI invocations fetch fresh unless `ONENOTE_CLI_CACHE_SECS`, `cli_cache_ttl_secs`, or `--cached` is used.
+    /// CLI local cache TTL in seconds (`ONENOTE_CLI_CACHE_SECS`, default `60`).
+    /// A listing fetched within this window is reused; `0` always fetches fresh, and `--refresh` forces a fetch.
     pub cli_cache_ttl_secs: u64,
     /// Automatically start and attach to the lightweight background sync daemon (`ONENOTE_AUTO_DAEMON=1|true`, default `false`).
     pub auto_daemon: bool,
@@ -273,6 +273,18 @@ pub(crate) fn env_overrides(lookup: impl Fn(&str) -> Option<String>) -> EnvOverr
     }
 }
 
+/// Why `config.toml` cannot be used, when it exists but does not parse. Commands then run on
+/// defaults, and `AppConfig::save` refuses to replace the file, so the user's settings survive.
+pub fn config_file_error(path: &Path) -> Option<String> {
+    let raw = fs::read_to_string(path).ok()?;
+    let err = toml::from_str::<AppConfig>(&raw).err()?;
+    Some(format!(
+        "{} is not valid: {}",
+        path.display(),
+        err.message()
+    ))
+}
+
 impl Default for AppConfig {
     fn default() -> Self {
         let mut cfg = Self::builtin_defaults();
@@ -303,7 +315,7 @@ impl AppConfig {
             token_refresh_cmd: String::new(),
             token_refresh_mins: 5,
             share_m365_auth: true,
-            cli_cache_ttl_secs: 0,
+            cli_cache_ttl_secs: 60,
             auto_daemon: false,
             density: DensityMode::default(),
             theme: ThemePreset::default(),
@@ -313,7 +325,11 @@ impl AppConfig {
     }
 
     pub fn load() -> Self {
-        let Ok(mut cfg) = Self::load_from(&config_file_path()) else {
+        let path = config_file_path();
+        let Ok(mut cfg) = Self::load_from(&path) else {
+            if let Some(err) = config_file_error(&path) {
+                eprintln!("Warning: {err}. Using default settings; the file is left unchanged.");
+            }
             return Self::default();
         };
         // Environment variables take precedence over file values when set.
@@ -336,6 +352,9 @@ impl AppConfig {
             return Ok(());
         }
         let path = config_file_path();
+        if let Some(err) = config_file_error(&path) {
+            anyhow::bail!("{err}. Fix or remove it first; it was left unchanged.");
+        }
         self.for_saving(&env_overrides(process_env), &path)
             .save_to(&path)
     }

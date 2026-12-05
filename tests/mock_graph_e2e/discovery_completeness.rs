@@ -78,6 +78,8 @@ async fn assert_list_warnings(
         graph: graph.clone(),
         storage: storage.clone(),
         api_key: None,
+        mcp_allow_write: false,
+        mcp_max_output_chars: None,
     }));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -140,6 +142,10 @@ async fn partial_section_fetch_keeps_cached_sections_and_pages() {
                     }))
                     .into_response(),
                     ("GET", "/v1.0/me/joinedTeams") => Json(json!({ "value": [] })).into_response(),
+                    ("GET", "/v1.0/me/onenote/notebooks/nb-1") => Json(json!({
+                        "id": "nb-1", "displayName": "Engineering", "isDefault": true
+                    }))
+                    .into_response(),
                     ("GET", "/v1.0/me/onenote/notebooks/nb-1/sections") => Json(json!({
                         "value": [{
                             "id": "sec-direct",
@@ -181,6 +187,13 @@ async fn partial_section_fetch_keeps_cached_sections_and_pages() {
                         };
                         Json(json!({ "value": value })).into_response()
                     }
+                    ("GET", "/v1.0/me/onenote/sections/sec-grouped") => Json(json!({
+                        "id": "sec-grouped",
+                        "displayName": "Grouped",
+                        "parentNotebook": { "id": "nb-1", "displayName": "Engineering" },
+                        "parentSectionGroup": { "id": "sg-1", "displayName": "Archive" }
+                    }))
+                    .into_response(),
                     ("GET", "/v1.0/me/onenote/sections/sec-grouped/pages") => Json(json!({
                         "value": [{
                             "id": "page-grouped",

@@ -58,6 +58,8 @@ async fn make_inprocess_serve(
         graph: graph.clone(),
         storage: storage.clone(),
         api_key: None,
+        mcp_allow_write: false,
+        mcp_max_output_chars: None,
     });
     let app = serve::build_router(state);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

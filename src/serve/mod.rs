@@ -12,6 +12,7 @@
 //! - `POST /v1/onenote/pages/{page_key}/todo` (alias: `/toggle-todo`)
 //! - `POST /v1/onenote/resources/download` (alias: `/pages/{page_key}/resources/download`)
 //! - `GET /v1/onenote/search`
+//! - `POST /mcp` (Streamable HTTP MCP; read-only unless `--mcp-allow-write`)
 //!
 //! (Also mounted under `/onenote/*` for ergonomic unversioned access.)
 
@@ -51,6 +52,10 @@ pub struct AppState {
     pub graph: GraphClient,
     pub storage: Storage,
     pub api_key: Option<String>,
+    /// `--mcp-allow-write`: list and run write tools on `POST /mcp`.
+    pub mcp_allow_write: bool,
+    /// `--mcp-max-output-chars`; `None` keeps the kit default of 32,000.
+    pub mcp_max_output_chars: Option<usize>,
 }
 
 /// Thin wrapper over [`bitefoundry_serve::ApiError`] preserving OneNote's route error wire shape
@@ -278,6 +283,10 @@ pub struct ServeOptions {
     pub allowed_hosts: Vec<String>,
     /// Exact browser origins allowed to call the API (`--cors-origin`).
     pub cors_origins: Vec<String>,
+    /// `--mcp-allow-write`.
+    pub mcp_allow_write: bool,
+    /// `--mcp-max-output-chars`.
+    pub mcp_max_output_chars: Option<usize>,
 }
 
 fn onenote_routes() -> Router<Arc<AppState>> {
@@ -335,12 +344,20 @@ pub fn build_router_with_guard(state: Arc<AppState>, guard: ServeGuard) -> Route
         AuthConfig::new(auth).with_accept_x_api_key(true),
     );
 
+    let mcp = crate::mcp::http_router(
+        state.config.clone(),
+        state.graph.clone(),
+        state.storage.clone(),
+        state.mcp_allow_write,
+        state.mcp_max_output_chars,
+    );
     let inner = Router::new()
         .route("/health", get(health))
         .route("/v1/whoami", get(whoami))
         .nest("/v1/onenote", onenote_routes())
         .nest("/onenote", onenote_routes())
-        .with_state(state);
+        .with_state(state)
+        .merge(mcp);
 
     harden_router(inner, &hardened_cfg)
 }
@@ -373,6 +390,8 @@ pub async fn run(
         graph,
         storage,
         api_key: auth.token().map(str::to_string),
+        mcp_allow_write: options.mcp_allow_write,
+        mcp_max_output_chars: options.mcp_max_output_chars,
     });
     let app = build_router_with_guard(state, guard);
     let listener = TcpListener::bind(addr)
