@@ -74,7 +74,7 @@ pub struct PendingPixelGraphic {
     pub protocol: TerminalImageProtocol,
     /// Optional pre-encoded terminal escape sequence payload (used by inline HTML preview graphics
     /// whose rendered images live in `HtmlPreviewOverlay`'s cache rather than `AppState::image_cache`).
-    pub preencoded_payload: Option<String>,
+    pub preencoded_payload: Option<Arc<str>>,
 }
 
 #[derive(Debug, Clone, Default)]

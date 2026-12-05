@@ -68,12 +68,12 @@ fn cached_map_payload_len(
                 && rendered.rows <= fit_rows
                 && rendered.pixel_payload.is_some())
         {
-            Some(rendered.pixel_payload.as_ref().map_or(0, String::len))
+            Some(rendered.pixel_payload.as_deref().map_or(0, str::len))
         } else {
             None
         }
     } else {
-        rendered.pixel_payload.as_ref().map(String::len)
+        rendered.pixel_payload.as_deref().map(str::len)
     }
 }
 
@@ -95,8 +95,8 @@ fn resolve_map_payload<'a>(
         let eff_vw = vw.min(fit_cols);
         let eff_vh = vh.min(fit_rows);
         rendered
-            .viewport_pixel_payload(sx, sy, eff_vw, eff_vh)
-            .map(|(p, _, _)| Cow::Owned(p))
+            .viewport_pixel_payload_cow(sx, sy, eff_vw, eff_vh)
+            .map(|(p, _, _)| p)
             .or_else(|| {
                 if rendered.cols <= eff_vw && rendered.rows <= eff_vh {
                     rendered.pixel_payload.as_deref().map(Cow::Borrowed)
@@ -108,8 +108,8 @@ fn resolve_map_payload<'a>(
         rendered.pixel_payload.as_deref().map(Cow::Borrowed)
     } else {
         rendered
-            .viewport_pixel_payload(0, 0, fit_cols, fit_rows)
-            .map(|(p, _, _)| Cow::Owned(p))
+            .viewport_pixel_payload_cow(0, 0, fit_cols, fit_rows)
+            .map(|(p, _, _)| p)
     }
 }
 
@@ -173,7 +173,7 @@ pub(super) fn draw_frame(
         else {
             continue;
         };
-        let Some(payload_len) = pg.preencoded_payload.as_ref().map(String::len).or_else(|| {
+        let Some(payload_len) = pg.preencoded_payload.as_deref().map(str::len).or_else(|| {
             cached_map_payload_len(
                 &app.image_cache,
                 &pg.cache_key,
@@ -215,8 +215,8 @@ pub(super) fn draw_frame(
         &plan,
         |idx, graphic| -> Option<Cow<'_, str>> {
             let pg = pending_ref.get(desired_pg_indices[idx])?;
-            if let Some(ref preencoded) = pg.preencoded_payload {
-                Some(Cow::Borrowed(preencoded.as_str()))
+            if let Some(preencoded) = pg.preencoded_payload.as_deref() {
+                Some(Cow::Borrowed(preencoded))
             } else {
                 resolve_map_payload(
                     img_cache,

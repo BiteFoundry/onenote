@@ -50,7 +50,7 @@ mod tests {
     use super::needs_multi_thread_runtime;
 
     #[test]
-    fn detects_multi_thread_commands_only_for_tui_serve_mcp_and_daemon_run() {
+    fn detects_multi_thread_commands_only_for_tui_serve_api_and_daemon_run() {
         assert!(needs_multi_thread_runtime(["onenote"]));
         assert!(needs_multi_thread_runtime(["onenote", "--theme", "nord"]));
         assert!(needs_multi_thread_runtime(["onenote", "--theme=default"]));
@@ -66,8 +66,8 @@ mod tests {
         assert!(needs_multi_thread_runtime(["onenote", "tui"]));
         assert!(needs_multi_thread_runtime(["onenote", "serve"]));
         assert!(needs_multi_thread_runtime(["onenote", "api"]));
-        assert!(needs_multi_thread_runtime(["onenote", "mcp"]));
-        assert!(needs_multi_thread_runtime(["onenote", "mcp-server"]));
+        assert!(!needs_multi_thread_runtime(["onenote", "mcp"]));
+        assert!(!needs_multi_thread_runtime(["onenote", "mcp-server"]));
         assert!(needs_multi_thread_runtime(["onenote", "daemon", "run"]));
 
         for sub in ["status", "stop", "start", "restart"] {
