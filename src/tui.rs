@@ -178,7 +178,7 @@ fn compute_wake_deadline(
         ),
         None => next_ui_deadline(app, ui, now),
     };
-    let render_deadline = dirty.then(|| pacer.next_render_deadline(now)).flatten();
+    let render_deadline = dirty.then(|| pacer.next_render_deadline(now).unwrap_or(now));
     earliest_deadline(ui_deadline, render_deadline)
 }
 

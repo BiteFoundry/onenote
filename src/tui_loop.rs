@@ -331,7 +331,7 @@ pub(super) fn spawn_sync_supervisor(args: SyncSupervisorArgs) {
             return;
         }
         if config.auto_daemon {
-            let _ = crate::daemon::ensure_daemon_started(&config).await;
+            let _ = crate::daemon::ensure_daemon_auto_started(&config).await;
         }
         if core_tx.is_closed() {
             return;

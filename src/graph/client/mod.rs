@@ -83,7 +83,7 @@ pub struct GraphClient {
     pub(super) auth: AuthManager,
     pub(super) config: AppConfig,
     pub(super) http: reqwest::Client,
-    pub(super) operation_http: reqwest::Client,
+    pub(super) operation_http: Arc<OnceLock<reqwest::Client>>,
     pub(super) my_user_id: Option<String>,
     pub(super) cached_my_user_id: Arc<OnceLock<String>>,
     pub(super) resolve_user_mutex: Arc<tokio::sync::Mutex<()>>,
@@ -98,27 +98,24 @@ pub struct GraphClient {
     pub(super) request_allowance: Option<RequestAllowance>,
 }
 
+fn http_builder() -> Result<reqwest::ClientBuilder> {
+    Ok(crate::http::client_builder()?
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(60))
+        .tcp_nodelay(true)
+        .pool_max_idle_per_host(16)
+        .pool_idle_timeout(Duration::from_secs(90))
+        .tcp_keepalive(Duration::from_secs(30)))
+}
+
 impl GraphClient {
     pub fn new(config: AppConfig, auth: AuthManager) -> Result<Self> {
-        let http_builder = || -> Result<reqwest::ClientBuilder> {
-            Ok(crate::http::client_builder()?
-                .connect_timeout(Duration::from_secs(10))
-                .timeout(Duration::from_secs(60))
-                .tcp_nodelay(true)
-                .pool_max_idle_per_host(16)
-                .pool_idle_timeout(Duration::from_secs(90))
-                .tcp_keepalive(Duration::from_secs(30)))
-        };
         let http = http_builder()?.build()?;
-        let operation_http = http_builder()?
-            .redirect(reqwest::redirect::Policy::none())
-            .retry(reqwest::retry::never())
-            .build()?;
         Ok(Self {
             auth,
             config,
             http,
-            operation_http,
+            operation_http: Arc::new(OnceLock::new()),
             my_user_id: None,
             cached_my_user_id: Arc::new(OnceLock::new()),
             resolve_user_mutex: Arc::new(tokio::sync::Mutex::new(())),
@@ -129,6 +126,18 @@ impl GraphClient {
             pagelevel_unsupported_sections: Arc::new(RwLock::new(HashSet::new())),
             request_allowance: None,
         })
+    }
+
+    /// No-redirect, no-retry client for operation polling, built on first use.
+    pub(super) fn operation_http(&self) -> Result<&reqwest::Client> {
+        if let Some(client) = self.operation_http.get() {
+            return Ok(client);
+        }
+        let client = http_builder()?
+            .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
+            .build()?;
+        Ok(self.operation_http.get_or_init(|| client))
     }
 
     /// True once `section_key` answered `pagelevel=true` with a 400 in this

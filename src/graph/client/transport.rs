@@ -58,7 +58,7 @@ impl GraphClient {
         let http = if follow_redirects {
             &self.http
         } else {
-            &self.operation_http
+            self.operation_http()?
         };
         let retry = follow_redirects || method == Method::GET;
         let mut unauthorized_retried = false;

@@ -174,6 +174,10 @@ impl DaemonBackend<SyncCommand, FocusTarget, CoreEvent> for OnenoteDaemonBackend
         } else if remaining_clients == 0 {
             self.sync_ctrl.set_focus(FocusTarget::default());
         }
+        if remaining_clients == 0 {
+            let storage = self.storage.clone();
+            tokio::task::spawn_blocking(move || storage.shrink_memory());
+        }
     }
 
     fn on_subscriber_lagged(&self, _skipped: u64) -> Vec<CoreEvent> {
@@ -226,13 +230,26 @@ async fn query_daemon_status_at(paths: &DaemonPaths) -> Result<DaemonStatus> {
 
 /// Ensures the background daemon process is running, spawning `<current_exe> daemon run` detached if needed.
 pub async fn ensure_daemon_started(cfg: &AppConfig) -> Result<DaemonStatus> {
-    ensure_daemon_started_at(cfg, &current_daemon_paths()).await
+    ensure_daemon_started_at(cfg, &current_daemon_paths(), false).await
 }
 
-async fn ensure_daemon_started_at(cfg: &AppConfig, paths: &DaemonPaths) -> Result<DaemonStatus> {
-    let start_cfg = DaemonStartConfig::new()
+/// Like [`ensure_daemon_started`], for TUI auto-start: a daemon spawned here exits after idling
+/// with no attached clients.
+pub async fn ensure_daemon_auto_started(cfg: &AppConfig) -> Result<DaemonStatus> {
+    ensure_daemon_started_at(cfg, &current_daemon_paths(), true).await
+}
+
+async fn ensure_daemon_started_at(
+    cfg: &AppConfig,
+    paths: &DaemonPaths,
+    auto: bool,
+) -> Result<DaemonStatus> {
+    let mut start_cfg = DaemonStartConfig::new()
         .with_expected_version(env!("CARGO_PKG_VERSION"))
         .with_scope_policy(SCOPE_POLICY);
+    if auto {
+        start_cfg = start_cfg.auto_spawned();
+    }
     let cfg_clone = cfg.clone();
     let status = ensure_daemon_started_with_exit_handler(
         paths,
@@ -382,7 +399,8 @@ async fn run_daemon_with_engine(
 ) -> Result<()> {
     let host_cfg = DaemonHostConfig::new(paths, ipc_transport_config(), env!("CARGO_PKG_VERSION"))
         .with_scope(user_id)
-        .with_signals(enable_signals);
+        .with_signals(enable_signals)
+        .with_idle_shutdown_after(bitefoundry_runtime::daemon::auto_spawn_idle_shutdown());
     let backend = OnenoteDaemonBackend::new(storage, sync_ctrl.clone());
     match DaemonHost::try_bind(host_cfg, backend).await? {
         DaemonBindOutcome::AlreadyRunning(_) => {

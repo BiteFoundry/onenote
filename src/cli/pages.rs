@@ -6,6 +6,7 @@ use std::{
 };
 
 use anyhow::{bail, Context, Result};
+use futures_util::{stream, StreamExt};
 use serde_json::json;
 
 use crate::{
@@ -107,9 +108,13 @@ pub(super) async fn cmd_read(
     }
 
     if preview_images && !offline {
-        for res in detail.resources.iter().filter(|r| r.is_image) {
+        let mut fetches = stream::iter(detail.resources.iter().filter(|r| r.is_image).map(|res| {
             let url = res.fullres_url.as_deref().unwrap_or(&res.resource_url);
-            if let Ok((_, bytes)) = graph.fetch_onenote_resource_bytes(url).await {
+            graph.fetch_onenote_resource_bytes(url)
+        }))
+        .buffered(4);
+        while let Some(fetched) = fetches.next().await {
+            if let Ok((_, bytes)) = fetched {
                 let (cols, rows) = default_preview_dimensions(None, None);
                 if let Ok(rendered) = img_preview::render_ansi_stdout_with_pref(
                     &bytes,
