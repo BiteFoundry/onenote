@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use crate::ui::{action::Action, composer, theme::Theme};
 
 use super::{
@@ -413,20 +415,24 @@ impl OnenoteInlineEditor {
         }
 
         let body_w = (area.width as usize).max(1);
-        let layout = build_editor_layout(
-            self.composer.text(),
-            body_w,
-            self.composer.cursor(),
-            self.mode,
-            None,
-            &Theme::default(),
-        );
+        // Map the click onto the rows `draw()` rendered; rebuild only if the text changed since.
+        let layout = match &self.layout_cache {
+            Some((key, cached)) if key.0 == self.composer.text_gen() => Rc::clone(cached),
+            _ => Rc::new(build_editor_layout(
+                self.composer.text(),
+                body_w,
+                self.composer.cursor(),
+                self.mode,
+                None,
+                &Theme::default(),
+            )),
+        };
         let height = area.height as usize;
         let max_off = layout.rows.len().saturating_sub(height);
         let offset = if self.follow_cursor {
             adjust_scroll_for_cursor(
                 self.scroll_offset,
-                layout.cursor_row,
+                layout.cursor_at(self.composer.cursor()).0,
                 height,
                 layout.rows.len(),
             )

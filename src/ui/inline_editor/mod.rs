@@ -19,7 +19,10 @@ mod render;
 #[cfg(test)]
 mod tests;
 
-use std::time::{Duration, Instant};
+use std::{
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use ratatui::layout::Rect;
 
@@ -71,6 +74,17 @@ pub enum InlineEditEvent {
     Ignored,
 }
 
+/// Layout cache key: `(text_gen, width, mode, cursor line, selection, theme)`. The cursor line
+/// is `0` outside `LivePreview`, the only mode whose rows depend on which line is active.
+type LayoutKey = (
+    u64,
+    usize,
+    EditorMode,
+    usize,
+    Option<(usize, usize)>,
+    bitefoundry_theme::ThemeTokens,
+);
+
 #[derive(Debug, Clone)]
 pub struct OnenoteInlineEditor {
     pub page_key: String,
@@ -86,6 +100,8 @@ pub struct OnenoteInlineEditor {
     pub scroll_offset: usize,
     pub follow_cursor: bool,
     pub last_total_rows: usize,
+    /// Last layout `draw()` built, shared with `handle_click()`.
+    layout_cache: Option<(LayoutKey, Rc<render::EditorLayout>)>,
 }
 
 impl OnenoteInlineEditor {
@@ -160,6 +176,7 @@ impl OnenoteInlineEditor {
             scroll_offset: 0,
             follow_cursor: true,
             last_total_rows: 0,
+            layout_cache: None,
         }
     }
 

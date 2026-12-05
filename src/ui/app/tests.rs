@@ -1141,3 +1141,33 @@ fn page_created_renders_preview_immediately_without_loading_blank() {
         "background HydratePage must still be requested"
     );
 }
+
+#[test]
+fn set_active_page_keeps_only_active_and_previous_page_images() {
+    let (mut app, mut ui, _, _) = make_test_app_with_cached_summary();
+    app.load_cached_initial();
+    assert_eq!(app.active_page_key.as_deref(), Some("me|page-1"));
+    let png = crate::ui::composer::encode_rgba_to_png(2, 2, vec![255; 16]).unwrap();
+    let img = crate::img_preview::decode_and_render_halfblocks(&png, 4, 2, (0, 0, 0)).unwrap();
+    for page in ["page-1", "page-2", "page-3"] {
+        app.image_cache
+            .insert(format!("thumb:me|{page}:0:4x2"), img.clone());
+        app.image_cache
+            .insert(format!("hd:me|{page}:0:80x20"), img.clone());
+        app.inflight_images.insert(format!("thumb:me|{page}:1:4x2"));
+    }
+
+    app.select_page("me|page-2".into(), &mut ui);
+    assert_eq!(app.image_cache.len(), 4);
+    assert!(app.image_cache.keys().all(|k| !k.contains("me|page-3:")));
+    assert_eq!(app.inflight_images.len(), 2);
+
+    app.select_page("me|page-3".into(), &mut ui);
+    let mut keys: Vec<&str> = app.image_cache.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["hd:me|page-2:0:80x20", "thumb:me|page-2:0:4x2"]);
+    assert_eq!(
+        app.inflight_images.iter().collect::<Vec<_>>(),
+        [&"thumb:me|page-2:1:4x2".to_string()]
+    );
+}

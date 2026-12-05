@@ -300,6 +300,9 @@ pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
                             app.save_draft_entry(key, entry);
                         }
                     }
+                    if matches!(top, Overlay::ImagePreview(_)) {
+                        app.image_cache.retain(|k, _| !k.starts_with("hd:"));
+                    }
                 }
                 OverlayOutcome::CloseAndDispatch(_) => {}
                 _ => {

@@ -148,6 +148,9 @@ pub(super) fn try_dispatch(
                 None
             };
             if let Some((cache_key, url, display_name, mime_type, fit)) = req {
+                // Index, zoom, protocol and size changes leave earlier HD renders unreachable.
+                app.image_cache
+                    .retain(|k, _| !k.starts_with("hd:") || *k == cache_key);
                 let bg_rgb = ui.modal_image_bg_rgb();
                 app.request_onenote_image_with_meta(
                     cache_key,

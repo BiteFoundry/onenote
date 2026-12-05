@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use ratatui::{
     layout::Rect,
     style::{Color, Modifier, Style},
@@ -17,7 +19,7 @@ use crate::ui::{
 use super::{
     inline_parse::rendered_block_prefix,
     markdown::{build_logical_line_glyphs, is_closing_fence, parse_opening_fence, FenceLineKind},
-    EditorMode, InlineEditTarget, InlineSaveStatus, OnenoteInlineEditor,
+    EditorMode, InlineEditTarget, InlineSaveStatus, LayoutKey, OnenoteInlineEditor,
 };
 
 impl OnenoteInlineEditor {
@@ -194,20 +196,40 @@ impl OnenoteInlineEditor {
             return Some((editor_area.x, editor_area.y));
         }
 
-        let layout = build_editor_layout(
-            self.composer.text(),
+        let key: LayoutKey = (
+            self.composer.text_gen(),
             body_width,
-            self.composer.cursor(),
             self.mode,
+            if self.mode == EditorMode::LivePreview {
+                ln
+            } else {
+                0
+            },
             self.composer.selection_range(),
-            theme,
+            theme.to_tokens(),
         );
+        let layout = match &self.layout_cache {
+            Some((cached_key, cached)) if *cached_key == key => Rc::clone(cached),
+            _ => {
+                let built = Rc::new(build_editor_layout(
+                    self.composer.text(),
+                    body_width,
+                    self.composer.cursor(),
+                    self.mode,
+                    key.4,
+                    theme,
+                ));
+                self.layout_cache = Some((key, Rc::clone(&built)));
+                built
+            }
+        };
+        let (cursor_row, cursor_col) = layout.cursor_at(self.composer.cursor());
         let height = editor_area.height as usize;
         let total_rows = layout.rows.len();
         self.last_total_rows = total_rows;
         let max_off = total_rows.saturating_sub(height);
         let offset = if self.follow_cursor {
-            adjust_scroll_for_cursor(self.scroll_offset, layout.cursor_row, height, total_rows)
+            adjust_scroll_for_cursor(self.scroll_offset, cursor_row, height, total_rows)
         } else {
             self.scroll_offset.min(max_off)
         };
@@ -215,10 +237,10 @@ impl OnenoteInlineEditor {
 
         let visible_lines: Vec<Line<'static>> = layout
             .rows
-            .into_iter()
+            .iter()
             .skip(offset)
             .take(height)
-            .map(|r| r.line)
+            .map(|r| r.line.clone())
             .collect();
         frame.render_widget(
             Paragraph::new(visible_lines).style(surface_style),
@@ -242,16 +264,16 @@ impl OnenoteInlineEditor {
             );
         }
 
-        if layout.cursor_row < offset || layout.cursor_row >= offset.saturating_add(height) {
+        if cursor_row < offset || cursor_row >= offset.saturating_add(height) {
             return None;
         }
         let cursor_y = editor_area
             .y
-            .saturating_add(layout.cursor_row.saturating_sub(offset) as u16)
+            .saturating_add(cursor_row.saturating_sub(offset) as u16)
             .min(editor_area.bottom().saturating_sub(1));
         let cursor_x = editor_area
             .x
-            .saturating_add(layout.cursor_col as u16)
+            .saturating_add(cursor_col as u16)
             .min(editor_area.right().saturating_sub(1));
         Some((cursor_x, cursor_y))
     }
@@ -266,6 +288,8 @@ pub(super) struct CellMap {
     col_start: usize,
     col_width: usize,
     pub(super) src_byte: usize,
+    /// Source glyph the cursor may land on (not a rendered prefix or wrap continuation).
+    cursor_stop: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -290,10 +314,44 @@ impl VisualRow {
     }
 }
 
+#[derive(Debug)]
 pub(super) struct EditorLayout {
     pub(super) rows: Vec<VisualRow>,
-    pub(super) cursor_row: usize,
-    pub(super) cursor_col: usize,
+    /// Per logical line: `(first row, line end byte, cursor floor)`. The floor is set when the
+    /// line keeps its delimiters hidden while active and holds its first content byte.
+    lines: Vec<(usize, usize, Option<usize>)>,
+}
+
+impl EditorLayout {
+    /// Projects byte offset `cursor` onto its visual `(row, col)` without rebuilding the
+    /// layout, so cached rows never freeze the hardware cursor.
+    pub(super) fn cursor_at(&self, cursor: usize) -> (usize, usize) {
+        let line = self.lines.partition_point(|&(_, end, _)| end < cursor);
+        let (first, _, floor) = self.lines[line];
+        let last = self
+            .lines
+            .get(line + 1)
+            .map_or(self.rows.len(), |&(next, _, _)| next);
+        let target = floor.map_or(cursor, |f| cursor.max(f));
+        for (idx, row) in self.rows[first..last].iter().enumerate() {
+            let hit = row.cells.iter().find(|c| {
+                c.cursor_stop
+                    && if floor.is_some() {
+                        c.src_byte >= target
+                    } else {
+                        c.src_byte == target
+                    }
+            });
+            if let Some(cell) = hit {
+                return (first + idx, cell.col_start);
+            }
+        }
+        let end_col = self.rows[last - 1]
+            .cells
+            .last()
+            .map_or(0, |c| c.col_start + c.col_width);
+        (last - 1, end_col)
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -395,7 +453,7 @@ pub(super) fn build_editor_layout(
     let ranges = logical_line_ranges(text);
 
     let mut rows: Vec<VisualRow> = Vec::with_capacity(ranges.len());
-    let mut cursor_pos: Option<(usize, usize)> = None;
+    let mut lines = Vec::with_capacity(ranges.len());
     let mut fence_state: Option<(char, usize)> = None;
 
     for (line_start, line_end) in ranges {
@@ -448,18 +506,15 @@ pub(super) fn build_editor_layout(
             }
         }
 
-        // In Rendered mode (hide_delimiters == true on the active line), if cursor falls
-        // before/inside a leading block prefix (`# `, `- [ ] `, `- `, `> `), project it right
-        // after the rendered prefix (`☐ `, `• `, `┃ `, or col 0 for headings).
-        let effective_cursor = if is_active && hide_delimiters {
-            if let Some((_, content_rel)) = rendered_block_prefix(raw, fence_kind) {
-                cursor.max(line_start + content_rel)
-            } else {
-                cursor
-            }
-        } else {
-            cursor
-        };
+        // In Rendered mode (delimiters stay hidden on the active line), a cursor before/inside a
+        // leading block prefix (`# `, `- [ ] `, `- `, `> `) projects right after the rendered
+        // prefix (`☐ `, `• `, `┃ `, or col 0 for headings).
+        let cursor_floor =
+            (mode == EditorMode::Rendered && !has_overlapping_selection).then(|| {
+                rendered_block_prefix(raw, fence_kind)
+                    .map_or(line_start, |(_, rel)| line_start + rel)
+            });
+        lines.push((rows.len(), line_end, cursor_floor));
 
         // Soft-wrap glyphs into VisualRows while computing exact cursor (row, col) on the active line.
         let cont_w: usize = cont_prefix.iter().map(|g| g.width).sum();
@@ -492,6 +547,7 @@ pub(super) fn build_editor_layout(
                             col_start: col,
                             col_width: mapped.width,
                             src_byte: mapped.src_byte,
+                            cursor_stop: false,
                         });
                         col += mapped.width;
                         row_glyphs.push(mapped);
@@ -499,27 +555,14 @@ pub(super) fn build_editor_layout(
                 }
             }
 
-            if is_active && cursor_pos.is_none() && !g.synthetic {
-                let matched = if hide_delimiters {
-                    g.src_byte >= effective_cursor
-                } else {
-                    g.src_byte == effective_cursor
-                };
-                if matched {
-                    cursor_pos = Some((rows.len(), col));
-                }
-            }
             row_cells.push(CellMap {
                 col_start: col,
                 col_width: g.width,
                 src_byte: g.src_byte,
+                cursor_stop: !g.synthetic,
             });
             col += g.width;
             row_glyphs.push(g);
-        }
-
-        if is_active && cursor_pos.is_none() {
-            cursor_pos = Some((rows.len(), col));
         }
 
         rows.push(VisualRow {
@@ -530,12 +573,7 @@ pub(super) fn build_editor_layout(
         });
     }
 
-    let (cursor_row, cursor_col) = cursor_pos.unwrap_or((rows.len().saturating_sub(1), 0));
-    EditorLayout {
-        rows,
-        cursor_row,
-        cursor_col,
-    }
+    EditorLayout { rows, lines }
 }
 
 fn glyphs_to_line(glyphs: &[Glyph]) -> Line<'static> {

@@ -416,6 +416,12 @@ async fn handle_sync_command(
                 graph, bulk_graph, storage, event_tx, &focus, backoff, shared, schedule,
             )
             .await;
+            let _ = storage
+                .blocking(|s| {
+                    s.shrink_memory();
+                    Ok(())
+                })
+                .await;
             drain_matching_pending_commands(
                 nudge_rx,
                 pending_cmds,
@@ -430,6 +436,12 @@ async fn handle_sync_command(
             let (_ok, synced_secs) =
                 run_hierarchy_refresh(graph, storage, event_tx, true, None, backoff, shared, now)
                     .await;
+            let _ = storage
+                .blocking(|s| {
+                    s.shrink_memory();
+                    Ok(())
+                })
+                .await;
             let cost = graph.http_request_count().saturating_sub(before);
             schedule.mark_hierarchy_synced(
                 &synced_secs,

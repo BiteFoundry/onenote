@@ -3507,3 +3507,56 @@ fn wave_dd_ui_msg_moved_and_copied_update_state_and_toasts() {
         "move must remove source page from active source section list"
     );
 }
+
+#[tokio::test]
+async fn image_preview_prunes_unreachable_hd_renders_on_switch_zoom_and_close() {
+    let (mut app, mut ui, _nudge_rx) = make_ui_test_harness();
+    let summary = app.pages[0].clone();
+    let image = |n: u8| crate::models::OnenoteResource {
+        element_id: Some(format!("img:{n}")),
+        resource_url: format!("https://example.com/{n}.png"),
+        fullres_url: None,
+        mime_type: "image/png".to_string(),
+        file_name: Some(format!("{n}.png")),
+        is_image: true,
+        alt_text: None,
+    };
+    let detail = crate::models::OnenotePageDetail {
+        summary: summary.clone(),
+        raw_xhtml: String::new(),
+        body_markdown: String::new(),
+        body_plain: String::new(),
+        blocks: Vec::new(),
+        resources: vec![image(1), image(2)],
+        primary_div_id: None,
+        synced_at: None,
+    };
+    let png = composer::encode_rgba_to_png(2, 2, vec![255; 16]).unwrap();
+    let img = crate::img_preview::decode_and_render_halfblocks(&png, 4, 2, (0, 0, 0)).unwrap();
+    let thumb = format!("thumb:{}:0:4x2", summary.page_key);
+    app.image_cache.insert(thumb.clone(), img.clone());
+    ui.overlays.push(Overlay::ImagePreview(
+        ImagePreviewOverlay::from_onenote_page(&detail, Some(0)).unwrap(),
+    ));
+    let current_key = |ui: &UiState| match ui.overlays.last() {
+        Some(Overlay::ImagePreview(p)) => p
+            .current_cache_key(ui.term_width, ui.term_height, ui.graphics_caps)
+            .unwrap(),
+        _ => panic!("image preview should be open"),
+    };
+
+    for action in [Action::Input(']'), Action::Input('+')] {
+        let before = current_key(&ui);
+        app.image_cache.insert(before.clone(), img.clone());
+        dispatch(action, &mut app, &mut ui);
+        assert_ne!(current_key(&ui), before);
+        assert!(!app.image_cache.contains_key(&before));
+        assert!(app.image_cache.contains_key(&thumb));
+    }
+
+    app.image_cache.insert(current_key(&ui), img.clone());
+    dispatch(Action::CloseOverlay, &mut app, &mut ui);
+    assert!(ui.overlays.is_empty());
+    assert!(app.image_cache.keys().all(|k| !k.starts_with("hd:")));
+    assert!(app.image_cache.contains_key(&thumb));
+}

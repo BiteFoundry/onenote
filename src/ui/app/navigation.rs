@@ -152,6 +152,14 @@ impl AppState {
                 Some(key) == self.active_page_key.as_ref()
                     || Some(key) == self.previous_page_key.as_ref()
             });
+            let kept: Vec<String> = [&self.active_page_key, &self.previous_page_key]
+                .into_iter()
+                .flatten()
+                .flat_map(|k| [format!("thumb:{k}:"), format!("hd:{k}:")])
+                .collect();
+            let keep = |key: &str| kept.iter().any(|p| key.starts_with(p.as_str()));
+            self.image_cache.retain(|key, _| keep(key));
+            self.inflight_images.retain(|key| keep(key));
         }
         if let Some(key) = &self.active_page_key {
             if !self.page_details.contains_key(key) {

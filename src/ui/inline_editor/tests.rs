@@ -638,3 +638,54 @@ fn rendered_mode_backspace_unwraps_prefixes_and_cleans_up_orphan_delimiters() {
     editor.handle_action(&Action::Delete);
     assert_eq!(editor.composer.text(), " ");
 }
+
+#[test]
+fn layout_cache_follows_cursor_moves_and_rebuilds_on_edits_and_live_preview_line_changes() {
+    use std::rc::Rc;
+
+    let detail = sample_detail(
+        r#"<!DOCTYPE html><html><head><title>Daily Note</title></head><body><div id="div:{1}"><p id="p:{1}">First line</p><p id="p:{2}">Second line</p></div></body></html>"#,
+    );
+    let mut editor = OnenoteInlineEditor::open_for_page(&detail, None);
+    let mut term = Terminal::new(TestBackend::new(80, 20)).unwrap();
+    let theme = Theme::default();
+    let mut hitmap = HitMap::default();
+    let mut draw = |ed: &mut OnenoteInlineEditor| {
+        let mut cursor = None;
+        term.draw(|f| {
+            let area = f.area();
+            cursor = ed.draw(f, area, &theme, &mut hitmap);
+        })
+        .unwrap();
+        let layout = Rc::clone(&ed.layout_cache.as_ref().unwrap().1);
+        (cursor.unwrap(), layout)
+    };
+
+    let (c0, l0) = draw(&mut editor);
+    editor.handle_action(&Action::CursorLeft);
+    let (c1, l1) = draw(&mut editor);
+    assert!(Rc::ptr_eq(&l0, &l1), "cursor moves reuse the cached layout");
+    assert_eq!(
+        (c1.0 + 1, c1.1),
+        c0,
+        "hardware cursor still follows the move"
+    );
+
+    editor.handle_action(&Action::Input('x'));
+    let (c2, l2) = draw(&mut editor);
+    assert!(!Rc::ptr_eq(&l1, &l2), "text edits rebuild the layout");
+    assert_eq!(c2, c0);
+
+    editor.toggle_mode();
+    assert_eq!(editor.mode, EditorMode::LivePreview);
+    let (_, l3) = draw(&mut editor);
+    editor.handle_action(&Action::CursorLeft);
+    let (_, l4) = draw(&mut editor);
+    assert!(Rc::ptr_eq(&l3, &l4));
+    editor.handle_action(&Action::CursorUp);
+    let (_, l5) = draw(&mut editor);
+    assert!(
+        !Rc::ptr_eq(&l4, &l5),
+        "LivePreview rebuilds when the raw active line changes"
+    );
+}

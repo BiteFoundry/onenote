@@ -33,6 +33,8 @@ struct Snapshot {
 #[derive(Debug, Clone)]
 pub struct ComposerState {
     text: String,
+    /// Bumped on every `text` mutation; keys the inline editor layout cache.
+    text_gen: u64,
     cursor: usize,
     pub pending_images: Vec<InlineImageUpload>,
     pub pending_preview: Option<RenderedTerminalImage>,
@@ -56,6 +58,7 @@ impl Default for ComposerState {
     fn default() -> Self {
         Self {
             text: String::new(),
+            text_gen: 0,
             cursor: 0,
             pending_images: Vec::new(),
             pending_preview: None,
@@ -74,6 +77,10 @@ impl ComposerState {
 
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    pub fn text_gen(&self) -> u64 {
+        self.text_gen
     }
 
     pub fn cursor(&self) -> usize {
@@ -122,6 +129,7 @@ impl ComposerState {
         if let Some((start, end)) = self.selection_range() {
             self.record();
             self.text.replace_range(start..end, value);
+            self.text_gen = self.text_gen.wrapping_add(1);
             self.cursor = start + value.len();
             self.anchor = None;
         } else {
@@ -161,6 +169,7 @@ impl ComposerState {
         }
         self.record();
         self.text.clear();
+        self.text_gen = self.text_gen.wrapping_add(1);
         self.cursor = 0;
         self.anchor = None;
         self.pending_images.clear();
@@ -200,6 +209,7 @@ impl ComposerState {
 
     pub fn load_text(&mut self, value: &str) {
         self.text = normalize(value);
+        self.text_gen = self.text_gen.wrapping_add(1);
         self.cursor = self.text.len();
         self.anchor = None;
         self.undo.clear();
@@ -212,6 +222,7 @@ impl ComposerState {
         }
         self.record();
         self.text.insert_str(pos, value);
+        self.text_gen = self.text_gen.wrapping_add(1);
         self.cursor = pos + value.len();
         self.anchor = None;
     }
@@ -233,6 +244,7 @@ impl ComposerState {
         }
         self.record();
         self.text.replace_range(range.clone(), "");
+        self.text_gen = self.text_gen.wrapping_add(1);
         self.cursor = range.start;
         self.anchor = None;
     }
@@ -402,6 +414,7 @@ impl ComposerState {
 
     fn restore(&mut self, snapshot: Snapshot) {
         self.text = snapshot.text;
+        self.text_gen = self.text_gen.wrapping_add(1);
         self.cursor = snapshot.cursor.min(self.text.len());
         while !self.text.is_char_boundary(self.cursor) {
             self.cursor = self.cursor.saturating_sub(1);
