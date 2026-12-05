@@ -2,39 +2,39 @@
 source: tests/tui_snapshots.rs
 expression: rendered
 ---
- Notebooks (4)            │┌ 📓  Acme Engineering › Architecture ───────────────────────────────────────────────────────┐
-▌● Acme Engineering (4)   ││[ ▌Architecture ] [ ▌Release Ops ] [ ▌Sprint 42 ] [ ▌ADRs ] [+Section S]                   │
- ● Core Specs [Team] (1)  ││[+Pg n][Add a][Edit e][Todo x][Url u][Href h][Img v][H: HTML][Att A][Web o][Del D]         │
- ● SRE Ops [Team] (1)     ││ Pages (5) ───────────────┐ Q4 Architecture RFC                                            │
- ● 1:1 & ╭ Microsoft OneNote TUI · Keyboard Shortcuts · Esc Close ────────────────────────────────────────────╮:40 · … │
-         │ Navigation & Go (g)                               Reader, Links & Media                            │─────── │
-         │  Ctrl+P / Ctrl+K Command Palette & Omni-Switcher   u               Extract Links from Page         │        │
-         │  g n             Go to Notebooks sidebar           h               Toggle Inline Link URLs (href)  │        │
-         │  g p             Go to Pages list                  H               Inspect Page HTML (Interactive) │        │
-         │  g r             Go to Note Canvas / Reader        v / Alt+v       Preview Embedded Images         │ SQLite │
-         │  g g             Jump to top                       A               Page Resources & Attachments    │        │
-         │  G               Jump to bottom                    Ctrl+F          Open File Picker (zoxide)       │        │
-         │  1-3 / Tab       Switch pane focus (Notebooks /…   .               Open Context Menu               │        │
-         │  [               Previous section tab                                                              │        │
-         │  ]               Next section tab                 View & Workspace                                 │        │
-         │  /               Search OneNote pages (SQLite F…   z               Toggle Pane Zoom                │        │
-         │                                                    Ctrl+B          Toggle Left Sidebar             │        │
-         │ Preview & Yank (y)                                 Ctrl+D          Toggle Density (Cozy / Compact) │        │
-         │  y m             Copy page Markdown                Ctrl+T / T      Theme: Switch Theme / Picker    │        │
-         │  y y             Copy page Markdown (quick)        r / F5          Sync / Refresh All              │        │
-         │  y l             Copy web link / URL               , Ctrl+,        Settings                        │        │
-         │  y i             Copy page ID                      ?               Keyboard Shortcuts Help         │        │
-         │  J               Scroll page preview down 3 lin…   Ctrl+Q          Quit OneNote                    │        │
-         │  K               Scroll page preview up 3 lines                                                    │        │
-         │  Ctrl+D          Scroll page preview half-page …                                                   │        │
-         │  Ctrl+U          Scroll page preview half-page …                                                   │────┐   │
-         │                                                                                                    │    │   │
-         │ Authoring & Actions                                                                                │    │   │
-         │  n               New OneNote Page                                                                  │    │   │
-         │  a               Append Markdown Block                                                             │────┘   │
-         │  e / i           Edit Selected Block Inline                                                        │        │
-         ╰────────────────────────────────────────────────────────────────────────────────────────────────────╯        │
-                          ││                          │                                                                │
-                          ││                          │                                                                │
- [+ Notebook B]           │└───────────────────────────────────────────────────────────────────────────────────────────┘
- OneNote · Canvas · Alex Chen · Synced · FTS5 ready                    [r Sync] [Cozy] [/ Search] [Ctrl+P] [,] [? Help]
+ Notebooks (4)             ┌ 📓  Acme Engineering › Architecture ───────────────────────────────────────────────────────┐
+▌● Acme Engineering (4)    │[ ▌Architecture ] [ ▌Release Ops ] [ ▌Sprint 42 ] [ ▌ADRs ] [+Section S]                   │
+ ● Core Specs [Team] (1)   │[+Pg n][Add a][Edit e][Todo x][Url u][Href h][Img v][H: HTML][Att A][Web o][Del D]         │
+ ● SRE Ops [Team] (1)      │ Pages (5) ───────────────┐ Q4 Architecture RFC                                            │
+ ● 1:1 & ▎ Microsoft OneNote TUI · Keyboard Shortcuts · Esc Close                                         Esc  :40 · … │
+           Navigation & Go (g)                               Reader, Links & Media                             ─────── │
+            Ctrl+P / Ctrl+K Command Palette & Omni-Switcher   u               Extract Links from Page                  │
+            g n             Go to Notebooks sidebar           h               Toggle Inline Link URLs (href)           │
+            g p             Go to Pages list                  H               Inspect Page HTML (Interactive)          │
+            g r             Go to Note Canvas / Reader        v / Alt+v       Preview Embedded Images           SQLite │
+            g g             Jump to top                       A               Page Resources & Attachments             │
+            G               Jump to bottom                    Ctrl+F          Open File Picker (zoxide)                │
+            1-3 / Tab       Switch pane focus (Notebooks /…   .               Open Context Menu                        │
+            [               Previous section tab                                                                       │
+            ]               Next section tab                 View & Workspace                                          │
+            /               Search OneNote pages (SQLite F…   z               Toggle Pane Zoom                         │
+                                                              Ctrl+B          Toggle Left Sidebar                      │
+           Preview & Yank (y)                                 Ctrl+D          Toggle Density (Cozy / Compact)          │
+            y m             Copy page Markdown                Ctrl+T / T      Theme: Switch Theme / Picker             │
+            y y             Copy page Markdown (quick)        r / F5          Sync / Refresh All                       │
+            y l             Copy web link / URL               , Ctrl+,        Settings                                 │
+            y i             Copy page ID                      ?               Keyboard Shortcuts Help                  │
+            J               Scroll page preview down 3 lin…   Ctrl+Q          Quit OneNote                             │
+            K               Scroll page preview up 3 lines                                                             │
+            Ctrl+D          Scroll page preview half-page …                                                            │
+            Ctrl+U          Scroll page preview half-page …                                                    ────┐   │
+                                                                                                                   │   │
+           Authoring & Actions                                                                                     │   │
+            n               New OneNote Page                                                                       │   │
+            a               Append Markdown Block                                                              ────┘   │
+            e / i           Edit Selected Block Inline                                                                 │
+                                                                                                                       │
+                           │                          │                                                                │
+                           │                          │                                                                │
+ [+ Notebook B]            └───────────────────────────────────────────────────────────────────────────────────────────┘
+ OneNote · Canvas · Alex Chen · Synced · FTS5 ready                           r Sync  Cozy  / Search  Ctrl+P  ,  ? Help

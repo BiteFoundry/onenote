@@ -64,9 +64,11 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &AppState, ui: &UiState, hitmap:
     let theme = &ui.theme;
     let focused = ui.focus == Focus::Nav;
 
-    let bg_block = Block::default()
-        .borders(Borders::NONE)
-        .style(Style::default().bg(theme.bg_sidebar).fg(theme.fg_primary));
+    let bg_block = Block::default().borders(Borders::NONE).style(
+        Style::default()
+            .bg(theme.sidebar_surface_bg())
+            .fg(theme.fg_primary),
+    );
     frame.render_widget(bg_block, area);
     hitmap.add(area, HitTarget::PaneNav);
 
@@ -77,7 +79,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &AppState, ui: &UiState, hitmap:
     // Header row
     let header_style = if focused {
         Style::default()
-            .bg(theme.bg_header)
+            .bg(theme.bar_surface_bg())
             .fg(ONENOTE_PURPLE)
             .add_modifier(Modifier::BOLD)
     } else {

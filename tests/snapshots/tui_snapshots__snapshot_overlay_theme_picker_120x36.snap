@@ -2,39 +2,39 @@
 source: tests/tui_snapshots.rs
 expression: rendered
 ---
- Notebooks (4)            │┌ 📓  Acme Engineering › Architecture ───────────────────────────────────────────────────────┐
-▌● Acme Engineering (4)   ││[ ▌Architecture ] [ ▌Release Ops ] [ ▌Sprint 42 ] [ ▌ADRs ] [+Section S]                   │
- ● Core Specs [Team] (1)  ││[+Pg n][Add a][Edit e][Todo x][Url u][Href h][Img v][H: HTML][Att A][Web o][Del D]         │
- ● SRE Ops [Team] (1)     ││ Pages (5) ───────────────┐ Q4 Architecture RFC                                            │
- ● 1:1 & Notes            ││☐ Q4 Architecture RFC     │ Acme Engineering › Architecture · Updated 2026-11-19 16:40 · … │
-                          ││  └─ ☐ Migration Cutover  │ ────────────────────────────────────────────────────────────── │
-                          ││  └─ FTS5 Benchmarks      │   1. Topology Overview                                         │
-                          │╭ Theme Picker (16) ─────────────────────────────────────────────╮                          │
-                          ││ / Type / to filter themes...                                   │                          │
-                          ││  Default (Terminal)       ░░ ██ ██ ██ ░░ [Term]                │w 15ms using local SQLite │
-                          ││▶ Midnight Dark            ██ ██ ██ ██ ██ [Dark]                │oard.                     │
-                          ││  Obsidian Dark            ██ ██ ██ ██ ██ [Dark]                │                          │
-                          ││  Daylight Light           ██ ██ ██ ██ ██ [Light]               │ 64 agents                │
-                          ││  Warm Paper               ██ ██ ██ ██ ██ [Light]               │                          │
-                          ││  Catppuccin Mocha         ██ ██ ██ ██ ██ [Dark]                │ checklist toggles        │
-                          ││  Catppuccin Latte         ██ ██ ██ ██ ██ [Light]               │                          │
-                          ││  Tokyo Night              ██ ██ ██ ██ ██ [Dark]                │Portal                    │
-                          ││  Gruvbox Dark             ██ ██ ██ ██ ██ [Dark]                │                          │
-                          ││  Gruvbox Light            ██ ██ ██ ██ ██ [Light]               │┬──────────┐              │
-                          ││  Nord                     ██ ██ ██ ██ ██ [Dark]                ││ Status   │              │
-                          ││  Dracula                  ██ ██ ██ ██ ██ [Dark]                │┼──────────┤              │
-                          ││  Everforest Dark          ██ ██ ██ ██ ██ [Dark]                ││ Verified │              │
-                          ││  Rosé Pine                ██ ██ ██ ██ ██ [Dark]                ││ Canary   │              │
-                          ││  Editorial Dark           ░░ ██ ██ ██ ██ [Dark]                │┴──────────┘              │
-                          ││  Editorial Light          ░░ ██ ██ ██ ██ [Light]               │                          │
-                          ││                                                                │──────────────────────┐   │
-                          ││                                                                │                      │   │
-                          ││ ↑/↓ Live Preview · Enter Save · / Filter · Esc Revert          │                      │   │
-                          │╰────────────────────────────────────────────────────────────────╯                      │   │
-                          ││                          │   └────────────────────────────────────────────────────────┘   │
-                          ││                          │                                                                │
-                          ││                          │                                                                │
-                          ││                          │                                                                │
-                          ││                          │                                                                │
- [+ Notebook B]           │└───────────────────────────────────────────────────────────────────────────────────────────┘
- OneNote · Canvas · Alex Chen · Synced · FTS5 ready                    [r Sync] [Cozy] [/ Search] [Ctrl+P] [,] [? Help]
+ Notebooks (4)             ┌ 📓  Acme Engineering › Architecture ───────────────────────────────────────────────────────┐
+▌● Acme Engineering (4)    │[ ▌Architecture ] [ ▌Release Ops ] [ ▌Sprint 42 ] [ ▌ADRs ] [+Section S]                   │
+ ● Core Specs [Team] (1)   │[+Pg n][Add a][Edit e][Todo x][Url u][Href h][Img v][H: HTML][Att A][Web o][Del D]         │
+ ● SRE Ops [Team] (1)      │ Pages (5) ───────────────┐ Q4 Architecture RFC                                            │
+ ● 1:1 & Notes             │☐ Q4 Architecture RFC     │ Acme Engineering › Architecture · Updated 2026-11-19 16:40 · … │
+                           │  └─ ☐ Migration Cutover  │ ────────────────────────────────────────────────────────────── │
+                           │  └─ FTS5 Benchmarks      │   1. Topology Overview                                         │
+                           ▎ Theme Picker (16)                                          Esc                            │
+                             / Type / to filter themes...                                                              │
+                              Default (Terminal)       ░░ ██ ██ ██ ░░ [Term]                 w 15ms using local SQLite │
+                            ▎ Midnight Dark            ██ ██ ██ ██ ██ [Dark]                 oard.                     │
+                              Obsidian Dark            ██ ██ ██ ██ ██ [Dark]                                           │
+                              Daylight Light           ██ ██ ██ ██ ██ [Light]                 64 agents                │
+                              Warm Paper               ██ ██ ██ ██ ██ [Light]                                          │
+                              Catppuccin Mocha         ██ ██ ██ ██ ██ [Dark]                  checklist toggles        │
+                              Catppuccin Latte         ██ ██ ██ ██ ██ [Light]                                          │
+                              Tokyo Night              ██ ██ ██ ██ ██ [Dark]                 Portal                    │
+                              Gruvbox Dark             ██ ██ ██ ██ ██ [Dark]                                           │
+                              Gruvbox Light            ██ ██ ██ ██ ██ [Light]                ┬──────────┐              │
+                              Nord                     ██ ██ ██ ██ ██ [Dark]                 │ Status   │              │
+                              Dracula                  ██ ██ ██ ██ ██ [Dark]                 ┼──────────┤              │
+                              Everforest Dark          ██ ██ ██ ██ ██ [Dark]                 │ Verified │              │
+                              Rosé Pine                ██ ██ ██ ██ ██ [Dark]                 │ Canary   │              │
+                              Editorial Dark           ░░ ██ ██ ██ ██ [Dark]                 ┴──────────┘              │
+                              Editorial Light          ░░ ██ ██ ██ ██ [Light]                                          │
+                                                                                             ──────────────────────┐   │
+                                                                                                                   │   │
+                             ↑/↓ Live Preview · Enter Save · / Filter · Esc Revert                                 │   │
+                                                                                                                   │   │
+                           │                          │   └────────────────────────────────────────────────────────┘   │
+                           │                          │                                                                │
+                           │                          │                                                                │
+                           │                          │                                                                │
+                           │                          │                                                                │
+ [+ Notebook B]            └───────────────────────────────────────────────────────────────────────────────────────────┘
+ OneNote · Canvas · Alex Chen · Synced · FTS5 ready                           r Sync  Cozy  / Search  Ctrl+P  ,  ? Help

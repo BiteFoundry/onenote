@@ -94,7 +94,9 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
         let div_highlighted =
             ui.divider_drag.active_id() == Some(DividerId::NavRail) || ui.hover.is_hovered(div_hit);
         let sep_glyph = if ui.icons.is_ascii() { "|" } else { "│" };
-        draw_vertical_divider(frame, cols[1], &theme, div_highlighted, sep_glyph);
+        if div_highlighted || !theme.supports_tonal_surfaces() || ui.icons.is_ascii() {
+            draw_vertical_divider(frame, cols[1], &theme, div_highlighted, sep_glyph);
+        }
         cursor_pos = onenote_view::draw(frame, cols[2], app, ui, &mut hitmap);
         hitmap.add(div_hit, HitTarget::PaneDivider(DividerId::NavRail));
     } else {
@@ -151,8 +153,27 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
     if !overlays.is_empty() {
         cursor_pos = None;
     }
-    for ov in &mut overlays {
+    let last_idx = overlays.len().saturating_sub(1);
+    for (idx, ov) in overlays.iter_mut().enumerate() {
         hitmap.add(area, HitTarget::OverlayBackdrop);
+        let needs_scrim = !matches!(
+            ov,
+            super::overlays::Overlay::ContextMenu(_)
+                | super::overlays::Overlay::ThemePicker(_)
+                | super::overlays::Overlay::Confirm(_)
+                | super::overlays::Overlay::FilePicker(_)
+                | super::overlays::Overlay::PathInput(_)
+                | super::overlays::Overlay::Attachments(_)
+                | super::overlays::Overlay::Links(_)
+                | super::overlays::Overlay::HtmlPreview(_)
+        );
+        if needs_scrim && idx == last_idx {
+            bitefoundry_tui_chrome::apply_backdrop_scrim(
+                frame.buffer_mut(),
+                area,
+                ui.theme.tokens(),
+            );
+        }
         ov.draw(frame, area, app, ui, &mut hitmap);
     }
     ui.overlays = overlays;
@@ -190,15 +211,29 @@ fn draw_vertical_divider(
 
 fn draw_narrow_bar(frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut HitMap) {
     let theme = &ui.theme;
-    let pills = [
-        (
-            " [1 Notebooks] ",
-            NarrowPane::Notebooks,
-            ButtonId::NarrowNotebooks,
-        ),
-        (" [2 Pages] ", NarrowPane::Pages, ButtonId::NarrowPages),
-        (" [3 Note] ", NarrowPane::Canvas, ButtonId::NarrowCanvas),
-    ];
+    let bar_bg = theme.bar_surface_bg();
+    let tonal = theme.supports_tonal_surfaces() && !ui.icons.is_ascii();
+    let pills = if tonal {
+        [
+            (
+                " 1 Notebooks ",
+                NarrowPane::Notebooks,
+                ButtonId::NarrowNotebooks,
+            ),
+            (" 2 Pages ", NarrowPane::Pages, ButtonId::NarrowPages),
+            (" 3 Note ", NarrowPane::Canvas, ButtonId::NarrowCanvas),
+        ]
+    } else {
+        [
+            (
+                " [1 Notebooks] ",
+                NarrowPane::Notebooks,
+                ButtonId::NarrowNotebooks,
+            ),
+            (" [2 Pages] ", NarrowPane::Pages, ButtonId::NarrowPages),
+            (" [3 Note] ", NarrowPane::Canvas, ButtonId::NarrowCanvas),
+        ]
+    };
     let mut x = area.x;
     let mut spans = Vec::new();
     for (label, pane, btn) in pills {
@@ -206,7 +241,7 @@ fn draw_narrow_bar(frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut Hit
         let style = if active {
             theme.selection().add_modifier(Modifier::BOLD)
         } else {
-            Style::default().bg(theme.bg_header).fg(theme.fg_muted)
+            Style::default().bg(bar_bg).fg(theme.fg_muted)
         };
         let w = (label.width() as u16).min(area.right().saturating_sub(x));
         if w == 0 {
@@ -217,7 +252,7 @@ fn draw_narrow_bar(frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut Hit
         x = x.saturating_add(w);
     }
     frame.render_widget(
-        Paragraph::new(Line::from(spans)).style(Style::default().bg(theme.bg_header)),
+        Paragraph::new(Line::from(spans)).style(Style::default().bg(bar_bg)),
         area,
     );
 }
@@ -230,7 +265,8 @@ fn draw_status_bar(
     hitmap: &mut HitMap,
 ) {
     let theme = &ui.theme;
-    let bg = theme.bg_header;
+    let bg = theme.bar_surface_bg();
+    let tonal = theme.supports_tonal_surfaces() && !ui.icons.is_ascii();
 
     let mut left_spans: Vec<Span<'static>> = Vec::new();
     let sep = if ui.icons.is_ascii() { " | " } else { " · " };
@@ -282,32 +318,58 @@ fn draw_status_bar(
         ));
     }
 
-    let density_label = match ui.density {
-        crate::config::DensityMode::Cozy => " [Cozy]",
-        crate::config::DensityMode::Compact => " [Cmpct]",
+    let density_label = match (ui.density, tonal) {
+        (crate::config::DensityMode::Cozy, true) => " Cozy ",
+        (crate::config::DensityMode::Compact, true) => " Cmpct ",
+        (crate::config::DensityMode::Cozy, false) => " [Cozy]",
+        (crate::config::DensityMode::Compact, false) => " [Cmpct]",
     };
     let wide = area.width >= 90;
     let mut right_buttons: Vec<(&str, ButtonId)> = Vec::with_capacity(8);
     if wide {
         if ui.zoomed_pane.is_some() {
-            right_buttons.push((" [z] Unzoom", ButtonId::ZoomToggle));
+            right_buttons.push((
+                if tonal { " z Unzoom " } else { " [z] Unzoom" },
+                ButtonId::ZoomToggle,
+            ));
         }
         if !ui.hover.capture_enabled {
-            right_buttons.push((" [Mouse: OFF]", ButtonId::MouseCaptureToggle));
+            right_buttons.push((
+                if tonal {
+                    " Mouse: OFF "
+                } else {
+                    " [Mouse: OFF]"
+                },
+                ButtonId::MouseCaptureToggle,
+            ));
         }
     }
     if area.width >= 70 {
-        right_buttons.push((" [r Sync]", ButtonId::Refresh));
+        right_buttons.push((
+            if tonal { " r Sync " } else { " [r Sync]" },
+            ButtonId::Refresh,
+        ));
         if wide {
             right_buttons.push((density_label, ButtonId::DensityToggle));
         }
-        right_buttons.push((" [/ Search]", ButtonId::Search));
+        right_buttons.push((
+            if tonal { " / Search " } else { " [/ Search]" },
+            ButtonId::Search,
+        ));
     }
     if wide {
-        right_buttons.push((" [Ctrl+P]", ButtonId::CommandPalette));
+        right_buttons.push((
+            if tonal { " Ctrl+P " } else { " [Ctrl+P]" },
+            ButtonId::CommandPalette,
+        ));
     }
-    right_buttons
-        .extend_from_slice(&[(" [,]", ButtonId::Settings), (" [? Help] ", ButtonId::Help)]);
+    if tonal {
+        right_buttons
+            .extend_from_slice(&[(" , ", ButtonId::Settings), (" ? Help ", ButtonId::Help)]);
+    } else {
+        right_buttons
+            .extend_from_slice(&[(" [,]", ButtonId::Settings), (" [? Help] ", ButtonId::Help)]);
+    }
     let right_total: u16 = right_buttons.iter().map(|(l, _)| l.len() as u16).sum();
     let left_w = area.width.saturating_sub(right_total);
 
@@ -317,17 +379,18 @@ fn draw_status_bar(
     );
 
     let mut rx = area.x.saturating_add(left_w);
+    let btn_style = if tonal {
+        theme.surface_pill_label_style(false)
+    } else {
+        Style::default().bg(bg).fg(theme.fg_muted)
+    };
     for (label, btn) in right_buttons {
         let w = (label.len() as u16).min(area.right().saturating_sub(rx));
         if w == 0 {
             break;
         }
         frame.render_widget(
-            Paragraph::new(Span::styled(
-                label,
-                Style::default().bg(bg).fg(theme.fg_muted),
-            ))
-            .style(Style::default().bg(bg)),
+            Paragraph::new(Span::styled(label, btn_style)).style(Style::default().bg(bg)),
             Rect::new(rx, area.y, w, 1),
         );
         hitmap.add_line(rx, area.y, w, HitTarget::Button(btn));

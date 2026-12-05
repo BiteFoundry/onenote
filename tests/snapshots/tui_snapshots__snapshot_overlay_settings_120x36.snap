@@ -2,39 +2,39 @@
 source: tests/tui_snapshots.rs
 expression: rendered
 ---
- Notebooks (4)            │┌ 📓  Acme Engineering › Architecture ───────────────────────────────────────────────────────┐
-▌● Acme Engineering (4)   ││[ ▌Architecture ] [ ▌Release Ops ] [ ▌Sprint 42 ] [ ▌ADRs ] [+Section S]                   │
- ● Core Specs [Team] (1)  ││[+Pg n][Add a][Edit e][Todo x][Url u][Href h][Img v][H: HTML][Att A][Web o][Del D]         │
- ● SRE Ops [Team] (1)     ││ Pages (5) ───────────────┐ Q4 Architecture RFC                                            │
- ● 1:1 & Notes            ││☐ Q4 Architecture RFC     │ Acme Engineering › Architecture · Updated 2026-11-19 16:40 · … │
-                          ││  └─ ☐ Migration Cutover  │ ────────────────────────────────────────────────────────────── │
-                          ││  └─ FTS5 Benchmarks      │   1. Topology Overview                                         │
-                          ││    └─ ☐ Canary Guardrails│   ────────────────────                                         │
-                          ││• IPC Sync Protocol       │                                                                │
-                          ││                          │   ★ Target: cut p99 read latency below 15ms using local SQLite │
-                      ╭ Settings · Enter Toggle/Open · Esc Close ────────────────────────────────╮                     │
-                      │ Notifications               On                                           │                     │
-                      │ Left notebook sidebar       On                                           │gents                │
-                      │ Inline image previews       Off                                          │                     │
-                      │ Show inline link URLs (h)   Off                                          │klist toggles        │
-                      │ Image protocol              Kitty                                        │                     │
-                      │ List density                Cozy                                         │l                    │
-                      │ Color theme                 Midnight Dark                                │                     │
-                      │ Download folder             /downloads/onenote                           │──────┐              │
-                      │ Keyboard shortcuts          View help                                    │tus   │              │
-                      │ Graph URL                   https://graph.microsoft.com/v1.0             │──────┤              │
-                      │ Config file                 /config/onenote-cli/config.toml              │ified │              │
-                      │                                                                          │ary   │              │
-                      │                                                                          │──────┘              │
-                      ╰──────────────────────────────────────────────────────────────────────────╯                     │
-                          ││                          │   ┌─ toml ─────────────────────────────────────────────────┐   │
-                          ││                          │   │ [sync]                                                 │   │
-                          ││                          │   │ active_poll_ms = 10000                                 │   │
-                          ││                          │   │ wal_readers = 4                                        │   │
-                          ││                          │   └────────────────────────────────────────────────────────┘   │
-                          ││                          │                                                                │
-                          ││                          │                                                                │
-                          ││                          │                                                                │
-                          ││                          │                                                                │
- [+ Notebook B]           │└───────────────────────────────────────────────────────────────────────────────────────────┘
- OneNote · Canvas · Alex Chen · Synced · FTS5 ready                    [r Sync] [Cozy] [/ Search] [Ctrl+P] [,] [? Help]
+ Notebooks (4)             ┌ 📓  Acme Engineering › Architecture ───────────────────────────────────────────────────────┐
+▌● Acme Engineering (4)    │[ ▌Architecture ] [ ▌Release Ops ] [ ▌Sprint 42 ] [ ▌ADRs ] [+Section S]                   │
+ ● Core Specs [Team] (1)   │[+Pg n][Add a][Edit e][Todo x][Url u][Href h][Img v][H: HTML][Att A][Web o][Del D]         │
+ ● SRE Ops [Team] (1)      │ Pages (5) ───────────────┐ Q4 Architecture RFC                                            │
+ ● 1:1 & Notes             │☐ Q4 Architecture RFC     │ Acme Engineering › Architecture · Updated 2026-11-19 16:40 · … │
+                           │  └─ ☐ Migration Cutover  │ ────────────────────────────────────────────────────────────── │
+                           │  └─ FTS5 Benchmarks      │   1. Topology Overview                                         │
+                           │    └─ ☐ Canary Guardrails│   ────────────────────                                         │
+                           │• IPC Sync Protocol       │                                                                │
+                           │                          │   ★ Target: cut p99 read latency below 15ms using local SQLite │
+                      ▎ Settings · Enter Toggle/Open · Esc Close                             Esc                       │
+                        Notifications               On                                                                 │
+                        Left notebook sidebar       On                                            gents                │
+                        Inline image previews       Off                                                                │
+                        Show inline link URLs (h)   Off                                           klist toggles        │
+                        Image protocol              Kitty                                                              │
+                        List density                Cozy                                          l                    │
+                        Color theme                 Midnight Dark                                                      │
+                        Download folder             /downloads/onenote                            ──────┐              │
+                        Keyboard shortcuts          View help                                     tus   │              │
+                        Graph URL                   https://graph.microsoft.com/v1.0              ──────┤              │
+                        Config file                 /config/onenote-cli/config.toml                     │              │
+                                                                                                  ary   │              │
+                                                                                                  ──────┘              │
+                                                                                                                       │
+                           │                          │   ┌─ toml ─────────────────────────────────────────────────┐   │
+                           │                          │   │ [sync]                                                 │   │
+                           │                          │   │ active_poll_ms = 10000                                 │   │
+                           │                          │   │ wal_readers = 4                                        │   │
+                           │                          │   └────────────────────────────────────────────────────────┘   │
+                           │                          │                                                                │
+                           │                          │                                                                │
+                           │                          │                                                                │
+                           │                          │                                                                │
+ [+ Notebook B]            └───────────────────────────────────────────────────────────────────────────────────────────┘
+ OneNote · Canvas · Alex Chen · Synced · FTS5 ready                           r Sync  Cozy  / Search  Ctrl+P  ,  ? Help

@@ -2,7 +2,7 @@
 source: tests/tui_snapshots.rs
 expression: rendered
 ---
- [1 Notebooks]  [2 Pages]  [3 Note]
+ 1 Notebooks  2 Pages  3 Note
 ┌ 📓  Acme Engineering › Architecture ──────────────────────────────────┐
 │[ ▌Architecture ] [ ▌Release Ops ] [ ▌Sprint 42 ] › [+Section S]      │
 │[+Pg n][Add a][Edit e][Todo x][Url u][Href h][Img v][H: HTML][Att A]  │
@@ -25,4 +25,4 @@ expression: rendered
 │   ┌──────────────────┬───────┬───────┬──────────┐                    │
 │   │ Component        │ p50   │ p99   │ Status   │                    │
 └──────────────────────────────────────────────────────────────────────┘
- OneNote · Canvas · Alex Chen · Synced [r Sync] [/ Search] [,] [? Help]
+ OneNote · Canvas · Alex Chen · Synced · FT r Sync  / Search  ,  ? Help

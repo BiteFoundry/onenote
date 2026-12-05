@@ -10,7 +10,7 @@ use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Paragraph},
+    widgets::Paragraph,
     Frame,
 };
 
@@ -18,7 +18,7 @@ use crate::ui::{
     action::{Action, OnenoteActionId, ONENOTE_ACTIONS},
     app::{AppState, UiState},
     hitmap::{HitMap, HitTarget},
-    overlays::{centered_rect, OverlayOutcome},
+    overlays::{centered_rect, draw_modal_card, OverlayOutcome},
 };
 
 #[derive(Debug, Clone)]
@@ -201,17 +201,12 @@ impl CommandPalette {
         bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
         hitmap.add(rect, HitTarget::OverlayBody);
 
-        let block = Block::default()
-            .borders(Borders::ALL)
-            .border_type(BorderType::Rounded)
-            .style(Style::default().bg(theme.bg_elevated).fg(theme.fg))
-            .title(Line::from(Span::styled(
-                " Command Palette (> commands · # notebooks/sections · / search) ",
-                theme.title(true),
-            )))
-            .border_style(theme.border_style(true));
-        let inner = block.inner(rect);
-        frame.render_widget(block, rect);
+        let inner = draw_modal_card(
+            frame,
+            rect,
+            "Command Palette (> commands · # notebooks/sections · / search)",
+            ui,
+        );
         if inner.width == 0 || inner.height == 0 {
             return;
         }
