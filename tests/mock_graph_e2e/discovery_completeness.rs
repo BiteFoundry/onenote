@@ -66,6 +66,58 @@ fn runtime_with_token(
     (graph, Storage::open_in_memory().unwrap())
 }
 
+async fn assert_list_warnings(
+    graph: &GraphClient,
+    storage: &Storage,
+    list: &str,
+    online_args: Value,
+    warnings: &[String],
+) {
+    let app = serve::build_router(Arc::new(ServeState {
+        config: graph.config().clone(),
+        graph: graph.clone(),
+        storage: storage.clone(),
+        api_key: None,
+    }));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    for (args, expected) in [
+        (online_args, Some(json!(warnings))),
+        (json!({"offline": true}), None),
+    ] {
+        let http: Value = reqwest::Client::new()
+            .get(format!("http://{addr}/v1/onenote/{list}"))
+            .query(&args)
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let mcp = mcp::handle_request_value(
+            graph.config(),
+            graph,
+            storage,
+            json!({
+                "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": {"name": format!("list_{list}"), "arguments": args}
+            }),
+        )
+        .await
+        .unwrap();
+        for response in [&http, &mcp["result"]["structuredContent"]] {
+            assert_eq!(response["ok"], true, "{response}");
+            assert!(!response[list].as_array().unwrap().is_empty());
+            assert_eq!(response.get("warnings"), expected.as_ref());
+        }
+    }
+    server.abort();
+}
+
 /// ON-01: a section group that fails to load must not delete its cached
 /// sections and pages; a later complete fetch still prunes what is gone.
 #[tokio::test]
@@ -206,7 +258,15 @@ async fn partial_section_fetch_keeps_cached_sections_and_pages() {
             .len(),
         1
     );
-    // The plain helper used by HTTP/MCP behaves the same way.
+    assert_list_warnings(
+        &graph,
+        &storage,
+        "sections",
+        json!({"notebook": "me|nb-1", "refresh": true}),
+        &warnings,
+    )
+    .await;
+    // The plain helper also retains cached sections.
     let (_nb, sections) =
         cli::load_onenote_sections(&storage, &graph, Some("me|nb-1"), true, false)
             .await
@@ -286,6 +346,15 @@ async fn include_teams_without_org_scopes_warns_and_skips_joined_teams() {
     assert!(warnings[0].contains("Teams notebooks were skipped"));
     assert!(warnings[0].contains("onenote login --tenant-id"));
     assert_eq!(joined_teams_hits.load(Ordering::SeqCst), 0);
+
+    assert_list_warnings(
+        &graph,
+        &storage,
+        "notebooks",
+        json!({"include_teams": true}),
+        &warnings,
+    )
+    .await;
 
     // Served from the cache: the hint is repeated, still without a Teams request.
     let (cached, warnings) =

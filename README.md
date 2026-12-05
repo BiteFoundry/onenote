@@ -249,6 +249,21 @@ Full tool catalog & schemas: [docs/MCP.md](https://github.com/BiteFoundry/onenot
 - Run `onenote mcp --read-only` to hide and reject tools marked as writes. Set `--max-output-chars <CHARS>` to adjust the tool output budget before truncation. The default is 32,000 characters.
 - The HTTP API binds to loopback by default and requires an API key for data routes unless you explicitly enable keyless loopback access.
 
+### Verifying Release Binaries
+
+Download the release asset and its matching `SHA256SUMS.txt` from the same GitHub Release. Current releases publish `SHA256SUMS.txt` and GitHub build-provenance attestations for release archives (`.tar.gz`/`.zip`), standalone Windows x64 `onenote.exe`, and `SHA256SUMS.txt` itself (npm packages also publish with `--provenance`):
+
+```sh
+# Verify build provenance for a downloaded archive or onenote.exe (and optionally SHA256SUMS.txt)
+gh attestation verify onenote.exe --repo BiteFoundry/onenote
+gh attestation verify SHA256SUMS.txt --repo BiteFoundry/onenote
+
+# Verify SHA-256 checksum (confirm your downloaded filename prints "OK")
+sha256sum -c SHA256SUMS.txt --ignore-missing
+```
+
+Windows executables are not yet Authenticode-signed; verify downloaded binaries with `gh attestation verify` or `SHA256SUMS.txt` before running.
+
 ---
 
 ## `@bitefoundry` Enterprise Terminal Suite

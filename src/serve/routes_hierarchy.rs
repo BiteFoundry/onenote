@@ -20,16 +20,21 @@ pub(super) async fn list_notebooks(
     State(state): State<Arc<AppState>>,
     Query(query): Query<NotebooksQuery>,
 ) -> Result<Json<Value>, RouteError> {
-    let notebooks = cli::load_onenote_notebooks(
+    let (notebooks, warnings) = cli::load_onenote_notebooks_with_warnings(
         &state.storage,
         &state.graph,
         query.include_teams,
         query.refresh,
         query.offline,
+        false,
     )
     .await
     .map_err(onenote_api_error)?;
-    Ok(Json(json!({ "ok": true, "notebooks": notebooks })))
+    let mut out = json!({ "ok": true, "notebooks": notebooks });
+    if !warnings.is_empty() {
+        out["warnings"] = json!(warnings);
+    }
+    Ok(Json(out))
 }
 
 pub(super) async fn create_notebook(
@@ -59,20 +64,21 @@ pub(super) async fn list_sections(
     State(state): State<Arc<AppState>>,
     Query(query): Query<SectionsQuery>,
 ) -> Result<Json<Value>, RouteError> {
-    let (notebook, sections) = cli::load_onenote_sections(
+    let (notebook, sections, warnings) = cli::load_onenote_sections_with_warnings(
         &state.storage,
         &state.graph,
         query.notebook.as_deref(),
         query.refresh,
         query.offline,
+        false,
     )
     .await
     .map_err(onenote_api_error)?;
-    Ok(Json(json!({
-        "ok": true,
-        "notebook": notebook,
-        "sections": sections,
-    })))
+    let mut out = json!({ "ok": true, "notebook": notebook, "sections": sections });
+    if !warnings.is_empty() {
+        out["warnings"] = json!(warnings);
+    }
+    Ok(Json(out))
 }
 
 pub(super) async fn create_section(

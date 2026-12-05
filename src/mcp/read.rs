@@ -28,8 +28,15 @@ pub(super) async fn list_notebooks(
     let offline = args.optional_bool("offline")?.unwrap_or(false);
     let limit = parse_bounded_limit(args, 50)?;
     let offset = cli::parse_mcp_cursor(raw)?;
-    let all_notebooks =
-        cli::load_onenote_notebooks(storage, graph, include_teams, refresh, offline).await?;
+    let (all_notebooks, warnings) = cli::load_onenote_notebooks_with_warnings(
+        storage,
+        graph,
+        include_teams,
+        refresh,
+        offline,
+        false,
+    )
+    .await?;
     let (notebooks, has_more) = cli::page_slice(all_notebooks, offset, limit);
     let next = cli::next_cursor(offset, limit, Some(has_more));
     let mut out = json!({
@@ -39,6 +46,9 @@ pub(super) async fn list_notebooks(
         "has_more": has_more,
         "next_cursor": next,
     });
+    if !warnings.is_empty() {
+        out["warnings"] = json!(warnings);
+    }
     if offline {
         out["cache_synced_at"] = json!(cli::notebooks_cache_synced_at(storage));
     }
@@ -56,8 +66,15 @@ pub(super) async fn list_sections(
     let offline = args.optional_bool("offline")?.unwrap_or(false);
     let limit = parse_bounded_limit(args, 50)?;
     let offset = cli::parse_mcp_cursor(raw)?;
-    let (nb, all_sections) =
-        cli::load_onenote_sections(storage, graph, notebook.as_deref(), refresh, offline).await?;
+    let (nb, all_sections, warnings) = cli::load_onenote_sections_with_warnings(
+        storage,
+        graph,
+        notebook.as_deref(),
+        refresh,
+        offline,
+        false,
+    )
+    .await?;
     let (sections, has_more) = cli::page_slice(all_sections, offset, limit);
     let next = cli::next_cursor(offset, limit, Some(has_more));
     let mut out = json!({
@@ -68,6 +85,9 @@ pub(super) async fn list_sections(
         "has_more": has_more,
         "next_cursor": next,
     });
+    if !warnings.is_empty() {
+        out["warnings"] = json!(warnings);
+    }
     if offline {
         out["cache_synced_at"] = json!(cli::sections_cache_synced_at(storage, nb.as_ref()));
     }
