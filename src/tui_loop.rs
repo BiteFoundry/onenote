@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use bitefoundry_tui_chrome::{is_actionable_key, PasteBurstDetector};
+use bitefoundry_tui_chrome::{is_actionable_key, PasteBurstDetector, TermEventBacklog};
 use ratatui::crossterm::event::{
     Event as CrosstermEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
@@ -56,6 +56,7 @@ fn notify_activity_throttled(app: &AppState, last_activity_sent: &mut Option<Ins
 
 pub(super) async fn process_terminal_event_with_burst(
     first_ev: CrosstermEvent,
+    backlog: &mut TermEventBacklog,
     events: &mut mpsc::UnboundedReceiver<CrosstermEvent>,
     app: &mut AppState,
     ui: &mut UiState,
@@ -75,7 +76,8 @@ pub(super) async fn process_terminal_event_with_burst(
 
     while detector.len() < MAX_PASTE_BURST_EVENTS {
         let has_enter = detector.has_enter();
-        let next_ev = match events.try_recv() {
+        // Events already queued in the backlog arrived before anything still in the channel.
+        let next_ev = match backlog.pop().map_or_else(|| events.try_recv(), Ok) {
             Ok(ev) => Some(ev),
             Err(mpsc::error::TryRecvError::Disconnected) => {
                 stream_ended = true;

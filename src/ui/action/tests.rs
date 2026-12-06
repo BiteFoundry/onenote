@@ -161,6 +161,192 @@ fn inline_block_drafts_and_append_acknowledgements_stay_with_their_target() {
     assert!(app.drafts.get_note(&first_key).is_none());
 }
 
+/// Page with an image, so the inline editor appends or edits one block instead of the body.
+fn open_inline_editor_on_media_page(
+    app: &mut AppState,
+    ui: &mut UiState,
+    block: Option<usize>,
+) -> crate::models::OnenotePageDetail {
+    let detail = crate::parser::parse_onenote_page_xhtml(
+        app.pages[0].clone(),
+        r#"<html><body><p id="p:1">First</p><img src="https://example.com/image.png" /></body></html>"#,
+    );
+    app.page_details
+        .insert(detail.summary.page_key.clone(), detail.clone());
+    app.open_inline_editor(ui, block);
+    detail
+}
+
+/// Saves `sent`, then keeps typing `latest` while that save is in flight; returns its task id.
+fn save_then_keep_typing(app: &mut AppState, ui: &mut UiState, sent: &str, latest: &str) -> u64 {
+    let ed = ui.inline_editor.as_mut().unwrap();
+    ed.composer.load_text(sent);
+    ed.mark_dirty();
+    app.flush_inline_editor(ui, false);
+    let ed = ui.inline_editor.as_mut().unwrap();
+    ed.composer.load_text(latest);
+    ed.mark_dirty();
+    ed.save_task.expect("first save is in flight")
+}
+
+#[tokio::test]
+async fn ctrl_s_during_inline_save_waits_for_it_then_sends_the_rest_once() {
+    let (mut app, mut ui, _) = make_ui_test_harness();
+    let detail = open_inline_editor_on_media_page(&mut app, &mut ui, None);
+    let first = save_then_keep_typing(&mut app, &mut ui, "Submitted", "Submitted and more");
+    let draft_key = ui.inline_editor.as_ref().unwrap().draft_key();
+
+    app.flush_inline_editor(&mut ui, false);
+    // No second concurrent Graph write: the next task id is still unused.
+    let probe = ui.tasks.start("probe");
+    assert_eq!(probe, first + 1);
+    ui.tasks.finish(probe);
+
+    app.handle_ui_msg(
+        &mut ui,
+        UiMsg::InlineSaved {
+            task_id: first,
+            detail: Box::new(detail),
+            draft_key,
+            submitted: "Submitted".into(),
+        },
+    );
+    let ed = ui.inline_editor.as_ref().unwrap();
+    assert_eq!(ed.composer.text(), " and more");
+    assert!(ed.saving);
+    assert_eq!(ed.save_task, Some(probe + 1));
+    assert_eq!(
+        ui.tasks.start("probe"),
+        probe + 2,
+        "exactly one follow-up save"
+    );
+}
+
+#[tokio::test]
+async fn esc_during_inline_save_closes_keeps_latest_draft_and_appends_the_rest_after_success() {
+    let (mut app, mut ui, _) = make_ui_test_harness();
+    let detail = open_inline_editor_on_media_page(&mut app, &mut ui, None);
+    let first = save_then_keep_typing(&mut app, &mut ui, "Submitted", "Submitted and more");
+    let draft_key = ui.inline_editor.as_ref().unwrap().draft_key();
+
+    app.flush_inline_editor(&mut ui, true);
+    assert!(ui.inline_editor.is_none());
+    assert_eq!(
+        app.drafts.get_note(&draft_key).unwrap().body,
+        "Submitted and more"
+    );
+    let probe = ui.tasks.start("probe");
+    assert_eq!(probe, first + 1);
+    ui.tasks.finish(probe);
+
+    app.handle_ui_msg(
+        &mut ui,
+        UiMsg::InlineSaved {
+            task_id: first,
+            detail: Box::new(detail),
+            draft_key: draft_key.clone(),
+            submitted: "Submitted".into(),
+        },
+    );
+    assert_eq!(app.drafts.get_note(&draft_key).unwrap().body, " and more");
+    assert_eq!(
+        ui.tasks.start("probe"),
+        probe + 2,
+        "exactly one follow-up save"
+    );
+}
+
+#[tokio::test]
+async fn reopening_during_inline_save_resumes_the_waiting_editor() {
+    let (mut app, mut ui, _) = make_ui_test_harness();
+    let detail = open_inline_editor_on_media_page(&mut app, &mut ui, None);
+    let first = save_then_keep_typing(&mut app, &mut ui, "Submitted", "Submitted and more");
+    let draft_key = ui.inline_editor.as_ref().unwrap().draft_key();
+    app.flush_inline_editor(&mut ui, true);
+
+    app.open_inline_editor(&mut ui, None);
+    let ed = ui.inline_editor.as_ref().unwrap();
+    assert!(
+        ed.saving && ed.dirty,
+        "the editor still waiting on its save comes back"
+    );
+    assert_eq!(ed.composer.text(), "Submitted and more");
+
+    app.handle_ui_msg(
+        &mut ui,
+        UiMsg::InlineSaved {
+            task_id: first,
+            detail: Box::new(detail),
+            draft_key,
+            submitted: "Submitted".into(),
+        },
+    );
+    let ed = ui.inline_editor.as_ref().unwrap();
+    assert_eq!(ed.composer.text(), " and more");
+    assert!(ed.saving && ed.next_autosave_deadline().is_none());
+    assert_eq!(
+        ui.tasks.start("probe"),
+        first + 2,
+        "the tail is appended once"
+    );
+}
+
+#[tokio::test]
+async fn failed_or_conflicting_inline_save_never_resends_queued_edits() {
+    // Ctrl+S queued behind an append that then fails: the editor keeps the newest text.
+    let (mut app, mut ui, _) = make_ui_test_harness();
+    open_inline_editor_on_media_page(&mut app, &mut ui, None);
+    let first = save_then_keep_typing(&mut app, &mut ui, "Submitted", "Submitted and more");
+    app.flush_inline_editor(&mut ui, false);
+    app.handle_ui_msg(
+        &mut ui,
+        UiMsg::MutationFailed {
+            task_id: first,
+            page_key: app.pages[0].page_key.clone(),
+            error: "Failed to append content: timeout".into(),
+            rollback_detail: None,
+        },
+    );
+    assert_eq!(ui.tasks.start("probe"), first + 1, "no retry after failure");
+    let ed = ui.inline_editor.as_ref().unwrap();
+    assert_eq!(ed.composer.text(), "Submitted and more");
+    assert!(ed.dirty && ed.next_autosave_deadline().is_none());
+
+    // Esc queued behind a block save that then conflicts: the draft keeps the newest text.
+    let (mut app, mut ui, _) = make_ui_test_harness();
+    let detail = open_inline_editor_on_media_page(&mut app, &mut ui, Some(0));
+    let first = save_then_keep_typing(&mut app, &mut ui, "Edited", "Edited twice");
+    let ed = ui.inline_editor.as_ref().unwrap();
+    let (draft_key, title) = (ed.draft_key(), ed.page_title.clone());
+    app.flush_inline_editor(&mut ui, true);
+    app.handle_ui_msg(
+        &mut ui,
+        UiMsg::InlineConflict {
+            task_id: first,
+            detail: Box::new(detail),
+            draft_to_preserve: Some((
+                draft_key.clone(),
+                crate::config::NoteDraftEntry {
+                    title,
+                    body: "Edited".into(),
+                    base_content: Some("First".into()),
+                    ..Default::default()
+                },
+            )),
+            message: "Block changed remotely.".into(),
+        },
+    );
+    assert_eq!(
+        ui.tasks.start("probe"),
+        first + 1,
+        "no retry after conflict"
+    );
+    assert_eq!(
+        app.drafts.get_note(&draft_key).unwrap().body,
+        "Edited twice"
+    );
+}
+
 #[test]
 fn enter_browses_pages_and_plain_blocks_until_edit_is_explicit() {
     use crate::ui::app::NarrowPane;
@@ -2830,6 +3016,39 @@ fn wave_s2_destructive_delete_confirm_enforces_shift_y_and_korean_shift_yo() {
     assert_eq!(
         ui.toasts.current().map(|t| t.message.as_str()),
         Some("confirmed")
+    );
+}
+
+#[test]
+fn delete_page_confirm_keeps_its_target_when_another_page_becomes_active() {
+    let (mut app, mut ui, _rx) = make_ui_test_harness();
+    dispatch(Action::ConfirmDeleteOnenotePage, &mut app, &mut ui);
+
+    // A page created in the background becomes active while the confirm is open.
+    let mut created = app.pages[0].clone();
+    created.page_key = "me|p-new".to_string();
+    created.id = "p-new".to_string();
+    let preview = crate::parser::parse_onenote_page_xhtml(created.clone(), "<p>New</p>");
+    let task_id = ui.tasks.start("Creating page");
+    app.handle_ui_msg(
+        &mut ui,
+        UiMsg::PageCreated {
+            task_id,
+            section_key: "me|sec1".to_string(),
+            page: created,
+            preview_detail: Box::new(preview),
+        },
+    );
+    assert_eq!(app.active_page_key.as_deref(), Some("me|p-new"));
+
+    let Some(Overlay::Confirm(dialog)) = ui.overlays.last_mut() else {
+        panic!("delete confirm must stay open");
+    };
+    assert_eq!(
+        dialog.handle(&Action::Input('Y')),
+        crate::ui::overlays::OverlayOutcome::CloseAndDispatch(Action::DeleteOnenotePage {
+            page_key: "me|p1".to_string(),
+        })
     );
 }
 

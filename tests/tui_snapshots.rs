@@ -655,7 +655,9 @@ fn snapshot_overlay_confirm_120x36() {
     let mut fx = SnapshotFixture::new();
     fx.ui.overlays.push(Overlay::Confirm(ConfirmDialog::new(
         "Delete page \"Q4 Architecture RFC\" from Architecture? This cannot be undone.",
-        Some(Action::DeleteOnenotePage),
+        Some(Action::DeleteOnenotePage {
+            page_key: "me|p1".to_string(),
+        }),
     )));
     let rendered = render_snapshot(&mut fx.app, &mut fx.ui, 120, 36);
     insta::assert_snapshot!(rendered);

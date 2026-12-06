@@ -867,6 +867,11 @@ async fn e2e_http_mcp_is_read_only_by_default_without_desktop_tools_or_host_path
     )
     .await;
     assert_eq!(blocked["result"]["isError"], true, "{blocked}");
+    let blocked_text = blocked["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(
+        blocked_text.contains("read-only") && blocked_text.contains("--mcp-allow-write"),
+        "{blocked}"
+    );
     assert_eq!(mock.notebooks.lock().unwrap().len(), 1);
 
     // The eager handler checks explicit keys before it reaches Graph.

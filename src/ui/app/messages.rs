@@ -3,7 +3,6 @@
 use crate::{
     config::NoteDraftEntry,
     models::{OnenotePageDetail, OnenotePageSummary, UpdateCheckResult},
-    parser,
     ui::overlays::Overlay,
 };
 
@@ -507,6 +506,9 @@ impl AppState {
         rollback_detail: Option<Box<OnenotePageDetail>>,
     ) {
         ui.tasks.finish(task_id);
+        // No retry: a failed append may still have landed. The newest text stays in the
+        // open editor or in the draft saved when it closed.
+        self.queued_inline_flushes.remove(&task_id);
         if let Some(prev) = rollback_detail {
             self.page_details.insert(page_key.clone(), *prev);
             self.bump_canvas_gen();
@@ -529,7 +531,6 @@ impl AppState {
     ) {
         ui.tasks.finish(task_id);
         let pk = detail.summary.page_key.clone();
-        let new_md = detail.body_markdown.clone();
         let epoch = self.storage.record_page_mutated(&pk);
         self.locally_mutated_pages.insert(pk.clone(), epoch);
         self.locally_deleted_pages.remove(&pk);
@@ -540,35 +541,30 @@ impl AppState {
         {
             self.clear_draft(draft_key);
         }
+        let queued = self.queued_inline_flushes.remove(&task_id);
+        let mut flush_open_editor = false;
         if let Some(ref mut ed) = ui.inline_editor {
             if ed.draft_key() == draft_key {
-                let new_base = match &ed.target {
-                    crate::ui::inline_editor::InlineEditTarget::PageBody { .. } => Some(new_md),
-                    crate::ui::inline_editor::InlineEditTarget::Block { element_id, .. } => {
-                        parser::find_block_by_element_id(&detail, element_id)
-                            .map(parser::block_baseline_content)
-                    }
-                    crate::ui::inline_editor::InlineEditTarget::Append => {
-                        if !ed.dirty {
-                            ed.composer.clear();
-                        } else if let Some(remaining) = ed
-                            .composer
-                            .text()
-                            .strip_prefix(submitted)
-                            .map(str::to_owned)
-                        {
-                            ed.composer.load_text(&remaining);
-                        }
-                        None
-                    }
-                };
-                ed.mark_saved(new_base);
+                let extends_submitted = ed.finish_save(&detail, submitted);
+                flush_open_editor = extends_submitted
+                    && matches!(queued, Some(None))
+                    && ed.save_task == Some(task_id);
             }
         }
+        let closed_editor = queued
+            .flatten()
+            .and_then(|mut ed| ed.finish_save(&detail, submitted).then_some(ed));
         self.evict_image_cache_for_page(&pk);
         self.sync_detail_summary_into_pages(&detail.summary);
         self.cache_page_detail(detail);
         self.refresh_active_search(ui);
+        // Edits queued behind this save go out once, now that it has landed.
+        if flush_open_editor {
+            self.flush_inline_editor(ui, false);
+        }
+        if let Some(ed) = closed_editor {
+            self.flush_closed_inline_editor(ui, ed);
+        }
     }
 
     fn handle_inline_conflict(
@@ -580,7 +576,11 @@ impl AppState {
         message: String,
     ) {
         ui.tasks.finish(task_id);
-        if let Some((draft_key, entry)) = draft_to_preserve {
+        let closed_editor = self.queued_inline_flushes.remove(&task_id).flatten();
+        if let Some((draft_key, mut entry)) = draft_to_preserve {
+            if let Some(ed) = &closed_editor {
+                entry.body = ed.composer.text().to_string();
+            }
             self.save_draft_entry(draft_key, entry);
         }
         let pk = detail.summary.page_key.clone();

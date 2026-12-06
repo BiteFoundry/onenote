@@ -555,6 +555,10 @@ pub struct AppState {
     pub(super) locally_created_pages: HashMap<String, (String, u64)>,
     pub(super) locally_created_notebooks: HashMap<String, u64>,
     pub(super) locally_created_sections: HashMap<String, u64>,
+    /// Inline edits made while a save of the same target was in flight, keyed by that save's
+    /// task id; `Some` holds an editor that closed meanwhile. Sent once if the save succeeds.
+    pub(super) queued_inline_flushes:
+        HashMap<u64, Option<crate::ui::inline_editor::OnenoteInlineEditor>>,
 }
 
 /// Returns `true` when MIME type or file name identifies an HTML resource (`.html`/`.htm`/`.xhtml` or `text/html`).
@@ -645,6 +649,7 @@ impl AppState {
             locally_created_pages: HashMap::new(),
             locally_created_notebooks: HashMap::new(),
             locally_created_sections: HashMap::new(),
+            queued_inline_flushes: HashMap::new(),
         }
     }
 

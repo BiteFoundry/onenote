@@ -95,7 +95,9 @@ fn open_delete_page_confirm(app: &AppState, ui: &mut UiState) {
                 "Delete page permanently from OneNote".to_string(),
             ),
         ],
-        Some(Action::DeleteOnenotePage),
+        Some(Action::DeleteOnenotePage {
+            page_key: page.page_key.clone(),
+        }),
     ));
 }
 
@@ -255,8 +257,8 @@ pub(super) fn try_dispatch(
             open_delete_page_confirm(app, ui);
             Ok(false)
         }
-        Action::DeleteOnenotePage => {
-            app.spawn_delete_active_page(ui);
+        Action::DeleteOnenotePage { page_key } => {
+            app.spawn_delete_page(ui, &page_key);
             Ok(false)
         }
         Action::CopyOrMovePageToSection {

@@ -159,6 +159,9 @@ mod tests {
 
     #[test]
     fn destructive_confirm_rejects_enter_and_lowercase_y_and_accepts_shift_y_and_korean_shift_yo() {
+        let delete = Action::DeleteOnenotePage {
+            page_key: "me|p1".to_string(),
+        };
         let mut dialog = ConfirmDialog::destructive(
             "Delete OneNote Page",
             "Permanently delete this page from Microsoft OneNote.",
@@ -171,7 +174,7 @@ mod tests {
                     "Delete page permanently from OneNote".to_string(),
                 ),
             ],
-            Some(Action::DeleteOnenotePage),
+            Some(delete.clone()),
         );
         assert_eq!(dialog.spec.friction, ConfirmFriction::DestructiveUppercaseY);
 
@@ -194,15 +197,15 @@ mod tests {
         // Shift+Y and Korean Shift+ㅛ confirm.
         assert_eq!(
             dialog.handle(&Action::Input('Y')),
-            OverlayOutcome::CloseAndDispatch(Action::DeleteOnenotePage)
+            OverlayOutcome::CloseAndDispatch(delete.clone())
         );
         assert_eq!(
             dialog.handle_key(KeyEvent::new(KeyCode::Char('Y'), KeyModifiers::SHIFT)),
-            OverlayOutcome::CloseAndDispatch(Action::DeleteOnenotePage)
+            OverlayOutcome::CloseAndDispatch(delete.clone())
         );
         assert_eq!(
             dialog.handle_key(KeyEvent::new(KeyCode::Char('ㅛ'), KeyModifiers::SHIFT)),
-            OverlayOutcome::CloseAndDispatch(Action::DeleteOnenotePage)
+            OverlayOutcome::CloseAndDispatch(delete.clone())
         );
 
         // Esc / n / Korean ㅜ cancel.

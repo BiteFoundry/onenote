@@ -1,7 +1,9 @@
 use std::time::{Duration, Instant};
 
-use bitefoundry_media::pixel_layer::{parse_pixel_key, ParsedPixelKey, PixelLayerTracker};
-use bitefoundry_tui_chrome::{mark_always_update_rects, PasteBurstDetector, WHICH_KEY_TIMEOUT};
+use bitefoundry_media::pixel_layer::{
+    mark_always_update_rects, parse_pixel_key, ParsedPixelKey, PixelLayerTracker,
+};
+use bitefoundry_tui_chrome::{PasteBurstDetector, WHICH_KEY_TIMEOUT};
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::{Event as CrosstermEvent, KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::Rect;
@@ -505,8 +507,13 @@ fn mark_rects_always_update_forces_diff_only_in_erased_region() {
         .into_iter()
         .map(|(x, y, c)| (x, y, c.symbol()))
         .collect();
-    // `mark_always_update_rects` also marks the left-adjacent CJK guard column (x - 1).
-    assert_eq!(diff, vec![(0, 1, "g"), (1, 1, "h"), (2, 1, "i")]);
+    // The pixel-layer helper mirrors the Sixel erase extent: one CJK guard column to the left,
+    // two columns right and two rows down, clipped to the buffer. Row 0 and x = 5 stay untouched.
+    let expected: Vec<(u16, u16, &str)> = (1..=2)
+        .flat_map(|y| (0..=4).map(move |x| (x, y)))
+        .map(|(x, y)| (x, y, prev.cell((x, y)).unwrap().symbol()))
+        .collect();
+    assert_eq!(diff, expected);
 }
 
 #[test]
@@ -536,4 +543,36 @@ fn resilient_terminal_uses_safe_cursor_backend_and_survives_cursor_timeout() {
         term.backend_mut().get_cursor_position().unwrap(),
         Position::ORIGIN
     );
+}
+
+#[tokio::test]
+async fn burst_typing_reads_queued_backlog_before_the_channel() {
+    let (mut app, mut ui) = make_tui_test_state();
+    let mut editor = inline_editor_fixture();
+    editor.composer.load_text("");
+    ui.inline_editor = Some(editor);
+    ui.focus = ui::app::Focus::Canvas;
+    let key = |c: char| CrosstermEvent::Key(press(KeyCode::Char(c), KeyModifiers::NONE));
+    let mut backlog = TermEventBacklog::new();
+    backlog.push(key('a'));
+    backlog.push(key('b'));
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    for c in ['c', 'd', 'e', 'f'] {
+        tx.send(key(c)).unwrap();
+    }
+    let mut state = EventLoopState {
+        dirty: false,
+        pending_cell_px_refresh: false,
+        last_activity_sent: None,
+    };
+
+    // The loop hands over one burst candidate at a time, so `b` is still queued behind `a`.
+    let batch = backlog.drain_batch(BATCH_EVENT_CAP, BATCH_TIME_CAP);
+    assert_eq!(batch.len(), 1);
+    for ev in batch {
+        process_terminal_event_with_burst(ev, &mut backlog, &mut rx, &mut app, &mut ui, &mut state)
+            .await;
+    }
+    assert!(backlog.is_empty());
+    assert_eq!(ui.inline_editor.as_ref().unwrap().composer.text(), "abcdef");
 }

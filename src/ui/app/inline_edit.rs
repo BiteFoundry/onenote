@@ -198,7 +198,15 @@ impl AppState {
         }
         let mut editor = OnenoteInlineEditor::open_for_page(&detail, preferred_block);
         let draft_key = editor.draft_key();
-        if let Some(draft) = self.drafts.get_note(&draft_key) {
+        // Reopening while this target's edits wait on an in-flight save resumes that editor,
+        // so the queued flush sends them once instead of a new editor sending them again.
+        let waiting = self
+            .queued_inline_flushes
+            .values_mut()
+            .find_map(|queued| queued.take_if(|ed| ed.draft_key() == draft_key));
+        if let Some(waiting) = waiting {
+            editor = waiting;
+        } else if let Some(draft) = self.drafts.get_note(&draft_key) {
             if !draft.body.is_empty() && draft.body != editor.composer.text() {
                 editor.composer.load_text(&draft.body);
                 editor.mark_dirty();
@@ -311,6 +319,24 @@ impl AppState {
             }
             return;
         }
+        if ed.saving {
+            // One Graph write per target at a time: these edits wait for the in-flight save.
+            let in_flight = ed.save_task.unwrap_or_default();
+            let closed = if close_after {
+                ui.inline_editor.take()
+            } else {
+                None
+            };
+            if let Some(ed) = &closed {
+                self.save_draft(
+                    ed.draft_key(),
+                    ed.page_title.clone(),
+                    ed.composer.text().to_string(),
+                );
+            }
+            self.queued_inline_flushes.insert(in_flight, closed);
+            return;
+        }
 
         let page_key = ed.page_key.clone();
         let page_title = ed.page_title.clone();
@@ -339,11 +365,16 @@ impl AppState {
             self.save_draft(draft_key.clone(), page_title.clone(), edited_md.clone());
         }
 
-        // Apply 0ms optimistic local preview immediately so exiting or saving feels instant.
-        let rollback_detail = self.page_details.get(&page_key).cloned();
-        if let Some(current) = rollback_detail.as_ref() {
-            let preview = build_optimistic_inline_preview(current, &target, &edited_md);
-            self.page_details.insert(page_key.clone(), preview);
+        let task_id = self.start_inline_sync(
+            ui,
+            target.clone(),
+            page_key.clone(),
+            page_title,
+            edited_md,
+            draft_key,
+        );
+        if let Some(ed) = ui.inline_editor.as_mut() {
+            ed.save_task = Some(task_id);
         }
         if close_after {
             if let Some(detail) = self.page_details.get(&page_key) {
@@ -356,7 +387,42 @@ impl AppState {
                 );
             }
         }
+    }
 
+    /// Sends the edits of an editor that closed while its previous save was in flight.
+    pub(super) fn flush_closed_inline_editor(&mut self, ui: &mut UiState, ed: OnenoteInlineEditor) {
+        let draft_key = ed.draft_key();
+        let edited_md = ed.composer.text().to_string();
+        if is_inline_edit_unchanged(&ed.target, &edited_md) {
+            self.clear_draft(&draft_key);
+            return;
+        }
+        self.save_draft(draft_key.clone(), ed.page_title.clone(), edited_md.clone());
+        self.start_inline_sync(
+            ui,
+            ed.target,
+            ed.page_key,
+            ed.page_title,
+            edited_md,
+            draft_key,
+        );
+    }
+
+    /// Applies the 0ms optimistic preview and starts the background Graph write.
+    fn start_inline_sync(
+        &mut self,
+        ui: &mut UiState,
+        target: InlineEditTarget,
+        page_key: String,
+        page_title: String,
+        edited_md: String,
+        draft_key: String,
+    ) -> u64 {
+        let rollback_detail = self.page_details.get(&page_key).cloned();
+        if let Some(current) = rollback_detail.as_ref() {
+            let preview = build_optimistic_inline_preview(current, &target, &edited_md);
+            self.page_details.insert(page_key.clone(), preview);
+        }
         let task_id = ui.tasks.start("Syncing note");
         self.spawn_inline_sync_task(
             target,
@@ -369,5 +435,6 @@ impl AppState {
                 rollback_detail,
             },
         );
+        task_id
     }
 }

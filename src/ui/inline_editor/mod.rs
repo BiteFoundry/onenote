@@ -95,6 +95,8 @@ pub struct OnenoteInlineEditor {
     pub dirty: bool,
     pub dirty_since: Option<Instant>,
     pub saving: bool,
+    /// Task id of the in-flight Graph save while `saving`.
+    pub save_task: Option<u64>,
     pub save_status: InlineSaveStatus,
     pub last_editor_area: Rect,
     pub scroll_offset: usize,
@@ -171,6 +173,7 @@ impl OnenoteInlineEditor {
             dirty: false,
             dirty_since: None,
             saving: false,
+            save_task: None,
             save_status: InlineSaveStatus::Saved,
             last_editor_area: Rect::default(),
             scroll_offset: 0,
@@ -252,6 +255,36 @@ impl OnenoteInlineEditor {
         if !self.dirty {
             self.save_status = InlineSaveStatus::Saved;
         }
+    }
+
+    /// Rebases on a successful save of `submitted`. Returns `false` when an append's submitted
+    /// prefix was edited during the save: that text stays here instead of being re-sent.
+    pub fn finish_save(&mut self, detail: &OnenotePageDetail, submitted: &str) -> bool {
+        let mut extends_submitted = true;
+        let new_base = match &self.target {
+            InlineEditTarget::PageBody { .. } => Some(detail.body_markdown.clone()),
+            InlineEditTarget::Block { element_id, .. } => {
+                parser::find_block_by_element_id(detail, element_id)
+                    .map(parser::block_baseline_content)
+            }
+            InlineEditTarget::Append => {
+                if !self.dirty {
+                    self.composer.clear();
+                } else if let Some(remaining) = self
+                    .composer
+                    .text()
+                    .strip_prefix(submitted)
+                    .map(str::to_owned)
+                {
+                    self.composer.load_text(&remaining);
+                } else {
+                    extends_submitted = false;
+                }
+                None
+            }
+        };
+        self.mark_saved(new_base);
+        extends_submitted
     }
 
     pub fn mark_conflict(&mut self, msg: String) {

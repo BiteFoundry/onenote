@@ -139,7 +139,9 @@ pub enum Action {
     },
     OnenoteToggleTodo(Option<usize>),
     ConfirmDeleteOnenotePage,
-    DeleteOnenotePage,
+    DeleteOnenotePage {
+        page_key: String,
+    },
     CopyOrMovePageToSection {
         page_key: String,
         dest_section_key: String,

@@ -297,7 +297,15 @@ async fn drain_pending_events(
             drained += 1;
             progressed = true;
             if matches!(
-                process_terminal_event_with_burst(ev, term_ev_rx, app, ui, loop_state).await,
+                process_terminal_event_with_burst(
+                    ev,
+                    term_backlog,
+                    term_ev_rx,
+                    app,
+                    ui,
+                    loop_state
+                )
+                .await,
                 LoopStep::Quit
             ) {
                 should_quit = true;

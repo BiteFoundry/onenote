@@ -447,10 +447,9 @@ impl AppState {
         });
     }
 
-    pub fn spawn_delete_active_page(&mut self, ui: &mut UiState) {
-        let Some(page_key) = self.active_page_key.clone() else {
-            return;
-        };
+    /// Deletes the page the user confirmed, even if another page became active since.
+    pub fn spawn_delete_page(&mut self, ui: &mut UiState, page_key: &str) {
+        let page_key = page_key.to_string();
         let task_id = ui.tasks.start("Deleting page");
         let graph = self.graph.clone();
         let storage = self.storage.clone();
