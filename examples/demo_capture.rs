@@ -43,8 +43,22 @@ use ratatui::{
 use serde_json::{json, Value};
 use tokio::sync::{mpsc, watch};
 
-const WIDTH: u16 = 120;
-const HEIGHT: u16 = 34;
+const DEFAULT_WIDTH: u16 = 120;
+const DEFAULT_HEIGHT: u16 = 34;
+
+fn demo_cols() -> u16 {
+    std::env::var("DEMO_COLS")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(DEFAULT_WIDTH)
+}
+
+fn demo_rows() -> u16 {
+    std::env::var("DEMO_ROWS")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(DEFAULT_HEIGHT)
+}
 
 /// `DEMO_RENDERER_SCRIPT`, or `scripts/render_tui_gif.py` in the repository.
 fn renderer_script() -> PathBuf {
@@ -203,7 +217,11 @@ fn normalize_cell_char(sym: &str) -> char {
     }
 }
 
-fn buffer_to_rows(buf: &Buffer) -> Value {
+fn is_light_rgb(rgb: [u8; 3]) -> bool {
+    (0.299 * f32::from(rgb[0]) + 0.587 * f32::from(rgb[1]) + 0.114 * f32::from(rgb[2])) > 140.0
+}
+
+fn buffer_to_rows(buf: &Buffer, theme_bg: [u8; 3], theme_fg: [u8; 3]) -> Value {
     let mut rows = Vec::with_capacity(buf.area.height as usize);
     for y in 0..buf.area.height {
         let mut runs: Vec<Value> = Vec::new();
@@ -213,7 +231,7 @@ fn buffer_to_rows(buf: &Buffer) -> Value {
 
         for x in 0..buf.area.width {
             let cell = &buf[(x, y)];
-            let (ch, fg, bg, flags) =
+            let (ch, mut fg, bg, flags) =
                 if skip_next || cell.diff_option == ratatui::buffer::CellDiffOption::Skip {
                     skip_next = false;
                     let prev_bg = cur_style.map(|(_, b, _)| b).unwrap_or(cell.bg);
@@ -230,6 +248,9 @@ fn buffer_to_rows(buf: &Buffer) -> Value {
                         modifier_flags(cell.modifier),
                     )
                 };
+            if fg == Color::White && is_light_rgb(theme_rgb(bg, theme_bg)) {
+                fg = Color::Rgb(theme_fg[0], theme_fg[1], theme_fg[2]);
+            }
             let key = (fg, bg, flags);
 
             if cur_style == Some(key) {
@@ -273,7 +294,6 @@ fn capture_frame(
     terminal.draw(|f| {
         ui::draw(f, app, ui);
     })?;
-    let rows = buffer_to_rows(terminal.backend().buffer());
     let default_bg = if ui.theme.is_light {
         [248, 250, 252]
     } else {
@@ -284,19 +304,25 @@ fn capture_frame(
     } else {
         [226, 230, 243]
     };
+    let bg_rgb = theme_rgb(ui.theme.bg_canvas, default_bg);
+    let fg_rgb = theme_rgb(ui.theme.fg_primary, default_fg);
+    let rows = buffer_to_rows(terminal.backend().buffer(), bg_rgb, fg_rgb);
     Ok(json!({
         "duration_ms": duration_ms,
         "caption": caption,
         "key_badge": key_badge,
-        "bg": theme_rgb(ui.theme.bg_canvas, default_bg),
-        "fg": theme_rgb(ui.theme.fg_primary, default_fg),
+        "bg": bg_rgb,
+        "fg": fg_rgb,
         "rows": rows,
     }))
 }
 
 fn build_demo_state() -> Result<(AppState, UiState)> {
     // Ensure Settings overlay shows a clean fictional config path rather than a host user directory.
-    std::env::set_var("ONENOTE_CONFIG_DIR", r"~\.config\onenote-cli");
+    std::env::set_var(
+        "ONENOTE_CONFIG_DIR",
+        PathBuf::from(".config").join("onenote-cli"),
+    );
 
     let light_mode = is_light_mode();
     let base_theme_id = if light_mode {
@@ -693,6 +719,7 @@ onenote search "canary" --json</code></pre>
     app.active_page_key = Some("me|page-rfc".to_string());
 
     let mut ui = UiState::from_config(&cfg);
+    ui.icons = bitefoundry_tui_chrome::IconSet::unicode();
     ui.focus = Focus::Canvas;
     ui.theme_preset = if light_mode {
         ThemePreset::Light
@@ -771,7 +798,9 @@ fn build_demo_file_picker() -> FilePickerOverlay {
 
 fn main() -> Result<()> {
     let (mut app, mut ui) = build_demo_state()?;
-    let backend = TestBackend::new(WIDTH, HEIGHT);
+    let cols = demo_cols();
+    let rows = demo_rows();
+    let backend = TestBackend::new(cols, rows);
     let mut terminal = Terminal::new(backend)?;
 
     let mut frames = Vec::new();
@@ -881,7 +910,7 @@ fn main() -> Result<()> {
         &mut app,
         &mut ui,
         1800,
-        "Live Settings · 14 built-in themes, custom .toml themes, density & images",
+        "Live Settings · 16 built-in themes, custom .toml themes, density & images",
         "Ctrl+,",
     )?);
     ui.overlays.clear();
@@ -934,7 +963,7 @@ fn main() -> Result<()> {
             &mut app,
             &mut ui,
             1000,
-            &format!("Live-Preview Theme Picker (Ctrl+T) · {label} (14 built-in + custom .toml)"),
+            &format!("Live-Preview Theme Picker (Ctrl+T) · {label} (16 built-in + custom .toml)"),
             badge,
         )?);
         ui.overlays.clear();
@@ -944,8 +973,8 @@ fn main() -> Result<()> {
         "title": "onenote — Acme Engineering · Microsoft OneNote TUI",
         "badge": format!("@bitefoundry/onenote v{}", env!("CARGO_PKG_VERSION")),
         "mode": if light_mode { "light" } else { "dark" },
-        "width": WIDTH,
-        "height": HEIGHT,
+        "width": cols,
+        "height": rows,
         "bg": theme_rgb(base_tokens.bg_canvas, if light_mode { [248, 250, 252] } else { [22, 25, 37] }),
         "fg": theme_rgb(base_tokens.fg_primary, if light_mode { [30, 36, 51] } else { [226, 230, 243] }),
         "frames": frames,
