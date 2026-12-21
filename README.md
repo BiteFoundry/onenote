@@ -15,9 +15,9 @@
 <br />
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://bitefoundry.dev/assets/demos/onenote-dark.avif" type="image/avif">
-  <source media="(prefers-color-scheme: light)" srcset="https://bitefoundry.dev/assets/demos/onenote-light.avif" type="image/avif">
-  <img alt="OneNote TUI Demo" src="https://bitefoundry.dev/assets/demos/onenote.gif">
+  <source media="(prefers-color-scheme: dark)" srcset="https://bitefoundry.dev/assets/demos/onenote-dark.avif?v=20261221-4" type="image/avif">
+  <source media="(prefers-color-scheme: light)" srcset="https://bitefoundry.dev/assets/demos/onenote-light.avif?v=20261221-4" type="image/avif">
+  <img alt="OneNote TUI Demo" src="https://bitefoundry.dev/assets/demos/onenote.gif?v=20261221-4">
 </picture>
 
 </div>
