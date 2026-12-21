@@ -167,6 +167,10 @@ impl HtmlPreviewOverlay {
             }
         }
 
+        if let Some((_url, msg)) = self.state.session.take_script_url() {
+            self.state.session.last_status = Some(msg.clone());
+            toast = Some(msg);
+        }
         if let Some(url) = open_url {
             OverlayOutcome::Dispatch(Action::OpenUrl(url))
         } else if let Some(msg) = toast {
@@ -457,6 +461,34 @@ mod tests {
             out.push('\n');
         }
         (hitmap, out)
+    }
+
+    #[cfg(feature = "html-js")]
+    #[test]
+    fn script_url_shows_notice_and_direct_link_opens() {
+        let html = r#"<button onclick="window.open('https://example.com/js')">Script</button>
+            <a href="https://example.com/direct">Link</a>"#;
+        let mut ui = UiState::from_config(&AppConfig::default());
+        let mut overlay = HtmlPreviewOverlay::new(None, html.into());
+        render_overlay(&mut overlay, &mut ui, 100, 28);
+        let rect = overlay.content_rect;
+        let theme = ui.theme.to_html_theme();
+        let mut click = |index: usize| {
+            let hit = &overlay.session.render(rect.width, &theme, false).controls[index];
+            let (x, y) = (rect.x + hit.col_start, rect.y + hit.line as u16);
+            overlay.handle_click(x, y, &ui)
+        };
+
+        assert_eq!(
+            click(0),
+            OverlayOutcome::Dispatch(Action::ShowToast(
+                "Script requested https://example.com/js".into()
+            ))
+        );
+        assert_eq!(
+            click(1),
+            OverlayOutcome::Dispatch(Action::OpenUrl("https://example.com/direct".into()))
+        );
     }
 
     #[cfg(feature = "html-js")]
