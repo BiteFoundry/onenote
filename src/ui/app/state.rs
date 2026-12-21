@@ -325,12 +325,38 @@ impl UiState {
         cli_theme_override: Option<&str>,
         no_nerd_fonts: bool,
     ) -> Self {
+        Self::from_config_with_resolver(
+            cfg,
+            cli_theme_override,
+            no_nerd_fonts,
+            Theme::resolve_theme,
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn from_config_with_theme_override_with_env(
+        cfg: &AppConfig,
+        cli_theme_override: Option<&str>,
+        no_color_env: bool,
+        tier: bitefoundry_theme::TerminalColorTier,
+    ) -> Self {
+        Self::from_config_with_resolver(cfg, cli_theme_override, false, |preset, name, cli, dir| {
+            Theme::resolve_theme_with_env(preset, name, cli, dir, no_color_env, tier)
+        })
+    }
+
+    fn from_config_with_resolver(
+        cfg: &AppConfig,
+        cli_theme_override: Option<&str>,
+        no_nerd_fonts: bool,
+        resolve_theme: impl FnOnce(ThemePreset, Option<&str>, Option<&str>, &std::path::Path) -> Theme,
+    ) -> Self {
         let (w, h) = ratatui::crossterm::terminal::size().unwrap_or((120, 36));
         let cli_override = cli_theme_override
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string);
-        let theme = Theme::resolve_theme(
+        let theme = resolve_theme(
             cfg.theme,
             cfg.theme_name.as_deref(),
             cli_override.as_deref(),

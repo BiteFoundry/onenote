@@ -1816,7 +1816,12 @@ fn test_theme_picker_live_preview_filter_confirm_esc_revert_and_cli_override() {
 
     // CLI `--theme` override applies in-session without persisting on unrelated config save
     let cfg_with_saved = app.config.clone();
-    let mut session_ui = UiState::from_config_with_theme_override(&cfg_with_saved, Some("dracula"));
+    let mut session_ui = UiState::from_config_with_theme_override_with_env(
+        &cfg_with_saved,
+        Some("dracula"),
+        false,
+        bitefoundry_theme::TerminalColorTier::TrueColor,
+    );
     assert_eq!(session_ui.theme.accent, bitefoundry_theme::dracula().accent);
     assert_eq!(session_ui.theme_name.as_deref(), Some("nord"));
     assert_eq!(session_ui.cli_theme_override.as_deref(), Some("dracula"));

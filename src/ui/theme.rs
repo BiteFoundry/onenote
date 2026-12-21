@@ -126,11 +126,36 @@ impl Theme {
         cli_override: Option<&str>,
         config_dir: &Path,
     ) -> Self {
-        match bitefoundry_theme::resolve_named_theme(cli_override, theme_name, config_dir) {
+        Self::resolve_theme_with_env(
+            preset,
+            theme_name,
+            cli_override,
+            config_dir,
+            bitefoundry_theme::is_no_color_env(),
+            bitefoundry_theme::detect_terminal_tier(),
+        )
+    }
+
+    pub(crate) fn resolve_theme_with_env(
+        preset: ThemePreset,
+        theme_name: Option<&str>,
+        cli_override: Option<&str>,
+        config_dir: &Path,
+        no_color_env: bool,
+        tier: TerminalColorTier,
+    ) -> Self {
+        match bitefoundry_theme::resolve_named_theme_with_no_color(
+            cli_override,
+            theme_name,
+            config_dir,
+            no_color_env,
+        ) {
             NamedThemeResolution::NoColor => Self::no_color(),
-            NamedThemeResolution::Auto => Self::detect(ThemePreset::Auto),
+            NamedThemeResolution::Auto => {
+                Self::detect_with_env(ThemePreset::Auto, no_color_env, tier)
+            }
             NamedThemeResolution::Resolved(tokens) => Self::from_tokens(&tokens),
-            NamedThemeResolution::Unresolved => Self::detect(preset),
+            NamedThemeResolution::Unresolved => Self::detect_with_env(preset, no_color_env, tier),
         }
     }
 
@@ -164,7 +189,19 @@ impl Theme {
 
     /// Detects terminal color capabilities when `preset == ThemePreset::Auto`, or applies explicit preset.
     pub fn detect(preset: ThemePreset) -> Self {
-        if preset == ThemePreset::NoColor || bitefoundry_theme::is_no_color_env() {
+        Self::detect_with_env(
+            preset,
+            bitefoundry_theme::is_no_color_env(),
+            bitefoundry_theme::detect_terminal_tier(),
+        )
+    }
+
+    pub(crate) fn detect_with_env(
+        preset: ThemePreset,
+        no_color_env: bool,
+        tier: TerminalColorTier,
+    ) -> Self {
+        if no_color_env {
             return Self::no_color();
         }
         match preset {
@@ -173,7 +210,7 @@ impl Theme {
             ThemePreset::Ansi256 => Self::ansi256(),
             ThemePreset::Ansi16 => Self::ansi16(),
             ThemePreset::NoColor => Self::no_color(),
-            ThemePreset::Auto => match bitefoundry_theme::detect_terminal_tier() {
+            ThemePreset::Auto => match tier {
                 TerminalColorTier::TrueColor => Self::midnight_dark(),
                 TerminalColorTier::Ansi256 => Self::ansi256(),
                 TerminalColorTier::Ansi16 => Self::ansi16(),
@@ -316,11 +353,15 @@ mod tests {
 
     #[test]
     fn presets_construct_cleanly() {
-        assert!(!Theme::detect(ThemePreset::Dark).no_color);
-        assert!(!Theme::detect(ThemePreset::Light).no_color);
-        assert!(!Theme::detect(ThemePreset::Ansi256).no_color);
-        assert!(Theme::detect(ThemePreset::Ansi16).ansi16_only);
-        assert!(Theme::detect(ThemePreset::NoColor).no_color);
+        let detect = |preset| Theme::detect_with_env(preset, false, TerminalColorTier::TrueColor);
+        assert!(!detect(ThemePreset::Dark).no_color);
+        assert!(!detect(ThemePreset::Light).no_color);
+        assert!(!detect(ThemePreset::Ansi256).no_color);
+        assert!(detect(ThemePreset::Ansi16).ansi16_only);
+        assert!(detect(ThemePreset::NoColor).no_color);
+        assert!(
+            Theme::detect_with_env(ThemePreset::Dark, true, TerminalColorTier::TrueColor).no_color
+        );
     }
 
     #[test]
