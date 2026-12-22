@@ -576,3 +576,91 @@ async fn burst_typing_reads_queued_backlog_before_the_channel() {
     assert!(backlog.is_empty());
     assert_eq!(ui.inline_editor.as_ref().unwrap().composer.text(), "abcdef");
 }
+
+#[test]
+fn exit_saves_form_below_file_picker() {
+    use crate::ui::overlays::onenote_form::OnenoteFormOverlay;
+    let (mut app, mut ui) = make_tui_test_state();
+    let mut form = OnenoteFormOverlay::append_markdown("me|p".into(), "Test".into());
+    form.body = "still editing".into();
+    ui.overlays.push(Overlay::onenote_form(form));
+    ui.overlays.push(Overlay::file_picker());
+    save_exit_drafts(&mut app, &ui);
+    assert_eq!(
+        app.drafts.get_note("append:me|p").unwrap().body,
+        "still editing"
+    );
+}
+
+#[tokio::test]
+async fn exit_waits_for_submissions_and_drains_only_matching_drafts() {
+    use crate::config::{DraftStore, EnvVarGuard, TEST_ENV_LOCK};
+    use crate::ui::overlays::onenote_form::OnenoteFormOverlay;
+    use axum::{routing::post, Json, Router};
+    let _lock = TEST_ENV_LOCK.lock().await;
+    let dir = tempfile::tempdir().unwrap();
+    let _env = EnvVarGuard::set(&[("ONENOTE_CONFIG_DIR", dir.path().to_str())]);
+    let drafts = || DraftStore::load_from(&dir.path().join("drafts.json")).unwrap();
+    let server = Router::new().route(
+        "/v1.0/me/onenote/sections/s/pages",
+        post(|| async { Json(serde_json::json!({"id":"created","title":"Title"})) }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (mut app, mut ui) = make_tui_test_state();
+    app.config.graph_base_url = format!("http://{}/v1.0", listener.local_addr().unwrap());
+    app.graph = GraphClient::new(app.config.clone(), app.auth.clone()).unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, server).await.unwrap() });
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    app.ui_tx = tx;
+
+    for newer in [false, true] {
+        let mut form = OnenoteFormOverlay::create_page("me|s".into(), "Section".into(), 0);
+        form.title = " Title ".into();
+        form.body = "submitted".into();
+        ui.overlays.push(Overlay::onenote_form(form));
+        action::dispatch(Action::OverlaySubmit, &mut app, &mut ui);
+        assert_eq!(app.in_flight_writes.len(), 1);
+        let key = "create:me|s";
+        assert_eq!(drafts().get_note(key).unwrap().body, "submitted");
+        if newer {
+            app.save_draft(key, "Title".into(), "newer draft".into());
+        }
+        finish_writes(&mut app, &mut ui, &mut rx).await.unwrap();
+        save_exit_drafts(&mut app, &ui);
+        assert!(app.in_flight_writes.is_empty());
+        assert!(rx.is_empty());
+        assert!(ui
+            .toasts
+            .current()
+            .unwrap()
+            .message
+            .contains("Created page"));
+        assert_eq!(
+            drafts().get_note(key).map(|d| d.body.as_str()),
+            newer.then_some("newer draft")
+        );
+    }
+    server.abort();
+}
+
+#[tokio::test]
+async fn exit_drains_queued_failure_without_overwriting_newer_draft() {
+    let (mut app, mut ui) = make_tui_test_state();
+    let key = "append:me|p";
+    app.save_draft(key, String::new(), "newer draft".into());
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    tx.send(UiMsg::FormWriteFailed {
+        task_id: ui.tasks.start("Appending"),
+        draft_key: key.into(),
+        draft: crate::config::NoteDraftEntry {
+            body: "older".into(),
+            ..Default::default()
+        },
+        error: "Failed".into(),
+        rollback_detail: None,
+    })
+    .unwrap();
+    finish_writes(&mut app, &mut ui, &mut rx).await.unwrap();
+    assert!(rx.is_empty());
+    assert_eq!(app.drafts.get_note(key).unwrap().body, "newer draft");
+}

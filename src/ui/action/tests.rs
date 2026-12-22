@@ -1682,7 +1682,7 @@ fn test_pane_hover_scroll_focus_keys_html_close_pill_and_mutation_hygiene() {
         "[✕ Esc] must close HtmlPreview immediately even while editing <input>"
     );
 
-    // PageMutated for ToggleTodo (cleared_draft_key: None) must NOT clear append draft
+    // PageMutated for ToggleTodo (submitted: None) must NOT clear append draft
     app.drafts.set_note(
         "append:me|p2",
         crate::config::NoteDraftEntry {
@@ -1702,7 +1702,7 @@ fn test_pane_hover_scroll_focus_keys_html_close_pill_and_mutation_hygiene() {
             task_id: 1,
             detail: Box::new(detail_p2),
             message: "Marked to-do completed".to_string(),
-            cleared_draft_key: None,
+            submitted: None,
         },
     );
     assert!(
@@ -3038,6 +3038,7 @@ fn delete_page_confirm_keeps_its_target_when_another_page_becomes_active() {
     app.handle_ui_msg(
         &mut ui,
         UiMsg::PageCreated {
+            submitted: Default::default(),
             task_id,
             section_key: "me|sec1".to_string(),
             page: created,

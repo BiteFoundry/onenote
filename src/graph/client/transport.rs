@@ -184,7 +184,9 @@ impl GraphClient {
             if !status.is_success() {
                 let err_body = resp.text().await.unwrap_or_default();
                 let mut detail = format_graph_error(status, &err_body);
-                if is_gateway_error(status) && !is_replay_safe(&method) {
+                if (is_gateway_error(status) || status == StatusCode::SERVICE_UNAVAILABLE)
+                    && !is_replay_safe(&method)
+                {
                     detail.push_str(" The request may have been applied; check before retrying.");
                 }
                 return Err(anyhow::Error::new(GraphApiError {
@@ -217,13 +219,13 @@ pub(super) fn is_replay_safe(method: &Method) -> bool {
 }
 
 /// Whether a throttling or gateway status is retried for `method`.
-/// 429 and 503 are returned before the request is processed, so every method
-/// retries. After 502 or 504 the request may already have been applied, so only
-/// replay-safe methods retry.
+/// Only 429 is safe to retry for non-idempotent writes.
 pub(super) fn should_retry_status(method: &Method, status: StatusCode) -> bool {
     match status {
-        StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE => true,
-        StatusCode::BAD_GATEWAY | StatusCode::GATEWAY_TIMEOUT => is_replay_safe(method),
+        StatusCode::TOO_MANY_REQUESTS => true,
+        StatusCode::SERVICE_UNAVAILABLE | StatusCode::BAD_GATEWAY | StatusCode::GATEWAY_TIMEOUT => {
+            is_replay_safe(method)
+        }
         _ => false,
     }
 }

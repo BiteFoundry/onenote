@@ -323,10 +323,43 @@ async fn drain_pending_events(
     should_quit
 }
 
+async fn finish_writes(
+    app: &mut AppState,
+    ui: &mut UiState,
+    ui_rx: &mut mpsc::UnboundedReceiver<UiMsg>,
+) -> Result<()> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let waited = tokio::time::timeout_at(deadline, async {
+            for handle in &mut app.in_flight_writes {
+                if let Err(err) = handle.await {
+                    eprintln!("OneNote write task failed: {err}");
+                }
+            }
+        })
+        .await;
+        app.in_flight_writes.retain(|h| !h.is_finished());
+        // Completing an inline save may dispatch another queued edit.
+        while let Ok(msg) = ui_rx.try_recv() {
+            app.handle_ui_msg(ui, msg);
+        }
+        if waited.is_err() {
+            anyhow::bail!("Timed out waiting for {} OneNote write(s). Drafts retained. Check OneNote before retrying.", app.in_flight_writes.len());
+        }
+        if app.in_flight_writes.is_empty() {
+            return Ok(());
+        }
+    }
+}
+
 fn save_exit_drafts(app: &mut AppState, ui: &UiState) {
-    if let Some(Overlay::OnenoteForm(form)) = ui.overlays.last() {
-        if let Some((key, entry)) = form.draft_entry_snapshot() {
-            app.save_draft_entry(key, entry);
+    for overlay in ui.overlays.iter().rev() {
+        if let Overlay::OnenoteForm(form) = overlay {
+            if let Some((key, entry)) = form.draft_entry_snapshot() {
+                if let Err(err) = app.save_draft_entry(key, entry) {
+                    eprintln!("Could not save draft to disk: {err}");
+                }
+            }
         }
     }
     if let Some(ed) = ui
@@ -406,6 +439,7 @@ pub async fn run_with_options(
     let mut term_backlog = TermEventBacklog::new();
 
     loop {
+        app.in_flight_writes.retain(|h| !h.is_finished());
         if loop_state.pending_cell_px_refresh {
             loop_state.pending_cell_px_refresh = false;
             #[cfg(windows)]
@@ -511,6 +545,7 @@ pub async fn run_with_options(
         }
     }
 
+    let writes = finish_writes(&mut app, &mut ui, &mut ui_rx).await;
     save_exit_drafts(&mut app, &ui);
     app.html_server.shutdown();
     sync_ctrl.request(SyncCommand::Shutdown);
@@ -518,7 +553,7 @@ pub async fn run_with_options(
     drop(event_reader);
     let _ = flush_kitty_cleanup_if_used(&mut io::stdout(), pixel_tracker.was_kitty_used());
     drop(guard);
-    Ok(())
+    writes
 }
 
 #[cfg(test)]

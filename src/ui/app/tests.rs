@@ -653,6 +653,15 @@ async fn test_tui_spawn_edit_block_and_toggle_todo_preflight_conflict_and_succes
     assert!(after_todo.contains("to-do:completed"));
 
     // 3. Matching/new baseline edit on p:{b1} -> succeeds and clears edit draft
+    app.save_draft_entry(
+        "edit:me|page-1:p:{b1}",
+        crate::config::NoteDraftEntry {
+            body: "Merged edit on top of Alice".into(),
+            base_content: Some("REMOTE EDIT BY ALICE".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
     app.spawn_edit_block(
         "me|page-1".to_string(),
         "p:{b1}".to_string(),
@@ -1112,6 +1121,7 @@ fn page_created_renders_preview_immediately_without_loading_blank() {
     app.handle_ui_msg(
         &mut ui,
         UiMsg::PageCreated {
+            submitted: Default::default(),
             task_id,
             section_key: "me|sec-1".to_string(),
             page,

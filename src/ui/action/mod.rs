@@ -294,19 +294,18 @@ pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
         let outcome = if let Some(mut top) = ui.overlays.pop() {
             let outcome = top.handle(&action, app, ui);
             match &outcome {
-                OverlayOutcome::Close => {
-                    // Auto-stash draft whenever a OneNote form is closed without submitting
-                    // (Esc, backdrop click, Cancel button click, or Enter/Space on Cancel).
+                OverlayOutcome::Close | OverlayOutcome::CloseAndDispatch(_) => {
                     if let Overlay::OnenoteForm(ref form) = top {
                         if let Some((key, entry)) = form.draft_entry_snapshot() {
-                            app.save_draft_entry(key, entry);
+                            if let Err(err) = app.save_draft_entry(key, entry) {
+                                ui.warn(format!("Could not save draft to disk: {err}"));
+                            }
                         }
                     }
                     if matches!(top, Overlay::ImagePreview(_)) {
                         app.image_cache.retain(|k, _| !k.starts_with("hd:"));
                     }
                 }
-                OverlayOutcome::CloseAndDispatch(_) => {}
                 _ => {
                     ui.overlays.push(top);
                 }

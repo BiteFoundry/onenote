@@ -77,6 +77,7 @@ impl OnenoteFormOverlay {
                     self.error = Some("Enter a page title".to_string());
                     return OverlayOutcome::Handled;
                 }
+                self.title.clone_from(&title);
                 OverlayOutcome::CloseAndDispatch(Action::OnenoteCreatePage {
                     section_key: section_key.clone(),
                     title,

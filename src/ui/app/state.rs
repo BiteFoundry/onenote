@@ -128,6 +128,7 @@ pub enum UiMsg {
         section: OnenoteSection,
     },
     PageCreated {
+        submitted: NoteDraftEntry,
         task_id: u64,
         section_key: String,
         page: OnenotePageSummary,
@@ -137,7 +138,7 @@ pub enum UiMsg {
         task_id: u64,
         detail: Box<OnenotePageDetail>,
         message: String,
-        cleared_draft_key: Option<String>,
+        submitted: Option<(String, NoteDraftEntry)>,
     },
     EditConflict {
         task_id: u64,
@@ -543,6 +544,7 @@ pub struct AppState {
     pub ui_tx: mpsc::UnboundedSender<UiMsg>,
     pub download_dir: PathBuf,
     pub drafts: DraftStore,
+    pub in_flight_writes: Vec<tokio::task::JoinHandle<()>>,
 
     pub profile: Option<UserProfile>,
     pub syncing: bool,
@@ -643,6 +645,7 @@ impl AppState {
             ui_tx,
             download_dir,
             drafts,
+            in_flight_writes: Vec::new(),
             profile: None,
             syncing: false,
             sync_summary: "Ready".to_string(),

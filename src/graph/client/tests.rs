@@ -396,7 +396,7 @@ fn retry_decision_depends_on_status_and_method() {
     }
     for method in [Method::POST, Method::PATCH] {
         assert!(should_retry_status(&method, StatusCode::TOO_MANY_REQUESTS));
-        assert!(should_retry_status(
+        assert!(!should_retry_status(
             &method,
             StatusCode::SERVICE_UNAVAILABLE
         ));
@@ -458,6 +458,9 @@ async fn gateway_errors_are_not_replayed_for_post_and_patch() {
         }
     }
 
+    let post_503 = Arc::new(AtomicUsize::new(0));
+    let patch_503 = Arc::new(AtomicUsize::new(0));
+    let get_503 = Arc::new(AtomicUsize::new(0));
     let post_504 = Arc::new(AtomicUsize::new(0));
     let post_429 = Arc::new(AtomicUsize::new(0));
     let patch_502 = Arc::new(AtomicUsize::new(0));
@@ -465,6 +468,24 @@ async fn gateway_errors_are_not_replayed_for_post_and_patch() {
     let delete_504 = Arc::new(AtomicUsize::new(0));
     let delete_404 = Arc::new(AtomicUsize::new(0));
     let app = Router::new()
+        .route(
+            "/v1.0/unavailable",
+            post(counted(
+                &post_503,
+                HttpStatus::SERVICE_UNAVAILABLE,
+                HttpStatus::OK,
+            ))
+            .patch(counted(
+                &patch_503,
+                HttpStatus::SERVICE_UNAVAILABLE,
+                HttpStatus::OK,
+            ))
+            .get(counted(
+                &get_503,
+                HttpStatus::SERVICE_UNAVAILABLE,
+                HttpStatus::OK,
+            )),
+        )
         .route(
             "/v1.0/post-504",
             post(counted(
@@ -537,6 +558,25 @@ async fn gateway_errors_are_not_replayed_for_post_and_patch() {
         client.delete_req("/delete-504"),
         client.delete_req("/delete-404"),
     );
+
+    let post_err = client
+        .post_json::<_, serde_json::Value>("/unavailable", &body)
+        .await
+        .unwrap_err();
+    let patch_err = client.patch_json("/unavailable", &body).await.unwrap_err();
+    for err in [post_err, patch_err] {
+        assert!(format!("{err:#}").contains("The request may have been applied"));
+    }
+    assert_eq!(post_503.load(Ordering::SeqCst), 1);
+    assert_eq!(patch_503.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        client
+            .get_json::<serde_json::Value>("/unavailable")
+            .await
+            .unwrap()["ok"],
+        true
+    );
+    assert_eq!(get_503.load(Ordering::SeqCst), 2);
 
     // POST + 504: one request, an error, and the hint that it may have been applied.
     let err = post_gw.unwrap_err();

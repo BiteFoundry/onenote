@@ -217,11 +217,11 @@ impl AppState {
         ui.inline_editor = Some(editor);
     }
 
-    fn spawn_inline_sync_task(&self, target: InlineEditTarget, ctx: InlineSyncContext) {
+    fn spawn_inline_sync_task(&mut self, target: InlineEditTarget, ctx: InlineSyncContext) {
         let graph = self.graph.clone();
         let storage = self.storage.clone();
         let tx = self.ui_tx.clone();
-        tokio::spawn(async move {
+        self.spawn_write(async move {
             match target {
                 InlineEditTarget::PageBody { base_markdown } => {
                     if base_markdown.trim().is_empty() {

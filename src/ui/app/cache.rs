@@ -102,7 +102,7 @@ impl AppState {
     }
 
     pub fn save_draft(&mut self, key: impl Into<String>, title: String, body: String) {
-        self.save_draft_entry(
+        if let Err(err) = self.save_draft_entry(
             key,
             NoteDraftEntry {
                 title,
@@ -110,12 +110,18 @@ impl AppState {
                 base_content: None,
                 ..Default::default()
             },
-        );
+        ) {
+            eprintln!("Could not save draft to disk: {err}");
+        }
     }
 
-    pub fn save_draft_entry(&mut self, key: impl Into<String>, entry: NoteDraftEntry) {
+    pub fn save_draft_entry(
+        &mut self,
+        key: impl Into<String>,
+        entry: NoteDraftEntry,
+    ) -> anyhow::Result<()> {
         self.drafts.set_note(key, entry);
-        let _ = self.drafts.save();
+        self.drafts.save()
     }
 
     pub fn clear_draft(&mut self, key: &str) {

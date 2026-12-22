@@ -41,20 +41,29 @@ impl AppState {
                 self.handle_section_created(ui, task_id, section);
             }
             UiMsg::PageCreated {
+                submitted,
                 task_id,
                 section_key,
                 page,
                 preview_detail,
             } => {
+                for key in [
+                    format!("create:{section_key}"),
+                    format!("new_page:{section_key}"),
+                ] {
+                    if self.drafts.get_note(&key) == Some(&submitted) {
+                        self.clear_draft(&key);
+                    }
+                }
                 self.handle_page_created(ui, task_id, section_key, page, *preview_detail);
             }
             UiMsg::PageMutated {
                 task_id,
                 detail,
                 message,
-                cleared_draft_key,
+                submitted,
             } => {
-                self.handle_page_mutated(ui, task_id, *detail, message, cleared_draft_key);
+                self.handle_page_mutated(ui, task_id, *detail, message, submitted);
             }
             UiMsg::EditConflict {
                 task_id,
@@ -171,8 +180,15 @@ impl AppState {
                         .insert(prev.summary.page_key.clone(), *prev);
                     self.bump_canvas_gen();
                 }
-                self.drafts.set_note(draft_key, draft);
-                match self.drafts.save() {
+                if self
+                    .drafts
+                    .get_note(&draft_key)
+                    .is_some_and(|current| current != &draft)
+                {
+                    ui.error(format!("{error}. Kept the newer draft."));
+                    return;
+                }
+                match self.save_draft_entry(draft_key, draft) {
                     Ok(()) => ui.error(format!("{error}. Draft preserved.")),
                     Err(err) => ui.error(format!(
                         "{error}. Draft available in this session. Saving it to disk failed: {err}"
@@ -257,8 +273,6 @@ impl AppState {
         self.locally_created_pages
             .insert(pk.clone(), (section_key.clone(), epoch));
         self.locally_deleted_pages.remove(&pk);
-        self.clear_draft(&format!("create:{section_key}"));
-        self.clear_draft(&format!("new_page:{section_key}"));
         if self.active_section_key.as_deref() == Some(section_key.as_str()) {
             self.pages.retain(|p| p.page_key != pk);
             self.pages.insert(0, page);
@@ -278,15 +292,17 @@ impl AppState {
         task_id: u64,
         detail: OnenotePageDetail,
         message: String,
-        cleared_draft_key: Option<String>,
+        submitted: Option<(String, NoteDraftEntry)>,
     ) {
         ui.tasks.finish(task_id);
         let pk = detail.summary.page_key.clone();
         let epoch = self.storage.record_page_mutated(&pk);
         self.locally_mutated_pages.insert(pk.clone(), epoch);
         self.locally_deleted_pages.remove(&pk);
-        if let Some(key) = cleared_draft_key {
-            self.clear_draft(&key);
+        if let Some((key, entry)) = submitted {
+            if self.drafts.get_note(&key) == Some(&entry) {
+                self.clear_draft(&key);
+            }
         }
         self.evict_image_cache_for_page(&pk);
         self.sync_detail_summary_into_pages(&detail.summary);
@@ -305,7 +321,11 @@ impl AppState {
     ) {
         ui.tasks.finish(task_id);
         if let Some((draft_key, entry)) = draft_to_preserve {
-            self.save_draft_entry(draft_key, entry);
+            if self.drafts.get_note(&draft_key).is_none() {
+                if let Err(err) = self.save_draft_entry(draft_key, entry) {
+                    ui.warn(format!("Could not save draft to disk: {err}"));
+                }
+            }
         }
         self.evict_image_cache_for_page(&detail.summary.page_key);
         self.sync_detail_summary_into_pages(&detail.summary);
@@ -581,7 +601,9 @@ impl AppState {
             if let Some(ed) = &closed_editor {
                 entry.body = ed.composer.text().to_string();
             }
-            self.save_draft_entry(draft_key, entry);
+            if let Err(err) = self.save_draft_entry(draft_key, entry) {
+                ui.warn(format!("Could not save draft to disk: {err}"));
+            }
         }
         let pk = detail.summary.page_key.clone();
         if let Some(ref mut ed) = ui.inline_editor {

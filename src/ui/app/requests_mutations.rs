@@ -113,12 +113,19 @@ pub async fn execute_copy_or_move_page(
 }
 
 impl AppState {
+    pub(super) fn spawn_write(
+        &mut self,
+        write: impl std::future::Future<Output = ()> + Send + 'static,
+    ) {
+        self.in_flight_writes.push(tokio::spawn(write));
+    }
+
     pub fn spawn_create_notebook(&mut self, name: String, ui: &mut UiState) {
         let task_id = ui.tasks.start(format!("Creating notebook '{name}'"));
         let graph = self.graph.clone();
         let storage = self.storage.clone();
         let tx = self.ui_tx.clone();
-        tokio::spawn(async move {
+        self.spawn_write(async move {
             match graph
                 .create_onenote_notebook(&OnenoteScope::Me, &name)
                 .await
@@ -151,7 +158,7 @@ impl AppState {
         let storage = self.storage.clone();
         let tx = self.ui_tx.clone();
 
-        tokio::spawn(async move {
+        self.spawn_write(async move {
             match graph.create_onenote_section(&scope, &nb_id, &name).await {
                 Ok(sec) => {
                     let _ = storage.upsert_onenote_sections(std::slice::from_ref(&sec));
@@ -191,7 +198,7 @@ impl AppState {
             inline_images,
             level: (level > 0).then_some(level),
         };
-        tokio::spawn(async move {
+        self.spawn_write(async move {
             let result = match split_onenote_entity_key(&section_key) {
                 Ok((scope, sec_id)) => graph.create_onenote_page(&scope, &sec_id, &outgoing).await,
                 Err(err) => Err(err),
@@ -206,6 +213,12 @@ impl AppState {
                         &preview_xhtml,
                     );
                     let _ = tx.send(UiMsg::PageCreated {
+                        submitted: NoteDraftEntry {
+                            title: outgoing.title,
+                            body: outgoing.markdown_body,
+                            inline_images: outgoing.inline_images,
+                            ..Default::default()
+                        },
                         task_id,
                         section_key,
                         page,
@@ -264,16 +277,21 @@ impl AppState {
         let graph = self.graph.clone();
         let storage = self.storage.clone();
         let tx = self.ui_tx.clone();
-        tokio::spawn(async move {
-            match crate::ops::append_onenote_page_helper(
+        self.spawn_write(async move {
+            let result = crate::ops::append_onenote_page_helper(
                 &storage,
                 &graph,
                 &page_key,
                 &markdown,
                 &inline_images,
             )
-            .await
-            {
+            .await;
+            let draft = NoteDraftEntry {
+                body: markdown,
+                inline_images,
+                ..Default::default()
+            };
+            match result {
                 Ok(detail) => {
                     let pk = detail.summary.page_key.clone();
                     storage.record_page_mutated(&pk);
@@ -281,18 +299,14 @@ impl AppState {
                         task_id,
                         detail: Box::new(detail),
                         message: "Appended content to OneNote page".to_string(),
-                        cleared_draft_key: Some(format!("append:{pk}")),
+                        submitted: Some((format!("append:{page_key}"), draft)),
                     });
                 }
                 Err(err) => {
                     let _ = tx.send(UiMsg::FormWriteFailed {
                         task_id,
                         draft_key: format!("append:{page_key}"),
-                        draft: NoteDraftEntry {
-                            body: markdown,
-                            inline_images,
-                            ..Default::default()
-                        },
+                        draft,
                         error: format!("Failed to append content: {err}"),
                         rollback_detail: rollback_detail.map(Box::new),
                     });
@@ -314,8 +328,8 @@ impl AppState {
         let storage = self.storage.clone();
         let tx = self.ui_tx.clone();
         let draft_key = format!("edit:{page_key}:{element_id}");
-        tokio::spawn(async move {
-            match crate::ops::update_onenote_page_guarded(
+        self.spawn_write(async move {
+            let result = crate::ops::update_onenote_page_guarded(
                 &storage,
                 &graph,
                 &page_key,
@@ -325,30 +339,27 @@ impl AppState {
                 Some(&base_content),
                 false,
             )
-            .await
-            {
+            .await;
+            let draft = NoteDraftEntry {
+                body: markdown,
+                base_content: Some(base_content),
+                ..Default::default()
+            };
+            match result {
                 Ok(crate::ops::GuardedUpdateResult::Updated(detail)) => {
                     storage.record_page_mutated(&detail.summary.page_key);
                     let _ = tx.send(UiMsg::PageMutated {
                         task_id,
                         detail: Box::new(detail),
                         message: "Updated OneNote block".to_string(),
-                        cleared_draft_key: Some(draft_key),
+                        submitted: Some((draft_key, draft)),
                     });
                 }
                 Ok(crate::ops::GuardedUpdateResult::Conflict { latest, message }) => {
                     let _ = tx.send(UiMsg::EditConflict {
                         task_id,
                         detail: Box::new(latest),
-                        draft_to_preserve: Some((
-                            draft_key,
-                            NoteDraftEntry {
-                                title: String::new(),
-                                body: markdown,
-                                base_content: Some(base_content),
-                                ..Default::default()
-                            },
-                        )),
+                        draft_to_preserve: Some((draft_key, draft)),
                         message: format!("{message} Local draft preserved."),
                     });
                 }
@@ -356,11 +367,7 @@ impl AppState {
                     let _ = tx.send(UiMsg::FormWriteFailed {
                         task_id,
                         draft_key,
-                        draft: NoteDraftEntry {
-                            body: markdown,
-                            base_content: Some(base_content),
-                            ..Default::default()
-                        },
+                        draft,
                         error: format!("Failed to update block: {err}"),
                         rollback_detail: None,
                     });
@@ -401,7 +408,7 @@ impl AppState {
         let graph = self.graph.clone();
         let storage = self.storage.clone();
         let tx = self.ui_tx.clone();
-        tokio::spawn(async move {
+        self.spawn_write(async move {
             match crate::ops::toggle_onenote_todo_guarded(
                 &storage,
                 &graph,
@@ -424,7 +431,7 @@ impl AppState {
                         task_id,
                         detail: Box::new(updated),
                         message: format!("Marked to-do {state}"),
-                        cleared_draft_key: None,
+                        submitted: None,
                     });
                 }
                 Ok(crate::ops::GuardedTodoResult::Conflict { latest, message }) => {
@@ -454,7 +461,7 @@ impl AppState {
         let graph = self.graph.clone();
         let storage = self.storage.clone();
         let tx = self.ui_tx.clone();
-        tokio::spawn(async move {
+        self.spawn_write(async move {
             match crate::ops::delete_onenote_page_helper(&storage, &graph, &page_key).await {
                 Ok(deleted_key) => {
                     storage.record_page_deleted(&deleted_key);
@@ -537,7 +544,7 @@ impl AppState {
         let graph = self.graph.clone();
         let storage = self.storage.clone();
         let tx = self.ui_tx.clone();
-        tokio::spawn(async move {
+        self.spawn_write(async move {
             match execute_copy_or_move_page(
                 &storage,
                 &graph,
